@@ -1,0 +1,48 @@
+import type { AssemblyReport } from '../geometry/validation';
+import type { Point } from '../geometry/types';
+import type { CutRejection, Piece } from './rules';
+import type { LevelResult } from './scoring';
+
+export type Tool = 'saw' | 'move';
+
+/** Undoable state. Immutable snapshots. */
+export interface EngineSnapshot {
+  pieces: Piece[];
+  cuts: number;
+}
+
+export interface EngineMessage {
+  id: number;
+  text: string;
+  kind: 'info' | 'warn' | 'success';
+}
+
+/** What React needs. Changes only on discrete events (never during pointer moves). */
+export interface EngineSummary {
+  levelId: string;
+  cuts: number;
+  parCuts: number;
+  pieceCount: number;
+  selectedId: string | null;
+  tool: Tool;
+  canUndo: boolean;
+  canRedo: boolean;
+  solved: boolean;
+  result: LevelResult | null;
+  /** 0 = no hint; n = hint text + first n-1 solution cut lines revealed. */
+  hintStep: number;
+  maxHintStep: number;
+  message: EngineMessage | null;
+  /** Pieces currently placed inside the target. */
+  fittedCount: number;
+  hasMoved: boolean;
+}
+
+export type EngineEvent =
+  | { type: 'cut'; chords: [Point, Point][]; newPieceIds: string[]; cuts: number }
+  | { type: 'cut-rejected'; reason: CutRejection }
+  | { type: 'placed'; pieceId: string; snapped: boolean; fitted: boolean }
+  | { type: 'rotated'; pieceId: string }
+  | { type: 'solved'; result: LevelResult; report: AssemblyReport }
+  | { type: 'reset' }
+  | { type: 'history' };

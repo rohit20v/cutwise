@@ -1,0 +1,369 @@
+/**
+ * Interactive game engine. Owns the authoritative game state for one level: pieces, cuts,
+ * selection, tool, history and validation. Rendering-agnostic and DOM-free.
+ *
+ * - React subscribes to a summary that only changes on discrete events.
+ * - The renderer polls `version` / `pieces` / `preview` every frame (cheap, no React work).
+ * - Transient drag transforms live in `preview` and only enter history on commit.
+ */
+import { area } from '../geometry/area';
+import { intersect, multiToPC, regionsArea } from '../geometry/boolean';
+import { rotateAbout, type Transform } from '../geometry/transforms';
+import type { Point } from '../geometry/types';
+import { validateAssembly, type AssemblyReport } from '../geometry/validation';
+import { BOARD, type LevelDef } from '../levels/levelTypes';
+import type { EngineEvent, EngineMessage, EngineSnapshot, EngineSummary, Tool } from './GameState';
+import {
+  createInitialPieces,
+  CUT_REJECTION_MESSAGES,
+  cutPieces,
+  plankArea,
+  snapAngle,
+  snapPlacement,
+  worldCentroid,
+  worldPolygon,
+  type CutOutcome,
+  type Piece,
+} from './rules';
+import { scoreLevel, type LevelResult } from './scoring';
+
+const HISTORY_LIMIT = 100;
+
+export interface CutPreview {
+  a: Point;
+  b: Point;
+  locked: Point[];
+}
+
+export class GameEngine {
+  readonly level: LevelDef;
+  pieces: Piece[];
+  cuts = 0;
+  selectedId: string | null = null;
+  tool: Tool = 'saw';
+  solved = false;
+  result: LevelResult | null = null;
+  hintStep = 0;
+  fitted = new Set<string>();
+  /** Transient transforms while dragging. */
+  readonly preview = new Map<string, Transform>();
+  /** Live saw stroke (renderer only). */
+  cutPreview: CutPreview | null = null;
+  /** Bumped on every piece/state change so the renderer can resync cheaply. */
+  version = 0;
+  hasMoved = false;
+
+  private past: EngineSnapshot[] = [];
+  private future: EngineSnapshot[] = [];
+  private nextIdN = 1;
+  private message: EngineMessage | null = null;
+  private messageId = 0;
+  private summary: EngineSummary;
+  private listeners = new Set<() => void>();
+  private eventListeners = new Set<(e: EngineEvent) => void>();
+  private readonly targetPC;
+  readonly plankArea: number;
+
+  constructor(level: LevelDef) {
+    this.level = level;
+    this.pieces = createInitialPieces(level);
+    this.targetPC = multiToPC(level.target);
+    this.plankArea = plankArea(level);
+    this.summary = this.buildSummary();
+  }
+
+  // ------------------------------------------------------------------ subscriptions
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  getSummary = (): EngineSummary => this.summary;
+
+  onEvent(fn: (e: EngineEvent) => void): () => void {
+    this.eventListeners.add(fn);
+    return () => this.eventListeners.delete(fn);
+  }
+
+  private emit(event?: EngineEvent) {
+    this.version++;
+    this.summary = this.buildSummary();
+    if (event) for (const l of this.eventListeners) l(event);
+    for (const l of this.listeners) l();
+  }
+
+  private buildSummary(): EngineSummary {
+    return {
+      levelId: this.level.id,
+      cuts: this.cuts,
+      parCuts: this.level.parCuts,
+      pieceCount: this.pieces.length,
+      selectedId: this.selectedId,
+      tool: this.tool,
+      canUndo: this.past.length > 0 && !this.solved,
+      canRedo: this.future.length > 0 && !this.solved,
+      solved: this.solved,
+      result: this.result,
+      hintStep: this.hintStep,
+      maxHintStep: this.maxHintStep,
+      message: this.message,
+      fittedCount: this.fitted.size,
+      hasMoved: this.hasMoved,
+    };
+  }
+
+  get maxHintStep(): number {
+    return 1 + this.level.solution.filter((s) => s.type === 'cut').length;
+  }
+
+  /** Solution cut lines revealed by the hint system (plank frame). */
+  get hintLines(): [Point, Point][] {
+    if (this.hintStep < 2) return [];
+    return this.level.solution
+      .filter((s): s is Extract<typeof s, { type: 'cut' }> => s.type === 'cut')
+      .slice(0, this.hintStep - 1)
+      .map((s) => [s.from, s.to]);
+  }
+
+  say(text: string, kind: EngineMessage['kind'] = 'info') {
+    this.message = { id: ++this.messageId, text, kind };
+    this.emit();
+  }
+
+  // ------------------------------------------------------------------ history
+
+  private snapshot(): EngineSnapshot {
+    return { pieces: this.pieces, cuts: this.cuts };
+  }
+
+  private pushHistory() {
+    this.past.push(this.snapshot());
+    if (this.past.length > HISTORY_LIMIT) this.past.shift();
+    this.future = [];
+  }
+
+  private restore(s: EngineSnapshot) {
+    this.pieces = s.pieces;
+    this.cuts = s.cuts;
+    this.preview.clear();
+    if (this.selectedId && !this.pieces.some((p) => p.id === this.selectedId)) this.selectedId = null;
+    this.refreshFitted();
+  }
+
+  undo() {
+    if (this.solved) return;
+    const s = this.past.pop();
+    if (!s) return;
+    this.future.push(this.snapshot());
+    this.restore(s);
+    this.emit({ type: 'history' });
+  }
+
+  redo() {
+    if (this.solved) return;
+    const s = this.future.pop();
+    if (!s) return;
+    this.past.push(this.snapshot());
+    this.restore(s);
+    this.emit({ type: 'history' });
+  }
+
+  restart() {
+    this.pieces = createInitialPieces(this.level);
+    this.cuts = 0;
+    this.past = [];
+    this.future = [];
+    this.preview.clear();
+    this.selectedId = null;
+    this.solved = false;
+    this.result = null;
+    this.cutPreview = null;
+    this.tool = 'saw';
+    this.fitted.clear();
+    this.hasMoved = false;
+    this.message = null;
+    this.emit({ type: 'reset' });
+  }
+
+  // ------------------------------------------------------------------ tool & selection
+
+  setTool(tool: Tool) {
+    if (this.tool === tool) return;
+    this.tool = tool;
+    this.cutPreview = null;
+    if (tool === 'saw') this.selectedId = null;
+    this.emit();
+  }
+
+  select(id: string | null) {
+    if (id === this.selectedId && (id === null || this.pieces[this.pieces.length - 1]?.id === id)) return;
+    this.selectedId = id;
+    if (id) {
+      // Bring to front.
+      const i = this.pieces.findIndex((p) => p.id === id);
+      if (i >= 0 && i !== this.pieces.length - 1) {
+        const p = this.pieces[i];
+        this.pieces = [...this.pieces.slice(0, i), ...this.pieces.slice(i + 1), p];
+      }
+    }
+    this.emit();
+  }
+
+  getPiece(id: string): Piece | undefined {
+    return this.pieces.find((p) => p.id === id);
+  }
+
+  displayTransform(p: Piece): Transform {
+    return this.preview.get(p.id) ?? p.transform;
+  }
+
+  // ------------------------------------------------------------------ cutting
+
+  setCutPreview(preview: CutPreview | null) {
+    this.cutPreview = preview;
+  }
+
+  tryCut(a: Point, b: Point, extension?: number): CutOutcome {
+    this.cutPreview = null;
+    if (this.solved) return { ok: false, reason: 'missed' };
+    const res = cutPieces(this.pieces, a, b, () => `p${this.nextIdN++}`, { extension });
+    if (!res.ok) {
+      this.message = { id: ++this.messageId, text: CUT_REJECTION_MESSAGES[res.reason], kind: 'warn' };
+      this.emit({ type: 'cut-rejected', reason: res.reason });
+      return res;
+    }
+    this.pushHistory();
+    this.pieces = res.pieces;
+    this.cuts += res.cuts;
+    if (this.selectedId && res.splitPieceIds.includes(this.selectedId)) this.selectedId = null;
+    this.message = null;
+    this.refreshFitted();
+    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts });
+    this.checkSolved();
+    return res;
+  }
+
+  // ------------------------------------------------------------------ moving & rotating
+
+  setPreview(id: string, t: Transform) {
+    this.preview.set(id, t);
+  }
+
+  clearPreview(id: string) {
+    this.preview.delete(id);
+  }
+
+  /** Commit a new transform for a piece, applying rotation and vertex snapping. */
+  commitTransform(id: string, t: Transform, snapRadius: number, opts: { snapRotation?: boolean } = {}) {
+    this.preview.delete(id);
+    const piece = this.getPiece(id);
+    if (!piece || this.solved) return;
+    let next = t;
+    if (opts.snapRotation !== false) {
+      const snappedRot = snapAngle(next.rot);
+      if (snappedRot !== next.rot) {
+        next = rotateAbout(next, snappedRot - next.rot, worldCentroid(piece, next));
+        next = { ...next, rot: snappedRot };
+      }
+    }
+    const snap = snapPlacement(piece, next, this.pieces, this.level.target, snapRadius);
+    next = this.clampToBoard(piece, snap.transform);
+    const same = next.rot === piece.transform.rot && next.tx === piece.transform.tx && next.ty === piece.transform.ty;
+    if (same) {
+      this.emit();
+      return;
+    }
+    this.pushHistory();
+    this.pieces = this.pieces.map((p) => (p.id === id ? { ...p, transform: next } : p));
+    this.hasMoved = true;
+    this.refreshFitted();
+    this.emit({ type: 'placed', pieceId: id, snapped: snap.snapped, fitted: this.fitted.has(id) });
+    this.checkSolved();
+  }
+
+  /** Rotate a piece about its centroid by `deg` (e.g. toolbar buttons), then snap. */
+  rotatePiece(id: string, deg: number, snapRadius: number) {
+    const piece = this.getPiece(id);
+    if (!piece) return;
+    const before = piece.transform;
+    const t = rotateAbout(piece.transform, deg, worldCentroid(piece));
+    this.commitTransform(id, t, snapRadius);
+    const after = this.getPiece(id)?.transform;
+    if (after && after.rot !== before.rot && !this.solved) this.emit({ type: 'rotated', pieceId: id });
+  }
+
+  private clampToBoard(piece: Piece, t: Transform): Transform {
+    const c = worldCentroid(piece, t);
+    const m = 0.4;
+    const cx = Math.min(BOARD.width - m, Math.max(m, c[0]));
+    const cy = Math.min(BOARD.height - m, Math.max(m, c[1]));
+    if (cx === c[0] && cy === c[1]) return t;
+    return { rot: t.rot, tx: t.tx + (cx - c[0]), ty: t.ty + (cy - c[1]) };
+  }
+
+  // ------------------------------------------------------------------ validation
+
+  private refreshFitted() {
+    const next = new Set<string>();
+    for (const p of this.pieces) {
+      const w = worldPolygon(p);
+      const a = area(w);
+      try {
+        const inside = regionsArea(intersect(multiToPC([w]), this.targetPC));
+        if (inside >= a * 0.985) next.add(p.id);
+      } catch {
+        /* treat as not fitted */
+      }
+    }
+    this.fitted = next;
+  }
+
+  validate(): AssemblyReport {
+    return validateAssembly(
+      this.pieces.map((p) => worldPolygon(p)),
+      this.level.target,
+      this.level.validation,
+    );
+  }
+
+  private checkSolved() {
+    if (this.solved) return;
+    const report = this.validate();
+    if (!report.solved) return;
+    const result = scoreLevel(report, this.cuts, this.level.parCuts, this.plankArea);
+    if (!result) return;
+    this.solved = true;
+    this.result = result;
+    this.selectedId = null;
+    this.tool = 'move';
+    this.message = null;
+    this.emit({ type: 'solved', result, report });
+  }
+
+  /** Explicit check with human-readable feedback. */
+  check(): AssemblyReport {
+    const report = this.validate();
+    if (report.solved) {
+      this.checkSolved();
+      return report;
+    }
+    const pct = (v: number) => Math.max(1, Math.round((v / report.targetArea) * 100));
+    let text: string;
+    if (report.issues.includes('empty')) text = 'Nothing is on the outline yet.';
+    else if (report.issues.includes('overlap')) text = 'Some pieces overlap each other.';
+    else if (report.issues.includes('extra')) text = `Wood sticks out past the outline (${pct(report.extraArea)}%).`;
+    else if (report.issues.includes('missing')) text = `${pct(report.missingArea)}% of the outline is still empty.`;
+    else text = 'Not quite. Check the alignment.';
+    this.message = { id: ++this.messageId, text, kind: 'warn' };
+    this.emit();
+    return report;
+  }
+
+  // ------------------------------------------------------------------ hints
+
+  nextHint() {
+    if (this.hintStep < this.maxHintStep) this.hintStep++;
+    this.emit();
+  }
+}

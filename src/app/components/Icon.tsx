@@ -1,0 +1,100 @@
+import type { ReactElement } from 'react';
+
+export type IconName =
+  | 'back'
+  | 'settings'
+  | 'undo'
+  | 'redo'
+  | 'restart'
+  | 'hint'
+  | 'check'
+  | 'saw'
+  | 'hand'
+  | 'rotate-l'
+  | 'rotate-r'
+  | 'lock'
+  | 'star'
+  | 'close'
+  | 'swipe'
+  | 'pause';
+
+const paths: Record<IconName, ReactElement> = {
+  back: <path d="M15 5l-7 7 7 7" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" />
+    </>
+  ),
+  pause: <path d="M9 5v14M15 5v14" />,
+  undo: <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11" />,
+  redo: <path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13" />,
+  restart: (
+    <>
+      <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
+      <path d="M3 4v5h5" />
+    </>
+  ),
+  hint: (
+    <>
+      <path d="M9 18h6M10 21h4" />
+      <path d="M12 3a6 6 0 00-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0012 3z" />
+    </>
+  ),
+  check: <path d="M4.5 12.5l5 5 10-11" />,
+  saw: (
+    <>
+      <circle cx="12" cy="12" r="7.5" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+    </>
+  ),
+  hand: (
+    <path d="M8 13V5.5a1.5 1.5 0 013 0V11m0-1.5V4a1.5 1.5 0 013 0v7m0-5.5a1.5 1.5 0 013 0V13m0-4.5a1.5 1.5 0 013 0V15a7 7 0 01-7 7h-1.2a6 6 0 01-4.6-2.2L3.6 15.6a1.6 1.6 0 012.4-2.1L8 15" />
+  ),
+  'rotate-l': (
+    <>
+      <path d="M4.5 9.5A8 8 0 1 1 4 14" />
+      <path d="M4 4v5.5h5.5" />
+    </>
+  ),
+  'rotate-r': (
+    <>
+      <path d="M19.5 9.5A8 8 0 1 0 20 14" />
+      <path d="M20 4v5.5h-5.5" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 018 0v3" />
+    </>
+  ),
+  star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
+  swipe: (
+    <>
+      <path d="M3 17L21 7" strokeDasharray="2 3" />
+      <circle cx="19" cy="8" r="2.5" />
+    </>
+  ),
+};
+
+export function Icon({ name, size = 22, filled = false, className }: { name: IconName; size?: number; filled?: boolean; className?: string }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}

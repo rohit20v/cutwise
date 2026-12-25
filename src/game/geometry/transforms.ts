@@ -1,0 +1,83 @@
+/**
+ * Rigid 2D transforms (rotation + translation). No scaling or mirroring:
+ * wood pieces can be moved and turned but never stretched.
+ *
+ *   world = R(rot) · source + (tx, ty)
+ *
+ * Rotation is stored in degrees so multiples of 90° stay exact.
+ */
+import { roundPoint } from './polygon';
+import type { Point, Polygon } from './types';
+
+export interface Transform {
+  /** Rotation in degrees, clockwise on screen (y-down). Normalised to [0, 360). */
+  rot: number;
+  tx: number;
+  ty: number;
+}
+
+export const IDENTITY: Transform = Object.freeze({ rot: 0, tx: 0, ty: 0 });
+
+export function normalizeDeg(deg: number): number {
+  let d = deg % 360;
+  if (d < 0) d += 360;
+  // Snap float noise (e.g. 89.99999999999) to the nearest 1e-9 degree.
+  const r = Math.round(d * 1e9) / 1e9;
+  return r >= 360 ? 0 : r;
+}
+
+/** cos/sin of an angle in degrees, exact for multiples of 90°. */
+export function cosSinDeg(deg: number): [number, number] {
+  const d = normalizeDeg(deg);
+  if (d === 0) return [1, 0];
+  if (d === 90) return [0, 1];
+  if (d === 180) return [-1, 0];
+  if (d === 270) return [0, -1];
+  const r = (d * Math.PI) / 180;
+  return [Math.cos(r), Math.sin(r)];
+}
+
+export function rotateVec(v: Point, deg: number): Point {
+  const [c, s] = cosSinDeg(deg);
+  return [v[0] * c - v[1] * s, v[0] * s + v[1] * c];
+}
+
+export function applyTransform(t: Transform, p: Point): Point {
+  const [c, s] = cosSinDeg(t.rot);
+  return [p[0] * c - p[1] * s + t.tx, p[0] * s + p[1] * c + t.ty];
+}
+
+export function invertPoint(t: Transform, p: Point): Point {
+  const [c, s] = cosSinDeg(t.rot);
+  const x = p[0] - t.tx;
+  const y = p[1] - t.ty;
+  return [x * c + y * s, -x * s + y * c];
+}
+
+export function transformPolygon(t: Transform, poly: Polygon): Polygon {
+  return poly.map((p) => roundPoint(applyTransform(t, p)));
+}
+
+export function translateTransform(t: Transform, dx: number, dy: number): Transform {
+  return { rot: t.rot, tx: t.tx + dx, ty: t.ty + dy };
+}
+
+/** Compose: first apply t, then rotate by `deg` about world point `pivot`. */
+export function rotateAbout(t: Transform, deg: number, pivot: Point): Transform {
+  const [c, s] = cosSinDeg(deg);
+  const x = t.tx - pivot[0];
+  const y = t.ty - pivot[1];
+  return {
+    rot: normalizeDeg(t.rot + deg),
+    tx: x * c - y * s + pivot[0],
+    ty: x * s + y * c + pivot[1],
+  };
+}
+
+/** Smallest signed difference a - b in degrees, in (-180, 180]. */
+export function angleDiff(a: number, b: number): number {
+  let d = normalizeDeg(a) - normalizeDeg(b);
+  if (d > 180) d -= 360;
+  if (d <= -180) d += 360;
+  return d;
+}

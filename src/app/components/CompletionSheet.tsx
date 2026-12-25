@@ -1,0 +1,98 @@
+import { audio } from '../../game/audio/AudioManager';
+import type { LevelResult } from '../../game/engine/scoring';
+import type { LevelDef } from '../../game/levels/levelTypes';
+import { Icon } from './Icon';
+
+export interface CompletionInfo {
+  result: LevelResult;
+  newBest: boolean;
+  previousBest: number;
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const units = (v: number) => (Math.abs(v - Math.round(v)) < 0.01 ? String(Math.round(v)) : v.toFixed(1));
+
+export function CompletionSheet({
+  level,
+  levelNumber,
+  info,
+  hasNext,
+  onNext,
+  onReplay,
+  onLevels,
+}: {
+  level: LevelDef;
+  levelNumber: number;
+  info: CompletionInfo;
+  hasNext: boolean;
+  onNext: () => void;
+  onReplay: () => void;
+  onLevels: () => void;
+}) {
+  const r = info.result;
+  const tap = (fn: () => void) => () => {
+    audio.play('button');
+    fn();
+  };
+  const headline = r.stars === 3 ? (r.wasteArea === 0 ? 'Flawless.' : 'Clean work.') : r.stars === 2 ? 'Nicely done.' : 'Solved.';
+
+  return (
+    <div className="scrim">
+      <div className="sheet complete" role="dialog" aria-modal="true" aria-label="Level complete">
+        <div className="eyebrow">
+          Level {levelNumber} · {level.name}
+        </div>
+        <h2 style={{ marginTop: 6 }}>{headline}</h2>
+        <div className="complete__stars" aria-label={`${r.stars} of 3 stars`}>
+          {[0, 1, 2].map((i) => (
+            <Icon key={i} name="star" filled className={i < r.stars ? 'on' : ''} />
+          ))}
+        </div>
+        <div className="complete__score tabular" data-testid="score">
+          {r.score}
+        </div>
+        {info.newBest && info.previousBest > 0 && <div className="complete__best">New best</div>}
+
+        <div className="stats">
+          <div className="stat">
+            <div className="stat__value tabular">
+              {r.cuts}
+              <span style={{ color: 'var(--text-3)', fontWeight: 500 }}> / {r.parCuts}</span>
+            </div>
+            <div className="stat__label">Cuts</div>
+            <div className="stat__note">{r.cuts <= r.parCuts ? 'at par' : `${r.cuts - r.parCuts} over par`}</div>
+          </div>
+          <div className="stat">
+            <div className="stat__value tabular">{pct(r.efficiency)}</div>
+            <div className="stat__label">Wood used</div>
+            <div className="stat__note">
+              {units(r.usedArea)} of {units(r.plankArea)} u²
+            </div>
+          </div>
+          <div className="stat">
+            <div className="stat__value tabular">{pct(r.wastePct)}</div>
+            <div className="stat__label">Waste</div>
+            <div className="stat__note">{r.wasteArea === 0 ? 'zero offcuts' : `${units(r.wasteArea)} u² offcut`}</div>
+          </div>
+        </div>
+        <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used.</p>
+
+        <div className="sheet__actions">
+          {hasNext && (
+            <button className="btn btn-primary btn-block" onClick={tap(onNext)} autoFocus>
+              Next level
+            </button>
+          )}
+          <div className="sheet__row">
+            <button className="btn btn-secondary" onClick={tap(onReplay)}>
+              Replay
+            </button>
+            <button className="btn btn-secondary" onClick={tap(onLevels)}>
+              All levels
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

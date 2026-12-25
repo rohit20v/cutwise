@@ -1,0 +1,15 @@
+{
+  "name": "CUTWISE",
+  "short_name": "CUTWISE",
+  "description": "Cut smart. Waste less. A wood-cutting geometry puzzle.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#20211F",
+  "theme_color": "#20211F",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

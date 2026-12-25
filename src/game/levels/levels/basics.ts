@@ -1,0 +1,100 @@
+import { rect } from '../../geometry/polygon';
+import type { LevelDef } from '../levelTypes';
+
+export const basicsLevels: LevelDef[] = [
+  {
+    id: 'first-cut',
+    name: 'First Cut',
+    category: 'basics',
+    objective: 'Cut the plank in half and fill the outline.',
+    hint: 'Saw straight down the middle of the plank. Either half fits the outline.',
+    plank: { shape: rect(3, 13, 6, 2), material: 'oak' },
+    target: [rect(4.5, 4, 3, 2)],
+    parCuts: 1,
+    coach: 'cut',
+    solution: [
+      { type: 'cut', from: [6, 12], to: [6, 16] },
+      { type: 'move', pick: [4, 14], anchor: [3, 13], to: [4.5, 4] },
+    ],
+  },
+  {
+    id: 'stack',
+    name: 'Stack',
+    category: 'basics',
+    objective: 'Use the whole plank to fill the outline.',
+    hint: 'One cut makes two equal halves. Stack them on top of each other.',
+    plank: { shape: rect(3, 13, 6, 2), material: 'pine' },
+    target: [rect(4.5, 3, 3, 4)],
+    parCuts: 1,
+    coach: 'move',
+    solution: [
+      { type: 'cut', from: [6, 12], to: [6, 16] },
+      { type: 'move', pick: [4, 14], anchor: [3, 13], to: [4.5, 3] },
+      { type: 'move', pick: [8, 14], anchor: [6, 13], to: [4.5, 5] },
+    ],
+  },
+  {
+    id: 'turn',
+    name: 'Turn',
+    category: 'basics',
+    objective: 'Build the L. Some pieces need turning.',
+    hint: 'Cut off a square from the end, then turn the long piece upright.',
+    plank: { shape: rect(2, 14, 8, 2), material: 'oak' },
+    target: [
+      [
+        [4, 1.5],
+        [6, 1.5],
+        [6, 5.5],
+        [8, 5.5],
+        [8, 7.5],
+        [4, 7.5],
+      ],
+    ],
+    parCuts: 1,
+    coach: 'rotate',
+    solution: [
+      { type: 'cut', from: [8, 13], to: [8, 17] },
+      { type: 'move', pick: [4, 15], rotate: 90, anchor: [2, 16], to: [4, 1.5] },
+      { type: 'move', pick: [9, 15], anchor: [8, 14], to: [6, 5.5] },
+    ],
+  },
+  {
+    id: 'slant',
+    name: 'Slant',
+    category: 'basics',
+    objective: 'Make the slanted shape with a single diagonal cut.',
+    hint: 'Saw corner to corner, then slide one triangle along.',
+    plank: { shape: rect(4, 13, 4, 2), material: 'walnut' },
+    target: [
+      [
+        [2, 4],
+        [6, 4],
+        [10, 6],
+        [6, 6],
+      ],
+    ],
+    parCuts: 1,
+    solution: [
+      { type: 'cut', from: [3, 12.5], to: [9, 15.5] },
+      { type: 'move', pick: [7, 13.5], anchor: [4, 13], to: [2, 4] },
+      { type: 'move', pick: [5, 14.5], anchor: [4, 13], to: [6, 4] },
+    ],
+  },
+  {
+    id: 'three-strips',
+    name: 'Three Strips',
+    category: 'basics',
+    objective: 'Cut the long plank into equal parts and stack them.',
+    hint: 'The outline is three plank-widths tall. Cut the plank into thirds.',
+    plank: { shape: rect(1.5, 14, 9, 2), material: 'pine' },
+    target: [rect(4.5, 1.5, 3, 6)],
+    parCuts: 2,
+    solution: [
+      { type: 'cut', from: [4.5, 13], to: [4.5, 17] },
+      { type: 'cut', from: [7.5, 13], to: [7.5, 17] },
+      { type: 'move', pick: [3, 15], anchor: [1.5, 14], to: [4.5, 1.5] },
+      { type: 'move', pick: [6, 15], anchor: [4.5, 14], to: [4.5, 3.5] },
+      { type: 'move', pick: [9, 15], anchor: [7.5, 14], to: [4.5, 5.5] },
+    ],
+  },
+];
