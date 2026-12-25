@@ -5,7 +5,7 @@ export const basicsLevels: LevelDef[] = [
   {
     id: 'first-cut',
     name: 'First Cut',
-    category: 'basics',
+    difficulty: 1,
     objective: 'Cut the plank in half and fill the outline.',
     hint: 'Saw straight down the middle of the plank. Either half fits the outline.',
     plank: { shape: rect(3, 13, 6, 2), material: 'oak' },
@@ -20,7 +20,7 @@ export const basicsLevels: LevelDef[] = [
   {
     id: 'stack',
     name: 'Stack',
-    category: 'basics',
+    difficulty: 1.5,
     objective: 'Use the whole plank to fill the outline.',
     hint: 'One cut makes two equal halves. Stack them on top of each other.',
     plank: { shape: rect(3, 13, 6, 2), material: 'pine' },
@@ -36,7 +36,7 @@ export const basicsLevels: LevelDef[] = [
   {
     id: 'turn',
     name: 'Turn',
-    category: 'basics',
+    difficulty: 2,
     objective: 'Build the L. Some pieces need turning.',
     hint: 'Cut off a square from the end, then turn the long piece upright.',
     plank: { shape: rect(2, 14, 8, 2), material: 'oak' },
@@ -61,7 +61,7 @@ export const basicsLevels: LevelDef[] = [
   {
     id: 'slant',
     name: 'Slant',
-    category: 'basics',
+    difficulty: 2.5,
     objective: 'Make the slanted shape with a single diagonal cut.',
     hint: 'Saw corner to corner, then slide one triangle along.',
     plank: { shape: rect(4, 13, 4, 2), material: 'walnut' },
@@ -83,7 +83,7 @@ export const basicsLevels: LevelDef[] = [
   {
     id: 'three-strips',
     name: 'Three Strips',
-    category: 'basics',
+    difficulty: 2.5,
     objective: 'Cut the long plank into equal parts and stack them.',
     hint: 'The outline is three plank-widths tall. Cut the plank into thirds.',
     plank: { shape: rect(1.5, 14, 9, 2), material: 'pine' },

@@ -1,38 +1,45 @@
+import { useMemo } from 'react';
 import { audio } from '../../game/audio/AudioManager';
-import { CATEGORY_ORDER, LEVELS } from '../../game/levels/levelRegistry';
-import { CATEGORY_INFO } from '../../game/levels/levelTypes';
+import { chapters, LEVELS, levelIndex } from '../../game/levels/levelRegistry';
 import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
-import { IconButton, Silhouette, Stars, TopBar } from '../components/Common';
+import { DifficultyCurve, DifficultyMeter, IconButton, Silhouette, Stars, TopBar } from '../components/Common';
 import { Icon } from '../components/Icon';
 
 export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPlay: (id: string) => void }) {
-  useProgress();
+  const data = useProgress();
   const current = progress.nextPlayable();
+  const groups = useMemo(() => chapters(), []);
+  const difficulties = useMemo(() => LEVELS.map((l) => l.difficulty), []);
+  const done = useMemo(() => progress.completedCount(), [data]);
 
   return (
     <main className="screen levels">
-      <TopBar
-        left={<IconButton icon="back" label="Back" onClick={onBack} />}
-        title={<h1>Levels</h1>}
-      />
+      <TopBar left={<IconButton icon="back" label="Back" onClick={onBack} />} title={<h1>Levels</h1>} />
       <div className="levels__summary tabular">
         <Icon name="star" filled size={16} className="on" />
         {progress.totalStars()} / {LEVELS.length * 3}
       </div>
+      <div className="levels__curve">
+        <DifficultyCurve values={difficulties} current={levelIndex(current)} done={done} />
+        <div className="levels__curve-axis">
+          <span>Easy</span>
+          <span>Difficulty</span>
+          <span>Hard</span>
+        </div>
+      </div>
       <div className="levels__scroll">
-        {CATEGORY_ORDER.map((cat) => {
-          const levels = LEVELS.filter((l) => l.category === cat);
-          const done = levels.filter((l) => progress.level(l.id).completed).length;
+        {groups.map(({ chapter, levels }) => {
+          const completed = levels.filter((l) => progress.level(l.id).completed).length;
           return (
-            <section key={cat} className="category">
+            <section key={chapter.id} className="category">
               <div className="category__head">
                 <div>
-                  <h2>{CATEGORY_INFO[cat].title}</h2>
-                  <p className="category__blurb">{CATEGORY_INFO[cat].blurb}</p>
+                  <h2>{chapter.title}</h2>
+                  <p className="category__blurb">{chapter.blurb}</p>
                 </div>
                 <span className="eyebrow tabular">
-                  {done}/{levels.length}
+                  {completed}/{levels.length}
                 </span>
               </div>
               <div className="level-grid">
@@ -52,7 +59,10 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
                         onPlay(l.id);
                       }}
                     >
-                      <span className="level-tile__num tabular">{String(n).padStart(2, '0')}</span>
+                      <span className="level-tile__top">
+                        <span className="level-tile__num tabular">{String(n).padStart(2, '0')}</span>
+                        <DifficultyMeter value={l.difficulty} label={false} />
+                      </span>
                       <span className="level-tile__shape">
                         {unlocked ? (
                           <Silhouette polys={l.target} color={lp.completed ? 'var(--oak)' : 'var(--text-3)'} />

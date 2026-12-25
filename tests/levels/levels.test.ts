@@ -1,17 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
 import { unionAll, regionsArea, intersect, toPC, multiToPC } from '../../src/game/geometry/boolean';
-import { LEVELS, CATEGORY_ORDER } from '../../src/game/levels/levelRegistry';
+import { LEVELS, chapters } from '../../src/game/levels/levelRegistry';
 import { BOARD } from '../../src/game/levels/levelTypes';
 import { runSolution } from '../../src/game/engine/solutionRunner';
 import { scoreLevel } from '../../src/game/engine/scoring';
 
 
 describe('campaign', () => {
-  it('has at least 15 levels across all four categories with unique ids', () => {
+  it('has at least 15 levels with unique ids, grouped into chapters', () => {
     expect(LEVELS.length).toBeGreaterThanOrEqual(15);
     expect(new Set(LEVELS.map((l) => l.id)).size).toBe(LEVELS.length);
-    for (const c of CATEGORY_ORDER) expect(LEVELS.some((l) => l.category === c)).toBe(true);
+    expect(chapters().reduce((n, c) => n + c.levels.length, 0)).toBe(LEVELS.length);
+  });
+
+  it('follows the difficulty curve: rise 1–20, breather 21–25, rise again', () => {
+    const d = LEVELS.map((l) => l.difficulty);
+    for (const v of d) {
+      expect(v).toBeGreaterThanOrEqual(1);
+      expect(v).toBeLessThanOrEqual(10);
+    }
+    // 1–20: steadily rising (small dips of ≤ 0.5 allowed).
+    for (let i = 1; i < Math.min(20, d.length); i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+    if (d.length >= 20) expect(d[19]).toBeGreaterThanOrEqual(d[0] + 6);
+    // 21–25: noticeably easier than the level-20 peak, but not trivial.
+    for (let i = 20; i < Math.min(25, d.length); i++) {
+      expect(d[i]).toBeLessThanOrEqual(d[19] - 2);
+      expect(d[i]).toBeGreaterThanOrEqual(3.5);
+    }
+    // 26+: rising again, ending at the top of the scale.
+    if (d.length > 25) {
+      expect(d[25]).toBeGreaterThanOrEqual(Math.max(...d.slice(20, 25)));
+      for (let i = 26; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+    }
+    if (d.length >= 40) expect(d[d.length - 1]).toBeGreaterThanOrEqual(9.5);
+  });
+
+  it('keeps the coached tutorial levels first', () => {
+    expect(LEVELS.slice(0, 3).map((l) => l.coach)).toEqual(['cut', 'move', 'rotate']);
+    expect(LEVELS.slice(3).every((l) => !l.coach)).toBe(true);
   });
 
   it('starts every level with unique plank geometry', () => {

@@ -5,7 +5,7 @@ export const advancedLevels: LevelDef[] = [
   {
     id: 'offcut',
     name: 'Offcut',
-    category: 'advanced',
+    difficulty: 4.5,
     objective: 'An odd offcut. Turn it into one long board.',
     hint: 'Cutting straight down leaves a square. Cut along the step instead.',
     plank: {
@@ -30,7 +30,7 @@ export const advancedLevels: LevelDef[] = [
   {
     id: 'hexagon',
     name: 'Hexagon',
-    category: 'advanced',
+    difficulty: 6,
     objective: 'Make a hexagon. Leave nothing on the bench.',
     hint: 'Trim the two right-hand corners to a point. Together they make the left point.',
     plank: { shape: rect(2, 11, 6, 4), material: 'oak' },
@@ -56,7 +56,7 @@ export const advancedLevels: LevelDef[] = [
   {
     id: 'chevron',
     name: 'Chevron',
-    category: 'advanced',
+    difficulty: 6.5,
     objective: 'Flatten the chevron into a tray shape with one cut.',
     hint: 'A straight cut through a bent board can make three pieces. Try cutting across where the arms meet.',
     plank: {
@@ -89,7 +89,7 @@ export const advancedLevels: LevelDef[] = [
   {
     id: 'sawtooth',
     name: 'Sawtooth',
-    category: 'advanced',
+    difficulty: 7,
     objective: 'Four teeth from one square. Line them up.',
     hint: 'Cut both diagonals. Point the triangles alternately up and down.',
     plank: { shape: rect(4, 11, 4, 4), material: 'pine' },

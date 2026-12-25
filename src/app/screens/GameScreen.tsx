@@ -5,7 +5,7 @@ import { getLevel, levelIndex, nextLevel } from '../../game/levels/levelRegistry
 import { haptics } from '../../game/platform/haptics';
 import { progress } from '../../game/progression/ProgressManager';
 import { useEngineSummary } from '../../hooks/useStores';
-import { IconButton, TopBar } from '../components/Common';
+import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
 import { CompletionSheet, type CompletionInfo } from '../components/CompletionSheet';
 import { GameCanvas } from '../components/GameCanvas';
 import { Icon, type IconName } from '../components/Icon';
@@ -135,6 +135,9 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           <>
             <div className="eyebrow tabular">Level {String(number).padStart(2, '0')}</div>
             <h1>{level.name}</h1>
+            <div className="game__difficulty">
+              <DifficultyMeter value={level.difficulty} />
+            </div>
           </>
         }
         right={<IconButton icon="pause" label="Pause" onClick={() => setMenuOpen(true)} />}

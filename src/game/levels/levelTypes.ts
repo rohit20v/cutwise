@@ -6,14 +6,26 @@ export const BOARD = { width: 12, height: 18 } as const;
 
 export type Material = 'oak' | 'walnut' | 'pine';
 
-export type LevelCategory = 'basics' | 'geometry' | 'efficiency' | 'advanced';
+/**
+ * Chapters group the campaign by position (not by topic). The difficulty curve rises
+ * through 1–20, eases off for a breather in 21–25, then climbs again to the end.
+ */
+export interface Chapter {
+  id: string;
+  title: string;
+  blurb: string;
+  /** Inclusive 1-based campaign positions. */
+  from: number;
+  to: number;
+}
 
-export const CATEGORY_INFO: Record<LevelCategory, { title: string; blurb: string }> = {
-  basics: { title: 'Basics', blurb: 'Straight cuts, diagonals, moving and turning.' },
-  geometry: { title: 'Geometry', blurb: 'Triangles, symmetry, angles and decomposition.' },
-  efficiency: { title: 'Efficiency', blurb: 'Fewest cuts. Every offcut counts.' },
-  advanced: { title: 'Advanced', blurb: 'Irregular stock and less obvious strategies.' },
-};
+export const CHAPTERS: readonly Chapter[] = [
+  { id: 'apprentice', title: 'Apprentice', blurb: 'Straight cuts, diagonals, moving and turning.', from: 1, to: 10 },
+  { id: 'journeyman', title: 'Journeyman', blurb: 'Angles, symmetry and fewer cuts.', from: 11, to: 20 },
+  { id: 'breather', title: 'Tea Break', blurb: 'A gentler stretch before the hard stuff.', from: 21, to: 25 },
+  { id: 'craftsman', title: 'Craftsman', blurb: 'Irregular stock and multi-step plans.', from: 26, to: 32 },
+  { id: 'master', title: 'Master', blurb: 'Every cut counts.', from: 33, to: 999 },
+];
 
 /**
  * Steps of the intended solution. Used by automated tests (and for visual hints), run
@@ -31,7 +43,8 @@ export type SolutionStep =
 export interface LevelDef {
   id: string;
   name: string;
-  category: LevelCategory;
+  /** Authored difficulty, 1 (trivial) to 10 (hardest). Halves allowed. */
+  difficulty: number;
   /** One-line goal shown at level start. */
   objective: string;
   /** Contextual hint text. */

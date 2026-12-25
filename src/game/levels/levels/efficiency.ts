@@ -5,7 +5,7 @@ export const efficiencyLevels: LevelDef[] = [
   {
     id: 'long-way-round',
     name: 'Long Way Round',
-    category: 'efficiency',
+    difficulty: 3,
     objective: 'Make one long strip. Think before you cut.',
     hint: 'Four small squares need three cuts. Two long halves, laid end to end, need just one.',
     plank: { shape: rect(4, 11, 4, 4), material: 'oak' },
@@ -20,7 +20,7 @@ export const efficiencyLevels: LevelDef[] = [
   {
     id: 'staircase',
     name: 'Staircase',
-    category: 'efficiency',
+    difficulty: 5,
     objective: 'Build the stairs with zero waste.',
     hint: 'Rip the board into two long strips. One is the bottom step; split the other once.',
     plank: { shape: rect(3, 12, 6, 4), material: 'pine' },
@@ -48,7 +48,7 @@ export const efficiencyLevels: LevelDef[] = [
   {
     id: 'cross',
     name: 'Cross',
-    category: 'efficiency',
+    difficulty: 3.5,
     objective: 'Build the cross from one long board.',
     hint: 'The upright of the cross is three squares tall — keep it in one piece.',
     plank: { shape: rect(1, 14, 10, 2), material: 'walnut' },
@@ -80,7 +80,7 @@ export const efficiencyLevels: LevelDef[] = [
   {
     id: 'trapezoid',
     name: 'Trapezoid',
-    category: 'efficiency',
+    difficulty: 4.5,
     objective: 'One cut. Zero waste. A perfect trapezoid.',
     hint: 'Clip one corner at 45° and swing it round to the other end.',
     plank: { shape: rect(3, 13, 6, 2), material: 'oak' },
@@ -102,7 +102,7 @@ export const efficiencyLevels: LevelDef[] = [
   {
     id: 'diamond',
     name: 'Diamond',
-    category: 'efficiency',
+    difficulty: 5.5,
     objective: 'Cut a diamond with no offcuts at all.',
     hint: 'Cut a "V" from the middle of the top edge down to both bottom corners. The corners become the lower half.',
     plank: { shape: rect(4, 13, 4, 2), material: 'walnut' },

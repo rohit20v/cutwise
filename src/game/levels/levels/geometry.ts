@@ -5,7 +5,7 @@ export const geometryLevels: LevelDef[] = [
   {
     id: 'triangle',
     name: 'Triangle',
-    category: 'geometry',
+    difficulty: 3,
     objective: 'Turn the square into one big triangle.',
     hint: 'A diagonal cut gives two right triangles. Stand them back to back.',
     plank: { shape: rect(4, 11, 4, 4), material: 'walnut' },
@@ -26,7 +26,7 @@ export const geometryLevels: LevelDef[] = [
   {
     id: 'house',
     name: 'House',
-    category: 'geometry',
+    difficulty: 4,
     objective: 'Shape a house with a pointed roof.',
     hint: 'The roof is already inside the plank. Trim both top corners from the middle of the top edge.',
     plank: { shape: rect(4, 10, 4, 6), material: 'oak' },
@@ -49,7 +49,7 @@ export const geometryLevels: LevelDef[] = [
   {
     id: 'lean-to',
     name: 'Lean-to',
-    category: 'geometry',
+    difficulty: 3.5,
     objective: 'Square up the leaning board into a rectangle.',
     hint: 'Cut straight down from the top-left corner and move the triangle to the other end.',
     plank: {
@@ -72,7 +72,7 @@ export const geometryLevels: LevelDef[] = [
   {
     id: 'fold',
     name: 'Fold',
-    category: 'geometry',
+    difficulty: 6,
     objective: 'Rebuild the triangle as a flat rectangle.',
     hint: 'Cut across at half height. Split the small top triangle in two and turn each half around.',
     plank: {

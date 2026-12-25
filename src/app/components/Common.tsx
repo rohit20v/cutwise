@@ -97,3 +97,37 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
     />
   );
 }
+
+/** Five-segment difficulty meter for a 1–10 rating. */
+export function DifficultyMeter({ value, label = true }: { value: number; label?: boolean }) {
+  const filled = Math.max(1, Math.round(value / 2));
+  const tone = value >= 8 ? 'hard' : value >= 5 ? 'mid' : 'easy';
+  return (
+    <span className={`difficulty difficulty--${tone}`} aria-label={`Difficulty ${value} of 10`} title={`Difficulty ${value}/10`}>
+      {Array.from({ length: 5 }, (_, i) => (
+        <i key={i} className={i < filled ? 'on' : ''} />
+      ))}
+      {label && <span className="difficulty__text">{value >= 8 ? 'Hard' : value >= 5 ? 'Medium' : 'Easy'}</span>}
+    </span>
+  );
+}
+
+/** Sparkline of the whole campaign's difficulty, highlighting the current level. */
+export function DifficultyCurve({ values, current, done }: { values: number[]; current: number; done: number }) {
+  const w = 300;
+  const h = 44;
+  const n = values.length;
+  const x = (i: number) => (n <= 1 ? w / 2 : (i / (n - 1)) * (w - 8) + 4);
+  const y = (v: number) => h - 4 - ((v - 1) / 9) * (h - 8);
+  const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const donePts = values.slice(0, Math.max(1, done)).map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return (
+    <svg className="curve" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-label="Campaign difficulty curve" role="img">
+      <polyline points={pts} fill="none" stroke="var(--line-strong)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      {done > 0 && (
+        <polyline points={donePts} fill="none" stroke="var(--oak)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      )}
+      {current >= 0 && current < n && <circle cx={x(current)} cy={y(values[current])} r="4" fill="var(--accent)" />}
+    </svg>
+  );
+}
