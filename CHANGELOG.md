@@ -2,7 +2,12 @@
 
 All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased] — 0.2.0
+## Planned / Future (not scheduled yet)
+
+- **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
+- **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
+
+## [0.2.0]
 
 ### Added
 - **Difficulty curve:** every level has an authored difficulty (1–10). Campaign order rises over levels 1–20, eases off for a 5-level "Tea Break" (21–25), then climbs to the finale. Enforced by a unit test.
