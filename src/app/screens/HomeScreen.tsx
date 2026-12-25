@@ -27,7 +27,9 @@ export function HomeScreen({ onPlay, onLevels, onSettings }: { onPlay: (id: stri
       </div>
 
       <div className="home__hero">
-        <Wordmark />
+        <h1 className="home__title">
+          <Wordmark />
+        </h1>
         <div className="home__tagline">Cut smart. Waste less.</div>
         <div className="home__plank" aria-hidden="true">
           <div className="home__plank-piece home__plank-piece--a" style={plankStyle} />

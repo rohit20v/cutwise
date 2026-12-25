@@ -1,6 +1,7 @@
-import type { CSSProperties } from 'react';
+import { useId, useRef, type CSSProperties } from 'react';
 import { audio, type Bus } from '../../game/audio/AudioManager';
 import { progress } from '../../game/progression/ProgressManager';
+import { useDialog } from '../../hooks/useDialog';
 import { useProgress } from '../../hooks/useStores';
 import '../../styles/settings.css';
 import { IconButton, Switch } from './Common';
@@ -55,6 +56,9 @@ export function VolumeSlider({
 
 export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame: InGameActions }) {
   const { settings } = useProgress();
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialog(ref, { onEscape: onClose, initialFocus: '[data-autofocus]' });
   const btn = (fn: () => void) => () => {
     audio.unlock();
     audio.play('button');
@@ -63,14 +67,14 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="Paused" onClick={(e) => e.stopPropagation()}>
+      <div ref={ref} className="sheet dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <div className="sheet__head">
-          <h2>Paused</h2>
+          <h2 id={titleId}>Paused</h2>
           <IconButton icon="close" label="Close" onClick={onClose} />
         </div>
 
         <div className="sheet__actions" style={{ marginTop: 0, marginBottom: 16 }}>
-            <button className="btn btn-primary btn-block" onClick={btn(onClose)}>
+            <button className="btn btn-primary btn-block" data-autofocus onClick={btn(onClose)}>
               Resume
             </button>
             <div className="sheet__row">

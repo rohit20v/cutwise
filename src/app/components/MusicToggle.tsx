@@ -14,7 +14,9 @@ export function MusicToggle() {
     <button
       className="music-toggle"
       aria-label={on ? 'Mute music' : 'Play music'}
-      aria-pressed={on}
+      data-on={on}
+      data-keep-active
+      type="button"
       title={on ? 'Mute music' : 'Play music'}
       onClick={() => {
         audio.unlock();

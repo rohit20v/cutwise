@@ -4,6 +4,8 @@
  */
 export type SoundName = 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 'tick' | 'reject' | 'pickup';
 
+import { hasOfflineAudio, hasWorker } from '../platform/support';
+
 type Ctx = AudioContext;
 
 export type Bus = 'master' | 'sfx' | 'saw' | 'ui' | 'music';
@@ -18,24 +20,41 @@ export interface Volumes {
 
 export type MusicTrack = 'sawdust' | 'dusk';
 
+/** Worker synthesis; rejects if construction throws, the worker errors, or it stays silent for 4 s. */
+function synthInWorker(sampleRate: number, track: MusicTrack): Promise<import('./music').DrySignal> {
+  return new Promise((resolve, reject) => {
+    let w: Worker | null = null;
+    const done = (fn: () => void) => {
+      clearTimeout(timer);
+      try {
+        w?.terminate();
+      } catch {
+        /* ignore */
+      }
+      fn();
+    };
+    const timer = setTimeout(() => done(() => reject(new Error('music worker timeout'))), 4000);
+    try {
+      w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e) => done(() => resolve(e.data));
+      w.onerror = (e) => done(() => reject(e));
+      w.onmessageerror = (e) => done(() => reject(e));
+      w.postMessage({ sampleRate, track });
+    } catch (e) {
+      done(() => reject(e));
+    }
+  });
+}
+
 /** Synthesise in a Web Worker (keeps taps/frames smooth), add reverb on the audio thread. */
+const MUSIC_RATE = 22050;
+
 async function renderTrack(sampleRate: number, track: MusicTrack): Promise<AudioBuffer> {
   const music = await import('./music');
   let dry: import('./music').DrySignal | undefined;
-  if (typeof Worker !== 'undefined') {
+  if (hasWorker()) {
     try {
-      dry = await new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
-        w.onmessage = (e) => {
-          resolve(e.data);
-          w.terminate();
-        };
-        w.onerror = (e) => {
-          reject(e);
-          w.terminate();
-        };
-        w.postMessage({ sampleRate, track });
-      });
+      dry = await synthInWorker(sampleRate, track);
     } catch {
       dry = undefined; // fall back to the main thread
     }
@@ -127,7 +146,7 @@ export class AudioManager {
         const d = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      this.resume(true);
       this.syncMusic();
     } catch {
       this.ctx = null;
@@ -146,7 +165,7 @@ export class AudioManager {
 
   /** Start or stop the music loop to match enabled/volume. Safe to call often. */
   private syncMusic() {
-    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses;
+    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses && hasOfflineAudio();
     if (want === this.musicWanted) return;
     this.musicWanted = want;
     if (want) void this.startMusic();
@@ -160,7 +179,12 @@ export class AudioManager {
     const track = this.track;
     let pending = this.musicBuffers.get(track);
     if (!pending) {
-      pending = renderTrack(ctx.sampleRate, track).catch(() => null);
+      // The tracks are lowpassed below ~5.5 kHz, so 22.05 kHz loses nothing audible and halves the
+      // loop's memory (~10 MB instead of ~20 MB) and the synthesis time. The browser resamples on play.
+      // Falls back to the context rate if a browser rejects the lower rate.
+      pending = renderTrack(MUSIC_RATE, track)
+        .catch(() => renderTrack(ctx.sampleRate, track))
+        .catch(() => null);
       this.musicBuffers.set(track, pending);
     }
     const buffer = await pending;
@@ -199,8 +223,18 @@ export class AudioManager {
     if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
   }
 
-  resume() {
-    if (this.ctx && this.ctx.state === 'suspended' && this.enabled) void this.ctx.resume();
+  /** Resume a suspended context. iOS also reports 'interrupted' (calls, Siri, mute-switch toggles). */
+  resume(fromGesture = false) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled) return;
+    const st = ctx.state as string;
+    if (st === 'suspended' || st === 'interrupted' || (fromGesture && st !== 'running' && st !== 'closed')) {
+      try {
+        void ctx.resume().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   private ready(bus: 'sfx' | 'saw' | 'ui' = 'sfx'): { ctx: Ctx; out: GainNode } | null {

@@ -7,7 +7,31 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.3.0
+## [Unreleased] — 0.4.0 (polish: security, compatibility, accessibility)
+
+### Security
+- Strict Content-Security-Policy (no `unsafe-eval`, no inline scripts; PixiJS switched to its CSP-safe `pixi.js/unsafe-eval` shim) — verified with zero violations on the production build incl. music worker.
+- `public/_headers` for static hosts: CSP + `frame-ancestors 'none'`, nosniff, Referrer-Policy, Permissions-Policy, COOP/CORP.
+- Saved progress is treated as untrusted: schema-validated, clamped, prototype-pollution-safe, size-guarded; never throws.
+- Service worker caches only same-origin 200 responses, skips Range requests, HTML-only navigation fallback; cache v2.
+- `npm audit --omit=dev`: 0 vulnerabilities. See `SECURITY.md`.
+
+### Compatibility
+- Explicit build targets (iOS/Safari 15.4+, Chrome/Android WebView 100+, Firefox 100+). See `COMPATIBILITY.md`.
+- Safari/iOS audio: `webkitOfflineAudioContext`, AudioBuffer/`startRendering` fallbacks, unlock on `touchend`/`click`, resume after iOS `interrupted` state; silent switch respected.
+- Music worker falls back to the main thread if it can't start or doesn't answer in 4 s.
+- Board renderer failure (no WebGL) shows a calm fallback with "Try again" instead of crashing; renderer resolution capped at 2× on low-memory devices.
+- iOS dynamic-viewport fix for sheets (`dvh`).
+- Music rendered at 22.05 kHz (content is lowpassed < 5.5 kHz): loop memory ~19 MB → ~9 MB, synthesis twice as fast.
+
+### Accessibility (WCAG 2.2 AA)
+- Contrast fixes (`--text-3` 3.5 → 5.7:1, `--text-2` nudged, accent-on-tint badge 5.0:1, visible switch/slider edges); `prefers-contrast: more` and forced-colors support.
+- Visible focus rings everywhere; dialogs trap focus, restore it, close on Escape where sensible, background `inert`.
+- Polite live region announcing cuts, placements, rejections, solves and replays.
+- Keyboard play: `[`/`]` select pieces, arrows nudge (Shift = fine), Q/E rotate, Enter = Check. Optional "Assisted cutting" (Settings → Accessibility) saws along revealed hint lines.
+- Pinch-zoom no longer disabled. See `ACCESSIBILITY.md`.
+
+## [0.3.0]
 
 ### Added
 - **Under Par medal:** solve a level in fewer cuts than the designers' par to earn a brass medal (+150 score bonus, sticky once earned). Shown on the completion sheet, level tiles and a medal count in level select.

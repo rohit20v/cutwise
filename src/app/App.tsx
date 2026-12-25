@@ -40,14 +40,15 @@ export function App() {
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
 
-  // Browsers only allow audio after a user gesture: unlock (and start music) on the first tap anywhere.
+  // Browsers only allow audio after a user gesture. iOS only honours some gesture types
+  // (touchend/click, not pointerdown), so listen to all of them; the handlers stay attached
+  // so an 'interrupted'/suspended context is resumed on the next gesture too.
   useEffect(() => {
-    const first = () => audio.unlock();
-    window.addEventListener('pointerdown', first, { once: true, capture: true });
-    window.addEventListener('keydown', first, { once: true, capture: true });
+    const unlock = () => audio.unlock();
+    const evs = ['pointerdown', 'touchend', 'click', 'keydown'] as const;
+    for (const e of evs) window.addEventListener(e, unlock, { capture: true, passive: true });
     return () => {
-      window.removeEventListener('pointerdown', first, { capture: true });
-      window.removeEventListener('keydown', first, { capture: true });
+      for (const e of evs) window.removeEventListener(e, unlock, { capture: true });
     };
   }, []);
 

@@ -108,6 +108,75 @@ export function emptyLevelProgress(): LevelProgress {
   return { completed: false, stars: 0, bestCuts: null, bestScore: 0, bestWastePct: null, plays: 0, underPar: false };
 }
 
+const MAX_PAYLOAD = 256 * 1024;
+const MUSIC_TRACKS: readonly Settings['musicTrack'][] = ['sawdust', 'dusk'];
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+function own(o: Record<string, unknown>, k: string): unknown {
+  return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
+}
+function num(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+function nullableNum(v: unknown, min: number, max: number, int: boolean): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const c = Math.min(max, Math.max(min, v));
+  return int ? Math.round(c) : c;
+}
+function bool(v: unknown, fallback: boolean): boolean {
+  return typeof v === 'boolean' ? v : v === undefined || v === null ? fallback : Boolean(v);
+}
+
+function sanitizeLevel(v: unknown): LevelProgress | null {
+  if (!isRecord(v)) return null;
+  return {
+    completed: bool(own(v, 'completed'), false),
+    stars: Math.round(num(own(v, 'stars'), 0, 3, 0)) as LevelProgress['stars'],
+    bestCuts: nullableNum(own(v, 'bestCuts'), 0, 1e6, true),
+    bestScore: Math.round(num(own(v, 'bestScore'), 0, 1e9, 0)),
+    bestWastePct: nullableNum(own(v, 'bestWastePct'), 0, 1, false),
+    plays: Math.round(num(own(v, 'plays'), 0, 1e9, 0)),
+    underPar: own(v, 'underPar') === true,
+  };
+}
+
+function sanitizeSettings(v: unknown): Settings {
+  const s: Settings = { ...DEFAULT_SETTINGS };
+  if (!isRecord(v)) return s;
+  const d = DEFAULT_SETTINGS;
+  s.sound = bool(own(v, 'sound'), d.sound);
+  s.haptics = bool(own(v, 'haptics'), d.haptics);
+  s.cutSnapping = bool(own(v, 'cutSnapping'), d.cutSnapping);
+  s.musicMuted = bool(own(v, 'musicMuted'), d.musicMuted);
+  s.masterVolume = num(own(v, 'masterVolume'), 0, 1, d.masterVolume);
+  s.sfxVolume = num(own(v, 'sfxVolume'), 0, 1, d.sfxVolume);
+  s.sawVolume = num(own(v, 'sawVolume'), 0, 1, d.sawVolume);
+  s.uiVolume = num(own(v, 'uiVolume'), 0, 1, d.uiVolume);
+  s.musicVolume = num(own(v, 'musicVolume'), 0, 1, d.musicVolume);
+  const t = own(v, 'musicTrack');
+  s.musicTrack = MUSIC_TRACKS.find((x) => x === t) ?? d.musicTrack;
+  return s;
+}
+
+/** Validate untrusted parsed JSON into a well-formed ProgressData. Never throws. */
+export function sanitizeData(parsed: unknown): ProgressData {
+  if (!isRecord(parsed) || own(parsed, 'version') !== 1) return emptyData();
+  const known = new Set(ALL_LEVELS.map((l) => l.id));
+  const levels: Record<string, LevelProgress> = Object.create(null);
+  const rawLevels = own(parsed, 'levels');
+  if (isRecord(rawLevels)) {
+    for (const id of Object.keys(rawLevels)) {
+      if (FORBIDDEN_KEYS.has(id) || !known.has(id)) continue;
+      const lp = sanitizeLevel(rawLevels[id]);
+      if (lp) levels[id] = lp;
+    }
+  }
+  return { version: 1, levels, settings: sanitizeSettings(own(parsed, 'settings')) };
+}
+
 export class ProgressManager {
   private data: ProgressData;
   private listeners = new Set<() => void>();
@@ -120,15 +189,9 @@ export class ProgressManager {
 
   private load(): ProgressData {
     const raw = this.store.get(KEY);
-    if (!raw) return emptyData();
+    if (!raw || raw.length > MAX_PAYLOAD) return emptyData();
     try {
-      const parsed = JSON.parse(raw) as Partial<ProgressData>;
-      if (parsed.version !== 1 || typeof parsed.levels !== 'object' || parsed.levels === null) return emptyData();
-      return {
-        version: 1,
-        levels: parsed.levels,
-        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-      };
+      return sanitizeData(JSON.parse(raw));
     } catch {
       return emptyData();
     }

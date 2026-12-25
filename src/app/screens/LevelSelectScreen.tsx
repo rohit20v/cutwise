@@ -25,6 +25,7 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
         className={`level-tile ${unlocked ? '' : 'level-tile--locked'} ${l.id === current ? 'level-tile--current' : ''}`}
         disabled={!unlocked}
         aria-label={`Level ${label}, ${l.name}${unlocked ? '' : ', locked'}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}`}
+        aria-current={l.id === current ? 'true' : undefined}
         onClick={() => {
           audio.unlock();
           audio.play('button');
@@ -46,7 +47,7 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
         {lp.underPar ? (
           <span className="level-tile__stars">
             <Stars count={lp.stars} />
-            <Medal size="sm" />
+            <Medal size="sm" decorative />
           </span>
         ) : (
           <Stars count={lp.stars} />
@@ -61,17 +62,18 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
       <TopBar left={<IconButton icon="back" label="Back" onClick={onBack} />} title={<h1>Levels</h1>} />
       <div className="levels__summary tabular">
         <Icon name="star" filled size={16} className="on" />
+        <span className="sr-only">Stars: </span>
         {progress.totalStars()} / {progress.levelCount * 3}
         {progress.underParCount() > 0 && (
           <span className="levels__medals">
-            <Medal size="sm" title="Medals" />
+            <Medal size="sm" decorative />
             {progress.underParCount()} {progress.underParCount() === 1 ? 'medal' : 'medals'}
           </span>
         )}
       </div>
       <div className="levels__curve">
         <DifficultyCurve values={difficulties} current={levelIndex(current)} done={done} />
-        <div className="levels__curve-axis">
+        <div className="levels__curve-axis" aria-hidden="true">
           <span>Easy</span>
           <span>Difficulty</span>
           <span>Hard</span>

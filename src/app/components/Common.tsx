@@ -21,7 +21,7 @@ export function Wordmark({ small = false }: { small?: boolean }) {
 
 export function Stars({ count, max = 3 }: { count: number; max?: number }) {
   return (
-    <span className="stars" aria-label={`${count} of ${max} stars`}>
+    <span className="stars" role="img" aria-label={`${count} of ${max} stars`}>
       {Array.from({ length: max }, (_, i) => (
         <Icon key={i} name="star" filled className={i < count ? 'on' : ''} size={12} />
       ))}
@@ -70,6 +70,7 @@ export function IconButton({
       className="icon-btn"
       aria-label={label}
       title={label}
+      type="button"
       disabled={disabled}
       onClick={() => {
         audio.unlock();
@@ -85,6 +86,7 @@ export function IconButton({
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button
+      type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
@@ -103,11 +105,11 @@ export function DifficultyMeter({ value, label = true }: { value: number; label?
   const filled = Math.max(1, Math.round(value / 2));
   const tone = value >= 8 ? 'hard' : value >= 5 ? 'mid' : 'easy';
   return (
-    <span className={`difficulty difficulty--${tone}`} aria-label={`Difficulty ${value} of 10`} title={`Difficulty ${value}/10`}>
+    <span className={`difficulty difficulty--${tone}`} role="img" aria-label={`Difficulty ${value} of 10, ${value >= 8 ? 'hard' : value >= 5 ? 'medium' : 'easy'}`} title={`Difficulty ${value}/10`}>
       {Array.from({ length: 5 }, (_, i) => (
-        <i key={i} className={i < filled ? 'on' : ''} />
+        <i key={i} className={i < filled ? 'on' : ''} aria-hidden="true" />
       ))}
-      {label && <span className="difficulty__text">{value >= 8 ? 'Hard' : value >= 5 ? 'Medium' : 'Easy'}</span>}
+      {label && <span className="difficulty__text" aria-hidden="true">{value >= 8 ? 'Hard' : value >= 5 ? 'Medium' : 'Easy'}</span>}
     </span>
   );
 }
@@ -122,7 +124,7 @@ export function DifficultyCurve({ values, current, done }: { values: number[]; c
   const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const donePts = values.slice(0, Math.max(1, done)).map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   return (
-    <svg className="curve" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-label="Campaign difficulty curve" role="img">
+    <svg className="curve" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-label={`Campaign difficulty curve, rising from easy to hard. You are at level ${current + 1} of ${n}.`} role="img">
       <polyline points={pts} fill="none" stroke="var(--line-strong)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       {done > 0 && (
         <polyline points={donePts} fill="none" stroke="var(--oak)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />

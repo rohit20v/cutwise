@@ -39,6 +39,7 @@
   width: 100%;
   height: auto;
   max-height: 56vh;
+  max-height: 56dvh;
   overflow: visible;
 }
 

@@ -1,6 +1,8 @@
+import { useId, useRef } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
+import { useDialog } from '../../hooks/useDialog';
 import { Icon } from './Icon';
 import { Medal } from './Medal';
 
@@ -37,6 +39,10 @@ export function CompletionSheet({
   onWatchSolution?: () => void;
 }) {
   const r = info.result;
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  // Level is solved: there is nothing to "dismiss" back to, so Escape is deliberately ignored.
+  useDialog(ref, { initialFocus: '[data-autofocus]' });
   const tap = (fn: () => void) => () => {
     audio.play('button');
     fn();
@@ -45,19 +51,22 @@ export function CompletionSheet({
 
   return (
     <div className="scrim">
-      <div className="sheet complete" role="dialog" aria-modal="true" aria-label="Level complete">
+      <div ref={ref} className="sheet complete dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="eyebrow">
           Level {levelLabel} · {level.name}
         </div>
-        <h2 style={{ marginTop: 6 }}>{headline}</h2>
-        <div className="complete__stars" aria-label={`${r.stars} of 3 stars`}>
+        <h2 id={titleId} style={{ marginTop: 6 }}>
+          <span className="sr-only">Level complete. </span>
+          {headline}
+        </h2>
+        <div className="complete__stars" role="img" aria-label={`${r.stars} of 3 stars`}>
           {[0, 1, 2].map((i) => (
             <Icon key={i} name="star" filled className={i < r.stars ? 'on' : ''} />
           ))}
         </div>
         {r.underPar && (
           <div className="complete__medal" data-testid="under-par">
-            <Medal size="lg" animate />
+            <Medal size="lg" animate decorative />
             <p>
               <strong>Under par</strong> — you beat the designers' {r.parCuts}-cut solution with {r.cuts}.
             </p>
@@ -94,7 +103,7 @@ export function CompletionSheet({
 
         <div className="sheet__actions">
           {hasNext && (
-            <button className="btn btn-primary btn-block" onClick={tap(onNext)} autoFocus>
+            <button className="btn btn-primary btn-block" onClick={tap(onNext)} data-autofocus>
               Next level
             </button>
           )}

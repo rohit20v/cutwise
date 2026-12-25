@@ -8,6 +8,7 @@
  */
 import { area } from '../geometry/area';
 import { intersect, multiToPC, regionsArea } from '../geometry/boolean';
+import { bounds } from '../geometry/polygon';
 import { rotateAbout, type Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
 import { validateAssembly, type AssemblyReport } from '../geometry/validation';
@@ -221,6 +222,45 @@ export class GameEngine {
       }
     }
     this.emit();
+  }
+
+  // ------------------------------------------------------------------ keyboard / assistive helpers
+
+  /** Piece ids in reading order (top to bottom, then left to right) for keyboard selection. */
+  orderedPieceIds(): string[] {
+    const row = (p: Piece) => Math.round(worldCentroid(p)[1] * 2);
+    return [...this.pieces]
+      .sort((a, b) => row(a) - row(b) || worldCentroid(a)[0] - worldCentroid(b)[0] || a.id.localeCompare(b.id))
+      .map((p) => p.id);
+  }
+
+  /** Select the next/previous piece (wraps) and switch to the Move tool. Returns the new selection. */
+  cycleSelection(dir: 1 | -1): string | null {
+    if (this.solved || this.pieces.length === 0) return null;
+    const ids = this.orderedPieceIds();
+    const i = this.selectedId ? ids.indexOf(this.selectedId) : -1;
+    const next = ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : (i + dir + ids.length) % ids.length];
+    if (this.tool !== 'move') this.setTool('move');
+    this.select(next);
+    return next;
+  }
+
+  /** Move a piece by (dx, dy) board units (keyboard nudge); snapping uses `snapRadius`. */
+  nudgePiece(id: string, dx: number, dy: number, snapRadius: number) {
+    const piece = this.getPiece(id);
+    if (!piece) return;
+    const t = piece.transform;
+    this.commitTransform(id, { rot: t.rot, tx: t.tx + dx, ty: t.ty + dy }, snapRadius);
+  }
+
+  /** Short spoken description of a piece, e.g. "Piece 2 of 3, fitted". */
+  describePiece(id: string): string {
+    const ids = this.orderedPieceIds();
+    const n = ids.indexOf(id) + 1;
+    if (n === 0) return '';
+    const b = bounds(worldPolygon(this.getPiece(id)!));
+    const r = (v: number) => (Math.round(v * 10) / 10).toString();
+    return `Piece ${n} of ${ids.length}, ${r(b.maxX - b.minX)} by ${r(b.maxY - b.minY)} units, ${this.fitted.has(id) ? 'fitted on the outline' : 'not on the outline'}`;
   }
 
   getPiece(id: string): Piece | undefined {

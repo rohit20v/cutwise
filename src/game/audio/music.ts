@@ -11,6 +11,8 @@
  * The composition is pure data (tested in node); rendering needs an OfflineAudioContext.
  */
 
+import { makeAudioBuffer, renderOffline } from '../platform/support';
+
 export type TrackId = 'sawdust' | 'dusk';
 
 const SPEC: Record<TrackId, { name: string; blurb: string; bpm: number; bars: number }> = {
@@ -516,16 +518,21 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
   // Space: the reverb only carries content below ~5 kHz, so the ConvolverNode runs in a quarter-rate
   // OfflineAudioContext (a quarter of the cost) on a decimated mono send; the wet signal is
   // interpolated back (Catmull-Rom) and the master lowpass removes what is left of the images.
-  const D = 4;
+  // Keep the reverb context at ~11 kHz whatever the output rate (44.1/48 kHz → D=4, 22.05 kHz → D=2).
+  const D = sampleRate >= 32000 ? 4 : 2;
   const n4 = Math.ceil(total / D) + 1;
-  const ctx = new OfflineAudioContext(2, n4, sampleRate / D);
+  const OAC: typeof OfflineAudioContext =
+    globalThis.OfflineAudioContext ?? (globalThis as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  const ctx = new OAC(2, n4, sampleRate / D);
   const send = ctx.createBuffer(1, n4, sampleRate / D);
   const sd = send.getChannelData(0);
-  const TRI = [1, 2, 3, 4, 3, 2, 1].map((w) => w / 32); // box4 * box4, /2 for the L+R sum
+  // Triangle (box*box) decimation kernel; sums to 1/2 because it averages L+R.
+  const TRI = D === 4 ? [1, 2, 3, 4, 3, 2, 1].map((w) => w / 32) : [1, 2, 1].map((w) => w / 8);
+  const half = (TRI.length - 1) / 2;
   for (let j = 0; j < n4; j++) {
     let acc = 0;
-    for (let k = 0; k < 7; k++) {
-      const i = j * D + k - 3;
+    for (let k = 0; k < TRI.length; k++) {
+      const i = j * D + k - half;
       if (i >= 0 && i < total) acc += TRI[k] * (L[i] + R[i]);
     }
     sd[j] = acc;
@@ -536,7 +543,7 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
   verb.buffer = impulseResponse(ctx, 2.6, sawdust ? 101 : 202);
   src.connect(verb).connect(ctx.destination);
   src.start(0);
-  const rendered = await ctx.startRendering();
+  const rendered = await renderOffline(ctx);
   const wet = sawdust ? 0.3 : 0.38;
 
   // Tone: dry + wet through a gentle master lowpass (tape-like), then wrap the tail onto the start.
@@ -576,10 +583,8 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
   const rms = Math.sqrt(sq / (2 * loopLen));
   const k = peak > 0 ? Math.min(TARGET_PEAK / peak, TARGET_RMS / Math.max(rms, 1e-9)) : 1;
 
-  const buf = new AudioBuffer({ numberOfChannels: 2, length: loopLen, sampleRate });
-  chans.forEach((d, ch) => {
+  chans.forEach((d) => {
     for (let i = 0; i < loopLen; i++) d[i] *= k;
-    buf.copyToChannel(d, ch);
   });
-  return buf;
+  return makeAudioBuffer(ctx, chans, sampleRate);
 }

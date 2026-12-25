@@ -18,6 +18,15 @@ function nativePlugin(): CapacitorHapticsPlugin | null {
   return null;
 }
 
+/** navigator.vibrate is missing on iOS Safari and can throw in sandboxed iframes. */
+function vibrate(pattern: number | number[]) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+  } catch {
+    /* unavailable */
+  }
+}
+
 class Haptics {
   enabled = true;
 
@@ -29,7 +38,7 @@ class Haptics {
         void native.impact({ style: style.toUpperCase() as 'LIGHT' | 'MEDIUM' | 'HEAVY' }).catch(() => {});
         return;
       }
-      navigator.vibrate?.(style === 'heavy' ? 24 : style === 'medium' ? 14 : 7);
+      vibrate(style === 'heavy' ? 24 : style === 'medium' ? 14 : 7);
     } catch {
       /* unavailable */
     }
@@ -43,7 +52,7 @@ class Haptics {
         void native.notification({ type: type === 'success' ? 'SUCCESS' : 'WARNING' }).catch(() => {});
         return;
       }
-      navigator.vibrate?.(type === 'success' ? [12, 60, 18] : [30, 40, 30]);
+      vibrate(type === 'success' ? [12, 60, 18] : [30, 40, 30]);
     } catch {
       /* unavailable */
     }

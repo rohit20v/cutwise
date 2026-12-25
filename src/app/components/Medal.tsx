@@ -4,7 +4,7 @@ import '../../styles/medal.css';
 const TEETH = 16;
 
 /** "Under Par" medal: brass token with a saw-tooth rim and a "−1" mark. */
-export function Medal({ size = 'sm', animate = false, title = 'Under par medal' }: { size?: 'sm' | 'lg'; animate?: boolean; title?: string }) {
+export function Medal({ size = 'sm', animate = false, title = 'Under par medal', decorative = false }: { size?: 'sm' | 'lg'; animate?: boolean; title?: string; decorative?: boolean }) {
   const id = useId().replace(/:/g, '');
   const rim = Array.from({ length: TEETH }, (_, i) => {
     const a = (i / TEETH) * Math.PI * 2;
@@ -14,7 +14,7 @@ export function Medal({ size = 'sm', animate = false, title = 'Under par medal' 
     return `${i === 0 ? 'M' : 'L'}${p(27, a)} L${p(31, b)} L${p(27, c)}`;
   }).join(' ') + ' Z';
   return (
-    <svg className={`medal medal--${size}${animate ? ' medal--animate' : ''}`} viewBox="0 0 64 64" role="img" aria-label={title}>
+    <svg className={`medal medal--${size}${animate ? ' medal--animate' : ''}`} viewBox="0 0 64 64" {...(decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': title })}>
       <defs>
         <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#E8B27A" />

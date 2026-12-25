@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { progress } from '../../game/progression/ProgressManager';
+import { useDialog } from '../../hooks/useDialog';
 import { useProgress } from '../../hooks/useStores';
 import '../../styles/settings.css';
 import { IconButton, Switch, TopBar } from '../components/Common';
+import { setAssistedCutting, useAssistedCutting } from '../components/LiveRegion';
 import { VolumeSlider } from '../components/SettingsSheet';
 
 /** Labels only — the music code itself is loaded lazily by the audio engine. */
@@ -12,10 +14,41 @@ const TRACK_OPTIONS = [
   { id: 'dusk', name: 'Dusk', desc: 'Ambient kalimba and pad' },
 ] as const;
 
+/** Reset confirmation: non-modal inline alert dialog; focus moves to the safe action and returns to "Reset progress". */
+function ConfirmReset({ onCancel, onConfirm, play }: { onCancel: () => void; onConfirm: () => void; play: (fn: () => void) => () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const textId = useId();
+  useDialog(ref, { onEscape: onCancel, modal: false, initialFocus: '[data-autofocus]' });
+  return (
+    <div ref={ref} className="confirm dialog" role="alertdialog" aria-labelledby={titleId} aria-describedby={textId} tabIndex={-1}>
+      <h3 id={titleId} className="sr-only">
+        Confirm reset
+      </h3>
+      <p id={textId}>Erase all completed levels, stars and best scores? This can’t be undone.</p>
+      <div className="sheet__row">
+        <button className="btn btn-secondary" data-autofocus onClick={play(onCancel)}>
+          Cancel
+        </button>
+        <button className="btn btn-danger" onClick={play(onConfirm)}>
+          Erase
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { settings } = useProgress();
   const [confirming, setConfirming] = useState(false);
   const muted = !settings.sound;
+  const assisted = useAssistedCutting();
+  const trackRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const chooseTrack = (i: number) => {
+    const t = TRACK_OPTIONS[(i + TRACK_OPTIONS.length) % TRACK_OPTIONS.length];
+    progress.updateSettings({ musicTrack: t.id, musicMuted: false });
+    trackRefs.current[TRACK_OPTIONS.indexOf(t)]?.focus();
+  };
 
   const btn = (fn: () => void) => () => {
     audio.unlock();
@@ -41,13 +74,24 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <VolumeSlider label="Master" bus="master" value={settings.masterVolume} disabled={muted} onChange={(v) => progress.updateSettings({ masterVolume: v })} />
           <VolumeSlider label="Music" bus="music" value={settings.musicVolume} disabled={muted} onChange={(v) => progress.updateSettings({ musicVolume: v })} />
           <div className="tracks" role="radiogroup" aria-label="Music track">
-            {TRACK_OPTIONS.map((t) => (
+            {TRACK_OPTIONS.map((t, i) => (
               <button
                 key={t.id}
+                ref={(el) => {
+                  trackRefs.current[i] = el;
+                }}
+                type="button"
                 role="radio"
                 aria-checked={settings.musicTrack === t.id}
+                tabIndex={settings.musicTrack === t.id ? 0 : -1}
                 className="track"
                 onClick={btn(() => progress.updateSettings({ musicTrack: t.id, musicMuted: false }))}
+                onKeyDown={(e) => {
+                  const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                  if (!d) return;
+                  e.preventDefault();
+                  chooseTrack(i + d);
+                }}
               >
                 <span className="track__name">{t.name}</span>
                 <span className="track__desc">{t.desc}</span>
@@ -79,34 +123,40 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </div>
         </section>
 
+        <section className="settings-section" aria-labelledby="set-access">
+          <h2 className="settings-section__title" id="set-access">
+            Accessibility
+          </h2>
+          <div className="setting">
+            <div>
+              <div className="setting__label">Assisted cutting</div>
+              <div className="setting__desc">Adds a “Saw along hint line” button, so a cut needs no dragging. Use with Hint.</div>
+            </div>
+            <Switch label="Assisted cutting" checked={assisted} onChange={setAssistedCutting} />
+          </div>
+          <p className="setting__desc" style={{ marginTop: 'var(--sp-3)' }}>
+            Each level has keyboard instructions on its board. Motion follows your system “reduce motion” setting.
+          </p>
+        </section>
+
         <section className="settings-section" aria-labelledby="set-data">
           <h2 className="settings-section__title" id="set-data">
             Data
           </h2>
-          {!confirming ? (
-            <div className="sheet__actions" style={{ marginTop: 'var(--sp-3)' }}>
-              <button className="btn btn-danger btn-block" onClick={btn(() => setConfirming(true))}>
-                Reset progress
-              </button>
-            </div>
-          ) : (
-            <div className="confirm" role="alertdialog" aria-label="Confirm reset">
-              <p>Erase all completed levels, stars and best scores? This can’t be undone.</p>
-              <div className="sheet__row">
-                <button className="btn btn-secondary" onClick={btn(() => setConfirming(false))}>
-                  Cancel
-                </button>
-                <button
-                  className="btn btn-danger"
-                  onClick={btn(() => {
-                    progress.resetProgress();
-                    setConfirming(false);
-                  })}
-                >
-                  Erase
-                </button>
-              </div>
-            </div>
+          <div className="sheet__actions" style={{ marginTop: 'var(--sp-3)' }}>
+            <button className="btn btn-danger btn-block" aria-expanded={confirming} onClick={btn(() => setConfirming(true))}>
+              Reset progress
+            </button>
+          </div>
+          {confirming && (
+            <ConfirmReset
+              onCancel={() => setConfirming(false)}
+              play={btn}
+              onConfirm={() => {
+                progress.resetProgress();
+                setConfirming(false);
+              }}
+            />
           )}
         </section>
 

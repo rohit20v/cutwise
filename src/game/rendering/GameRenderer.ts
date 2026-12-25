@@ -10,6 +10,7 @@ import { pieceRadius, worldCentroid, type Piece } from '../engine/rules';
 import { linePolygonChords } from '../geometry/intersections';
 import type { Point, Polygon } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
+import { pickResolution } from '../platform/support';
 import { Effects } from './Effects';
 import { dashed, PieceView, textureOriginFor } from './WoodRenderer';
 
@@ -67,8 +68,8 @@ export class GameRenderer {
       backgroundAlpha: 0,
       antialias: true,
       autoDensity: true,
-      resolution: Math.min(globalThis.devicePixelRatio || 1, 2.5),
-      preference: 'webgl',
+      resolution: pickResolution(globalThis.devicePixelRatio), // 2 on low-memory devices, else 2.5
+      preference: ['webgl', 'webgpu'], // webgl first; webgpu only if webgl is unavailable
       powerPreference: 'high-performance',
     });
     if (this.destroyed) {

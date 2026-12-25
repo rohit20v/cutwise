@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   build: {
-    target: 'es2022',
+    // iOS/WKWebView 15.4+, Android WebView 100+, last-2-years desktop browsers.
+    target: ['es2021', 'safari15', 'chrome100', 'firefox100', 'edge100'],
     chunkSizeWarningLimit: 1200,
   },
   test: {
