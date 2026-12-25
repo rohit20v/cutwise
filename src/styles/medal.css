@@ -1,0 +1,14 @@
+.medal { display: inline-block; flex: none; vertical-align: middle; }
+.medal--sm { width: 16px; height: 16px; }
+.medal--lg { width: 64px; height: 64px; filter: drop-shadow(0 4px 10px rgba(217, 130, 69, 0.35)); }
+.medal--animate { animation: medal-in 700ms var(--ease-out) both; }
+@keyframes medal-in {
+  0% { opacity: 0; transform: scale(0.4) rotate(-40deg); }
+  60% { opacity: 1; transform: scale(1.12) rotate(6deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+.complete__medal { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-2); text-align: left; }
+.complete__medal p { margin: 0; font-size: 0.875rem; color: var(--text-2); }
+.complete__medal strong { color: var(--accent); }
+.levels__medals { margin-left: var(--sp-3); display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.level-tile__stars { display: inline-flex; align-items: center; gap: 4px; }

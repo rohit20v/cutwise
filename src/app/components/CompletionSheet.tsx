@@ -2,6 +2,7 @@ import { audio } from '../../game/audio/AudioManager';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
 import { Icon } from './Icon';
+import { Medal } from './Medal';
 
 export interface CompletionInfo {
   result: LevelResult;
@@ -40,7 +41,7 @@ export function CompletionSheet({
     audio.play('button');
     fn();
   };
-  const headline = r.stars === 3 ? (r.wasteArea === 0 ? 'Flawless.' : 'Clean work.') : r.stars === 2 ? 'Nicely done.' : 'Solved.';
+  const headline = r.underPar ? 'Better than the book.' : r.stars === 3 ? (r.wasteArea === 0 ? 'Flawless.' : 'Clean work.') : r.stars === 2 ? 'Nicely done.' : 'Solved.';
 
   return (
     <div className="scrim">
@@ -54,6 +55,14 @@ export function CompletionSheet({
             <Icon key={i} name="star" filled className={i < r.stars ? 'on' : ''} />
           ))}
         </div>
+        {r.underPar && (
+          <div className="complete__medal" data-testid="under-par">
+            <Medal size="lg" animate />
+            <p>
+              <strong>Under par</strong> — you beat the designers' {r.parCuts}-cut solution with {r.cuts}.
+            </p>
+          </div>
+        )}
         <div className="complete__score tabular" data-testid="score">
           {r.score}
         </div>
@@ -66,7 +75,7 @@ export function CompletionSheet({
               <span style={{ color: 'var(--text-3)', fontWeight: 500 }}> / {r.parCuts}</span>
             </div>
             <div className="stat__label">Cuts</div>
-            <div className="stat__note">{r.cuts <= r.parCuts ? 'at par' : `${r.cuts - r.parCuts} over par`}</div>
+            <div className="stat__note">{r.underPar ? `${r.parCuts - r.cuts} under par` : r.cuts <= r.parCuts ? 'at par' : `${r.cuts - r.parCuts} over par`}</div>
           </div>
           <div className="stat">
             <div className="stat__value tabular">{pct(r.efficiency)}</div>
@@ -81,7 +90,7 @@ export function CompletionSheet({
             <div className="stat__note">{r.wasteArea === 0 ? 'zero offcuts' : `${units(r.wasteArea)} u² offcut`}</div>
           </div>
         </div>
-        <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used.</p>
+        <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
 
         <div className="sheet__actions">
           {hasNext && (

@@ -1,4 +1,5 @@
 import type { AssemblyReport } from '../geometry/validation';
+import type { Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
 import type { CutRejection, Piece } from './rules';
 import type { LevelResult } from './scoring';
@@ -9,7 +10,15 @@ export type Tool = 'saw' | 'move';
 export interface EngineSnapshot {
   pieces: Piece[];
   cuts: number;
+  /** Action log and id counter travel with snapshots so undo/redo stay consistent. */
+  log: readonly ReplayAction[];
+  nextId: number;
 }
+
+/** One effective committed player action (for ghost replay). */
+export type ReplayAction =
+  | { type: 'cut'; a: Point; b: Point; extension?: number }
+  | { type: 'place'; pieceId: string; transform: Transform };
 
 export interface EngineMessage {
   id: number;

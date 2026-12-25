@@ -12,7 +12,7 @@ import { rotateAbout, type Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
 import { validateAssembly, type AssemblyReport } from '../geometry/validation';
 import { BOARD, type LevelDef } from '../levels/levelTypes';
-import type { EngineEvent, EngineMessage, EngineSnapshot, EngineSummary, Tool } from './GameState';
+import type { EngineEvent, EngineMessage, EngineSnapshot, EngineSummary, ReplayAction, Tool } from './GameState';
 import {
   createInitialPieces,
   CUT_REJECTION_MESSAGES,
@@ -52,7 +52,11 @@ export class GameEngine {
   /** Bumped on every piece/state change so the renderer can resync cheaply. */
   version = 0;
   hasMoved = false;
+  /** True for replay engines: renderer shows the "ghost" look and uses `ghostPointer` for the saw blade. */
+  ghost = false;
+  ghostPointer: Point | null = null;
 
+  private log: readonly ReplayAction[] = [];
   private past: EngineSnapshot[] = [];
   private future: EngineSnapshot[] = [];
   private nextIdN = 1;
@@ -113,6 +117,11 @@ export class GameEngine {
     };
   }
 
+  /** Effective committed actions, consistent with undo/redo. */
+  get actionLog(): readonly ReplayAction[] {
+    return this.log;
+  }
+
   get maxHintStep(): number {
     return 1 + this.level.solution.filter((s) => s.type === 'cut').length;
   }
@@ -133,12 +142,12 @@ export class GameEngine {
 
   // ------------------------------------------------------------------ history
 
-  private snapshot(): EngineSnapshot {
-    return { pieces: this.pieces, cuts: this.cuts };
+  private snapshot(nextId = this.nextIdN): EngineSnapshot {
+    return { pieces: this.pieces, cuts: this.cuts, log: this.log, nextId };
   }
 
-  private pushHistory() {
-    this.past.push(this.snapshot());
+  private pushHistory(nextId?: number) {
+    this.past.push(this.snapshot(nextId));
     if (this.past.length > HISTORY_LIMIT) this.past.shift();
     this.future = [];
   }
@@ -146,6 +155,8 @@ export class GameEngine {
   private restore(s: EngineSnapshot) {
     this.pieces = s.pieces;
     this.cuts = s.cuts;
+    this.log = s.log;
+    this.nextIdN = s.nextId;
     this.preview.clear();
     if (this.selectedId && !this.pieces.some((p) => p.id === this.selectedId)) this.selectedId = null;
     this.refreshFitted();
@@ -172,6 +183,8 @@ export class GameEngine {
   restart() {
     this.pieces = createInitialPieces(this.level);
     this.cuts = 0;
+    this.log = [];
+    this.nextIdN = 1;
     this.past = [];
     this.future = [];
     this.preview.clear();
@@ -227,13 +240,16 @@ export class GameEngine {
   tryCut(a: Point, b: Point, extension?: number): CutOutcome {
     this.cutPreview = null;
     if (this.solved) return { ok: false, reason: 'missed' };
+    const idBefore = this.nextIdN;
     const res = cutPieces(this.pieces, a, b, () => `p${this.nextIdN++}`, { extension });
     if (!res.ok) {
+      this.nextIdN = idBefore;
       this.message = { id: ++this.messageId, text: CUT_REJECTION_MESSAGES[res.reason], kind: 'warn' };
       this.emit({ type: 'cut-rejected', reason: res.reason });
       return res;
     }
-    this.pushHistory();
+    this.pushHistory(idBefore);
+    this.log = [...this.log, { type: 'cut', a, b, extension }];
     this.pieces = res.pieces;
     this.cuts += res.cuts;
     if (this.selectedId && res.splitPieceIds.includes(this.selectedId)) this.selectedId = null;
@@ -275,6 +291,7 @@ export class GameEngine {
       return;
     }
     this.pushHistory();
+    this.log = [...this.log, { type: 'place', pieceId: id, transform: next }];
     this.pieces = this.pieces.map((p) => (p.id === id ? { ...p, transform: next } : p));
     this.hasMoved = true;
     this.refreshFitted();

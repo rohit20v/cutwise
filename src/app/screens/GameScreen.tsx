@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
+import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
 import { getLevel, levelLabel, nextLevel } from '../../game/levels/levelRegistry';
 import { haptics } from '../../game/platform/haptics';
 import { progress } from '../../game/progression/ProgressManager';
@@ -10,6 +11,7 @@ import { CompletionSheet, type CompletionInfo } from '../components/CompletionSh
 import { GameCanvas } from '../components/GameCanvas';
 import { Icon, type IconName } from '../components/Icon';
 import { SettingsSheet } from '../components/SettingsSheet';
+import '../../styles/replay.css';
 
 const ROTATE_SNAP = 0.4;
 
@@ -23,6 +25,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
   const [objective, setObjective] = useState(true);
   const [toast, setToast] = useState<typeof s.message>(null);
   const [rotatedOnce, setRotatedOnce] = useState(false);
+  const [replay, setReplay] = useState<ReplayPlayer | null>(null);
   const label = levelLabel(levelId);
   const next = nextLevel(levelId);
 
@@ -51,6 +54,30 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     };
   }, [engine, level.id]);
 
+  // Ghost replay: a fresh engine is driven from rAF; the player's own engine is never touched.
+  const startReplay = (kind: 'mine' | 'solution') => {
+    const steps = kind === 'mine' ? [...engine.actionLog] : stepsFromSolution(level);
+    const reducedMotion = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    setHintOpen(false);
+    setReplay(new ReplayPlayer(level, steps, { reducedMotion }));
+  };
+  useEffect(() => {
+    if (!replay) return;
+    let raf = 0;
+    let last = performance.now();
+    let startup = 0.6; // let the canvas swap engines before the first step
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (startup > 0) startup -= dt;
+      else replay.update(dt);
+      if (replay.done) setReplay(null);
+      else raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [replay]);
+
   // Toasts from engine messages.
   useEffect(() => {
     if (!s.message) return;
@@ -78,7 +105,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
   // Keyboard shortcuts (optional on desktop).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (menuOpen || completion) return;
+      if (menuOpen || completion || replay) return;
       const k = e.key.toLowerCase();
       const step = e.shiftKey ? 15 : 90;
       if ((e.metaKey || e.ctrlKey) && k === 'z') {
@@ -94,7 +121,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion]);
+  }, [engine, menuOpen, completion, replay]);
 
   const coach = useMemo((): { icon: IconName; text: string } | null => {
     if (s.solved || hintOpen || objective) return null;
@@ -133,7 +160,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         left={<IconButton icon="back" label="All levels" onClick={onExit} />}
         title={
           <>
-            <div className="eyebrow tabular">Level {label}</div>
+            <div className="eyebrow tabular">Level {/^\d+$/.test(label) ? label.padStart(2, '0') : label}</div>
             <h1>{level.name}</h1>
             <div className="game__difficulty">
               <DifficultyMeter value={level.difficulty} />
@@ -154,7 +181,14 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
       </div>
 
       <div className="board">
-        <GameCanvas engine={engine} />
+        <GameCanvas engine={replay ? replay.engine : engine} />
+        {replay && (
+          <button className="replay-overlay" aria-label="Skip replay" onClick={() => { replay.skip(); setReplay(null); }}>
+            <span className="replay-overlay__banner">
+              <span className="replay-overlay__dot" /> Replay · tap to skip
+            </span>
+          </button>
+        )}
         <div className={`board__objective ${objective && !hintOpen ? '' : 'board__objective--hidden'}`}>{level.objective}</div>
         {hintOpen && (
           <div className="hint-card" role="status">
@@ -187,41 +221,42 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
 
       <div className="tool-switch" data-tool={s.tool} role="group" aria-label="Tool">
         <span className="tool-switch__thumb" />
-        <button aria-pressed={s.tool === 'saw'} onClick={tb(() => engine.setTool('saw'))} disabled={s.solved}>
+        <button aria-pressed={s.tool === 'saw'} onClick={tb(() => engine.setTool('saw'))} disabled={s.solved || !!replay}>
           <Icon name="saw" size={19} /> Saw
         </button>
-        <button aria-pressed={s.tool === 'move'} onClick={tb(() => engine.setTool('move'))} disabled={s.solved}>
+        <button aria-pressed={s.tool === 'move'} onClick={tb(() => engine.setTool('move'))} disabled={s.solved || !!replay}>
           <Icon name="hand" size={19} /> Move
         </button>
       </div>
 
       <nav className="toolbar" aria-label="Actions">
-        <button className="toolbar__btn" onClick={tb(() => engine.undo())} disabled={!s.canUndo}>
+        <button className="toolbar__btn" onClick={tb(() => engine.undo())} disabled={!s.canUndo || !!replay}>
           <Icon name="undo" />
           UNDO
         </button>
-        <button className="toolbar__btn" onClick={tb(() => engine.redo())} disabled={!s.canRedo}>
+        <button className="toolbar__btn" onClick={tb(() => engine.redo())} disabled={!s.canRedo || !!replay}>
           <Icon name="redo" />
           REDO
         </button>
-        <button className="toolbar__btn" onClick={tb(restart)} disabled={!s.canUndo && s.cuts === 0}>
+        <button className="toolbar__btn" onClick={tb(restart)} disabled={(!s.canUndo && s.cuts === 0) || !!replay}>
           <Icon name="restart" />
           RESTART
         </button>
         <button
           className="toolbar__btn"
           onClick={tb(() => {
-            if (!hintOpen) {
+            if (hintOpen && s.hintStep >= s.maxHintStep) startReplay('solution');
+            else if (!hintOpen) {
               setHintOpen(true);
               if (s.hintStep === 0) engine.nextHint();
             } else engine.nextHint();
           })}
-          disabled={s.solved || (hintOpen && s.hintStep >= s.maxHintStep)}
+          disabled={s.solved || !!replay}
         >
           <Icon name="hint" />
-          {hintOpen && s.hintStep < s.maxHintStep ? 'SHOW CUT' : 'HINT'}
+          {hintOpen ? (s.hintStep < s.maxHintStep ? 'SHOW CUT' : 'WATCH') : 'HINT'}
         </button>
-        <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved}>
+        <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved || !!replay}>
           <Icon name="check" />
           CHECK
         </button>
@@ -236,7 +271,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           }}
         />
       )}
-      {completion && (
+      {completion && !replay && (
         <CompletionSheet
           level={level}
           levelLabel={label}
@@ -245,6 +280,8 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           onNext={() => next && onPlay(next.id)}
           onReplay={() => onPlay(level.id)}
           onLevels={onExit}
+          onWatchReplay={() => startReplay('mine')}
+          onWatchSolution={() => startReplay('solution')}
         />
       )}
     </main>

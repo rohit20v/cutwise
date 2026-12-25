@@ -6,6 +6,7 @@ import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
 import { DifficultyCurve, DifficultyMeter, IconButton, Silhouette, Stars, TopBar } from '../components/Common';
 import { Icon } from '../components/Icon';
+import { Medal } from '../components/Medal';
 
 export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPlay: (id: string) => void }) {
   const data = useProgress();
@@ -23,7 +24,7 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
         key={l.id}
         className={`level-tile ${unlocked ? '' : 'level-tile--locked'} ${l.id === current ? 'level-tile--current' : ''}`}
         disabled={!unlocked}
-        aria-label={`Level ${label}, ${l.name}${unlocked ? '' : ', locked'}${lp.completed ? `, ${lp.stars} stars` : ''}`}
+        aria-label={`Level ${label}, ${l.name}${unlocked ? '' : ', locked'}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}`}
         onClick={() => {
           audio.unlock();
           audio.play('button');
@@ -42,7 +43,14 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
           )}
         </span>
         <span className="level-tile__name">{l.name}</span>
-        <Stars count={lp.stars} />
+        {lp.underPar ? (
+          <span className="level-tile__stars">
+            <Stars count={lp.stars} />
+            <Medal size="sm" />
+          </span>
+        ) : (
+          <Stars count={lp.stars} />
+        )}
       </button>
     );
   };
@@ -54,6 +62,12 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
       <div className="levels__summary tabular">
         <Icon name="star" filled size={16} className="on" />
         {progress.totalStars()} / {progress.levelCount * 3}
+        {progress.underParCount() > 0 && (
+          <span className="levels__medals">
+            <Medal size="sm" title="Medals" />
+            medals: {progress.underParCount()}
+          </span>
+        )}
       </div>
       <div className="levels__curve">
         <DifficultyCurve values={difficulties} current={levelIndex(current)} done={done} />

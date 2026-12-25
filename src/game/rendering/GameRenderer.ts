@@ -2,7 +2,7 @@
  * PixiJS renderer for the workbench. Reads engine state every frame (no React involvement),
  * owns layout (uniform board scaling — geometry is never distorted) and coordinate mapping.
  */
-import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, ColorMatrixFilter, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
 import type { GameEngine } from '../engine/GameEngine';
 import type { EngineEvent } from '../engine/GameState';
 import { pieceRadius, worldCentroid, type Piece } from '../engine/rules';
@@ -106,9 +106,20 @@ export class GameRenderer {
     this.hintVersion = -1;
     this.ovKey.on = false;
     this.needsRender = true;
+    this.setGhost(engine.ghost);
     this.textureOrigin = textureOriginFor(engine.level.plank.shape);
     this.drawTarget(engine.level.target, false);
     this.unsub = engine.onEvent((e) => this.onEngineEvent(e));
+  }
+
+  /** Ghost look for replay engines: slightly desaturated, translucent wood. */
+  private setGhost(on: boolean) {
+    this.pieceLayer.alpha = on ? 0.82 : 1;
+    if (on) {
+      const f = new ColorMatrixFilter();
+      f.saturate(-0.35, true);
+      this.pieceLayer.filters = [f];
+    } else this.pieceLayer.filters = null;
   }
 
   /** Request a render on the next tick (for anything that changes the picture outside tick). */
@@ -340,7 +351,9 @@ export class GameRenderer {
     }
 
     this.effects.reducedMotion = this.reducedMotion;
-    this.effects.setCut(e.cutPreview, this.pointer, dt);
+    this.effects.setCut(e.cutPreview, e.ghost ? e.ghostPointer : this.pointer, dt);
+    // A replay animates continuously: re-render every frame while it is attached.
+    if (e.ghost) dirty = true;
     this.effects.update(dt);
     if (this.effects.active) dirty = true;
     if (this.drawOverlay()) dirty = true;

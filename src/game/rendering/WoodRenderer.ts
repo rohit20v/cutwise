@@ -68,7 +68,8 @@ export class PieceView {
     this.container.addChild(this.body, this.marks, this.overlay);
     this.under.addChild(this.shadow, this.side);
     this.drawBody(textureOrigin);
-    this.drawMarks();
+    if (piece.material === 'log') this.drawLogEdges();
+    else this.drawMarks();
     this.container.label = piece.id;
   }
 
@@ -90,6 +91,58 @@ export class PieceView {
     this.shadow.poly(pts, true).fill({ color: 0x000000, alpha: 0.28 });
     this.shadow.poly(pts, true).stroke({ width: 0.14, color: 0x000000, alpha: 0.1, join: 'round' });
     this.side.poly(pts, true).fill({ color: woodSideColor(material) });
+  }
+
+  /** Log pieces: bark band on edges lying on the original rim, fresh-wood stroke on cut faces. */
+  private drawLogEdges() {
+    const shape = this.piece.shape;
+    const plank = this.plank;
+    if (plank.length < 3) return;
+    const c = centroid(plank);
+    const dist = (p: Point) => Math.hypot(p[0] - c[0], p[1] - c[1]);
+    const R = plank.reduce((s, p) => s + dist(p), 0) / plank.length;
+    const step = 2 * R * Math.sin(Math.PI / plank.length);
+    const tol = 1e-3 * R;
+    const midMin = R * Math.cos(Math.PI / plank.length) - tol;
+    const n = shape.length;
+    const bark = new Graphics();
+    const cambium = new Graphics();
+    const cut = new Graphics();
+    const BARK = 0.22;
+    const CAMB = 0.035;
+    let hasBark = false;
+    for (let i = 0; i < n; i++) {
+      const a = shape[i];
+      const b = shape[(i + 1) % n];
+      const mid: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const rim =
+        Math.abs(dist(a) - R) < tol && Math.abs(dist(b) - R) < tol && dist(mid) > midMin && len < step * 1.05;
+      if (!rim) {
+        cut.moveTo(a[0], a[1]).lineTo(b[0], b[1]);
+        continue;
+      }
+      hasBark = true;
+      const md = dist(mid) || 1;
+      const nx = (c[0] - mid[0]) / md;
+      const ny = (c[1] - mid[1]) / md;
+      const q = (d: number): number[] => [a[0] + nx * d, a[1] + ny * d, b[0] + nx * d, b[1] + ny * d];
+      const o = q(BARK);
+      bark.poly([a[0], a[1], b[0], b[1], o[2], o[3], o[0], o[1]], true);
+      const i2 = q(BARK + CAMB);
+      cambium.poly([o[0], o[1], o[2], o[3], i2[2], i2[3], i2[0], i2[1]], true);
+    }
+    cut.stroke({ width: 0.05, color: 0xf3dcae, alpha: 0.8, cap: 'butt' });
+    this.marks.addChild(cut);
+    if (!hasBark) return;
+    bark.fill({ color: 0x4a3a2c });
+    cambium.fill({ color: 0xcfae78, alpha: 0.85 });
+    // Clip the bark band to the piece so it ends cleanly at cut faces.
+    const mask = new Graphics();
+    mask.poly(flat(shape), true).fill({ color: 0xffffff });
+    this.marks.addChild(bark, cambium, mask);
+    bark.mask = mask;
+    cambium.mask = mask;
   }
 
   /** Pencil ruler marks along edges at every whole unit — visual cues for snapping. */

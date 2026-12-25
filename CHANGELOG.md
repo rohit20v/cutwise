@@ -7,7 +7,19 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [0.2.0]
+## [Unreleased] — 0.3.0
+
+### Added
+- **Under Par medal:** solve a level in fewer cuts than the designers' par to earn a brass medal (+150 score bonus, sticky once earned). Shown on the completion sheet, level tiles and a medal count in level select.
+- **Ghost replay:** "▶ Watch my cuts" replays your own solution (cuts + placements, exactly as committed, undo-aware); "▶ Intended solution" plays the designers' solution. After the last hint, HINT becomes WATCH. Replays run in an isolated engine (your game state is untouched), with a ghosted board, animated saw and tap-to-skip.
+- **Round Logs track:** a separate chapter unlocked after level 10, with its own difficulty curve. Logs are 24-gon cross-sections (vertices every 15°, matching the rotation snap, so wedges land vertex-to-vertex).
+- End-grain log texture (irregular growth rings, heartwood/sapwood, medullary rays, drying checks, saw marks), bark rim on original log edges and light fresh-cut faces.
+
+### Changed
+- Level labels: campaign levels keep numbers, log levels show "L1, L2…".
+- Engine snapshots carry the action log and piece-id counter, so replays reproduce identical piece ids after undo/redo.
+
+
 
 ### Added
 - **Difficulty curve:** every level has an authored difficulty (1–10). Campaign order rises over levels 1–20, eases off for a 5-level "Tea Break" (21–25), then climbs to the finale. Enforced by a unit test.

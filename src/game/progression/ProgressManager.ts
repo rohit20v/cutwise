@@ -58,6 +58,8 @@ export interface LevelProgress {
   /** Lowest waste fraction achieved (0..1). */
   bestWastePct: number | null;
   plays: number;
+  /** Ever solved with fewer cuts than par (sticky). */
+  underPar: boolean;
 }
 
 export interface Settings {
@@ -94,7 +96,7 @@ function emptyData(): ProgressData {
 }
 
 export function emptyLevelProgress(): LevelProgress {
-  return { completed: false, stars: 0, bestCuts: null, bestScore: 0, bestWastePct: null, plays: 0 };
+  return { completed: false, stars: 0, bestCuts: null, bestScore: 0, bestWastePct: null, plays: 0, underPar: false };
 }
 
 export class ProgressManager {
@@ -160,7 +162,8 @@ export class ProgressManager {
   }
 
   level(id: string): LevelProgress {
-    return this.data.levels[id] ?? emptyLevelProgress();
+    const lp = this.data.levels[id];
+    return lp ? { ...emptyLevelProgress(), ...lp, underPar: lp.underPar === true } : emptyLevelProgress();
   }
 
   isUnlocked(id: string): boolean {
@@ -187,6 +190,10 @@ export class ProgressManager {
     return Object.values(this.data.levels).reduce((s, l) => s + l.stars, 0);
   }
 
+  underParCount(): number {
+    return Object.values(this.data.levels).filter((l) => l.underPar === true).length;
+  }
+
   completedCount(): number {
     return Object.values(this.data.levels).filter((l) => l.completed).length;
   }
@@ -200,6 +207,7 @@ export class ProgressManager {
       bestScore: Math.max(prev.bestScore, r.score),
       bestWastePct: prev.bestWastePct === null ? r.wastePct : Math.min(prev.bestWastePct, r.wastePct),
       plays: prev.plays + 1,
+      underPar: prev.underPar || r.underPar,
     };
     this.data.levels = { ...this.data.levels, [id]: next };
     this.save();

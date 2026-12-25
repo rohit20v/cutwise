@@ -44,10 +44,10 @@ export function isLogLevel(id: string): boolean {
   return LOG_LEVELS.some((l) => l.id === id);
 }
 
-/** Display number: "12" for campaign levels, "L3" for round-log levels. */
+/** Display number: "12" for campaign levels, "L3" for round-log levels (unpadded). */
 export function levelLabel(id: string): string {
   const i = LEVELS.findIndex((l) => l.id === id);
-  if (i >= 0) return String(i + 1).padStart(2, '0');
+  if (i >= 0) return String(i + 1);
   const j = LOG_LEVELS.findIndex((l) => l.id === id);
   return j >= 0 ? `L${j + 1}` : '?';
 }
