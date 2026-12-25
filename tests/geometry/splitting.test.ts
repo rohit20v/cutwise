@@ -121,4 +121,26 @@ describe('splitPolygonByLine', () => {
     if (!r.ok) return;
     expect(sum(r.pieces)).toBeCloseTo(area(log), 7);
   });
+
+  it('cuts aimed at a corner never leave a microscopic sliver', () => {
+    // Line passes 3e-7 from vertex (4,2): without snapping this would leave a ~1e-7 sliver.
+    const r = splitPolygonByLine(rect(0, 0, 4, 2), [0, 0], [4, 2 + 3e-7]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.pieces).toHaveLength(2);
+    expect(r.pieces.map((p) => p.length).sort()).toEqual([3, 3]);
+  });
+
+  it('splits a 24-gon log along a 60° line through rounded rim vertices', () => {
+    const R = 3;
+    const log: Polygon = Array.from({ length: 24 }, (_, k) => {
+      const t = (k * Math.PI) / 12;
+      return [Math.round((6 + R * Math.cos(t)) * 1e6) / 1e6, Math.round((13 + R * Math.sin(t)) * 1e6) / 1e6] as const;
+    });
+    const r = splitPolygonByLine(log, log[4], log[16]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.pieces).toHaveLength(2);
+    expect(sum(r.pieces)).toBeCloseTo(area(log), 6);
+  });
 });

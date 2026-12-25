@@ -2,7 +2,7 @@
  * PixiJS renderer for the workbench. Reads engine state every frame (no React involvement),
  * owns layout (uniform board scaling — geometry is never distorted) and coordinate mapping.
  */
-import { Application, ColorMatrixFilter, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
 import type { GameEngine } from '../engine/GameEngine';
 import type { EngineEvent } from '../engine/GameState';
 import { pieceRadius, worldCentroid, type Piece } from '../engine/rules';
@@ -114,12 +114,9 @@ export class GameRenderer {
 
   /** Ghost look for replay engines: slightly desaturated, translucent wood. */
   private setGhost(on: boolean) {
-    this.pieceLayer.alpha = on ? 0.82 : 1;
-    if (on) {
-      const f = new ColorMatrixFilter();
-      f.saturate(-0.35, true);
-      this.pieceLayer.filters = [f];
-    } else this.pieceLayer.filters = null;
+    // Tint + alpha instead of a filter: crisp at any DPR and no extra render pass.
+    this.pieceLayer.alpha = on ? 0.85 : 1;
+    this.pieceLayer.tint = on ? 0xcfc8bd : 0xffffff;
   }
 
   /** Request a render on the next tick (for anything that changes the picture outside tick). */

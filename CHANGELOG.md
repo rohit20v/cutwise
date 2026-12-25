@@ -13,10 +13,13 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Under Par medal:** solve a level in fewer cuts than the designers' par to earn a brass medal (+150 score bonus, sticky once earned). Shown on the completion sheet, level tiles and a medal count in level select.
 - **Ghost replay:** "▶ Watch my cuts" replays your own solution (cuts + placements, exactly as committed, undo-aware); "▶ Intended solution" plays the designers' solution. After the last hint, HINT becomes WATCH. Replays run in an isolated engine (your game state is untouched), with a ghosted board, animated saw and tap-to-skip.
 - **Round Logs track:** a separate chapter unlocked after level 10, with its own difficulty curve. Logs are 24-gon cross-sections (vertices every 15°, matching the rotation snap, so wedges land vertex-to-vertex).
+- **10 Round-log levels:** Halves, Missing Slice, Star Window, Leaf, Toadstool, Pie Chart, Heart Notch, Sawtooth, Rolling Triangle (Reuleaux), Guitar Picks — each verified at par by tests.
 - End-grain log texture (irregular growth rings, heartwood/sapwood, medullary rays, drying checks, saw marks), bark rim on original log edges and light fresh-cut faces.
 
 ### Changed
 - Level labels: campaign levels keep numbers, log levels show "L1, L2…".
+- **Cutting robustness:** vertices within 1e-6 of a cut line are projected onto it before splitting, so cuts aimed at corners (e.g. 30°/60° lines through rounded log vertices) never leave microscopic slivers.
+- Replay ghost look uses a container tint instead of a filter (crisp at any DPR, no extra render pass).
 - Engine snapshots carry the action log and piece-id counter, so replays reproduce identical piece ids after undo/redo.
 
 

@@ -13,6 +13,9 @@ fill the outline exactly. Use as few cuts as you can.
 - Exact polygon geometry engine: splitting, boolean ops, assembly validation
 - Deterministic scoring with par cuts, star ratings and material-efficiency stats
 - Campaign of 40 levels in five chapters (Apprentice, Journeyman, Tea Break, Craftsman, Master) that unlock in order, with saved progress
+- Under Par medal: solve a level in fewer cuts than par for a brass medal and a +150 score bonus (sticky once earned); shown on the completion sheet, level tiles and in level select
+- Ghost replay: "▶ Watch my cuts" replays your own solution, and "▶ Intended solution" plays the designers' one. After the last hint, HINT becomes WATCH. Replays run in an isolated engine, so your game is untouched
+- Round Logs track: 10 levels that unlock after level 10, on 24-gon log cross-sections (vertices every 15°, so wedges land vertex-to-vertex), with end-grain and bark rendering
 - Settings page (from the home screen): master mute, Master / Effects / Saw / Interface volume sliders with audible previews, haptics, cut snapping, reset progress
 - Compact in-game pause sheet (resume / restart / levels + master volume)
 - Desktop ambient backdrop (≥ 720 px): drifting plank silhouettes, light sweeps and sawdust, CSS-only, static under `prefers-reduced-motion`
@@ -31,6 +34,11 @@ The campaign is grouped into five chapters by position, not by topic:
 | Tea Break | 21–25 (a breather) |
 | Craftsman | 26–32 |
 | Master | 33–40 |
+| Round Logs | L1–L10 (unlocked after level 10) |
+
+That makes 40 campaign levels plus 10 round-log levels, 50 in total. The round logs are Halves,
+Missing Slice, Star Window, Leaf, Toadstool, Pie Chart, Heart Notch, Sawtooth, Rolling Triangle
+and Guitar Picks.
 
 Every level has an authored difficulty from 1 to 10 (halves allowed). It rises over levels 1–20,
 eases off for the Tea Break, then climbs to 10 at level 40. `tests/levels/levels.test.ts` enforces
@@ -52,18 +60,19 @@ Chapters and difficulty are defined in `src/game/levels/levelTypes.ts`, and the 
 src/
   main.tsx                 App entry (also registers the service worker)
   registerSW.ts            Production-only service worker registration
-  styles/                  global.css, backdrop.css, settings.css
+  styles/                  global.css, backdrop.css, settings.css, medal.css, replay.css
   app/                     React UI
     App.tsx
     screens/               HomeScreen, LevelSelectScreen, GameScreen, SettingsScreen
-    components/            GameCanvas, CompletionSheet, SettingsSheet, Backdrop, Icon, Common
+    components/            GameCanvas, CompletionSheet, SettingsSheet, Backdrop, Icon, Common, Medal
   hooks/useStores.ts       React bindings to the game stores
   game/                    Framework-free game code
-    engine/                GameEngine, GameState, rules (cutting), scoring, solutionRunner
+    engine/                GameEngine, GameState, rules (cutting), scoring, solutionRunner,
+                           ReplayPlayer (isolated ghost replays)
     geometry/              polygon, area, intersections, splitting, boolean, transforms, validation
     input/                 PointerController (unified mouse/touch/pen input)
-    levels/                levelTypes (chapters, difficulty), levelRegistry,
-                           levels/{basics,geometry,efficiency,advanced,breather,craftsman,master}.ts
+    levels/                levelTypes (chapters, difficulty), levelRegistry, logShapes (24-gon logs),
+                           levels/{basics,geometry,efficiency,advanced,breather,craftsman,master,logs}.ts
     rendering/             GameRenderer, WoodRenderer, woodTextures, Effects (PixiJS)
     audio/                 AudioManager
     platform/haptics.ts    Haptics abstraction (Capacitor / Web Vibration)
@@ -72,7 +81,7 @@ public/
   sw.js                    Hand-written service worker
   manifest.webmanifest     PWA manifest
   icon.svg                 App icon
-tests/                     Vitest unit tests (engine/, levels/, ...)
+tests/                     Vitest unit tests (engine/ incl. medal.test.ts and replay.test.ts, levels/, ...)
 e2e/                       Playwright end-to-end tests
 capacitor.config.ts        Capacitor configuration
 ```
@@ -124,9 +133,10 @@ Scoring is explicit and deterministic (`src/game/engine/scoring.ts`).
   score = 500                              (correct geometry)
         + 300 × min(1, parCuts / cuts)     (cut economy; full marks at or under par)
         + 200 × usedArea / plankArea       (material efficiency)
+        + 150 if cuts < parCuts            (Under Par bonus and medal)
   ```
 
-  rounded to the nearest integer.
+  rounded to the nearest integer. The maximum is 1000, or 1150 with the under-par bonus.
 - `waste = plankArea − usedArea` (offcuts left on the bench), `efficiency = usedArea / plankArea`.
 - Stars: ★ solved · ★★ within par + 1 cut · ★★★ at or under par.
 - In a valid solution `usedArea` equals the target area (within tolerance), so the minimum waste is
@@ -201,7 +211,7 @@ No code changes are needed.
 
 ## Changelog
 
-Release notes are in [CHANGELOG.md](CHANGELOG.md). The current version is 0.2.0 (unreleased).
+Release notes are in [CHANGELOG.md](CHANGELOG.md). The current version is 0.3.0 (unreleased).
 
 ## Known limitations
 
@@ -209,7 +219,7 @@ Release notes are in [CHANGELOG.md](CHANGELOG.md). The current version is 0.2.0 
 - Pieces can be rotated but not mirrored or flipped.
 - Waste for a valid solution is set by the level, since used area always equals the target area.
   Scoring separates players by cut count, not by waste.
-- Round logs and other curved stock aren't built yet. The geometry engine is polygon-generic, so
-  they can be approximated with polygons later.
+- Par is the designers' best known solution. For a few hard levels it isn't proven optimal, which
+  is exactly what the Under Par medal rewards.
 - The service worker (offline support) is registered only in production builds, and never inside
   the Capacitor native app.

@@ -37,6 +37,25 @@ export type SplitResult =
 
 export const DEFAULT_MIN_PIECE_AREA = 0.04;
 
+const NEAR_LINE = 1e-6;
+
+function snapVerticesToLine(poly: Polygon, a: Point, b: Point): Polygon {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-12) return poly;
+  const ux = dx / len;
+  const uy = dy / len;
+  let changed = false;
+  const out = poly.map((p): Point => {
+    const d = (p[0] - a[0]) * uy - (p[1] - a[1]) * ux;
+    if (d === 0 || Math.abs(d) >= NEAR_LINE) return p;
+    changed = true;
+    return [p[0] - d * uy, p[1] + d * ux];
+  });
+  return changed ? out : poly;
+}
+
 /** Large quad covering the half-plane to the left (positive normal side) of the line. */
 function halfPlaneQuad(anchor: Point, ux: number, uy: number, big: number, side: 1 | -1, offset: number): Polygon {
   const nx = -uy * side;
@@ -77,6 +96,10 @@ export function splitPolygonByLine(poly: Polygon, a: Point, b: Point, opts: Spli
   if (!Number.isFinite(len) || len < 1e-6) return { ok: false, reason: 'degenerate-line' };
   if (poly.length < 3 || area(poly) < EPS) return { ok: false, reason: 'invalid-geometry' };
 
+  // Robustness: vertices within NEAR_LINE of the cut line are projected onto it, so a cut
+  // aimed at a corner (e.g. through irrational log vertices after rounding) never leaves a
+  // microscopic sliver. Moves vertices by < 1e-6 units; area change is negligible.
+  poly = snapVerticesToLine(poly, a, b);
   const chords = linePolygonChords(poly, a, b);
   if (chords.length === 0) {
     return { ok: false, reason: lineRunsAlongEdge(poly, a, b) ? 'along-edge' : 'no-intersection' };
