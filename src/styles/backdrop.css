@@ -1,129 +1,122 @@
-/* Ambient workshop backdrop: compositor-only (transform/opacity) keyframes, wide screens only. */
+/* Desktop margins: cutting plans drawn on the bench. Plain surface, pencil lines, one kerf colour. */
+
 .backdrop {
-  display: none;
   position: fixed;
   inset: 0;
   z-index: 0;
-  overflow: hidden;
   pointer-events: none;
-  contain: strict;
+  overflow: hidden;
 }
 
-@media (min-width: 720px) {
-  .backdrop {
-    display: block;
+.bd-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* Centre of each gutter beside the 560px app column. */
+  width: calc((100vw - 560px) / 2);
+  display: grid;
+  place-items: center;
+}
+
+.bd-side--l {
+  left: 0;
+}
+
+.bd-side--r {
+  right: 0;
+}
+
+.bd-plan {
+  margin: 0;
+  width: min(280px, calc((100vw - 560px) / 2 - 96px));
+  display: grid;
+  gap: 16px;
+  animation: bd-out 0.9s var(--ease-out) calc(var(--d0) + var(--end)) both;
+}
+
+.bd-plan svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 56vh;
+  overflow: visible;
+}
+
+.bd-target,
+.bd-plank,
+.bd-kerf {
+  fill: none;
+  /* Widths are in board units (--u = units per CSS px); no non-scaling-stroke, which breaks pathLength dashes. */
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* The outline the plan aims for: faint, dashed, already there. */
+.bd-target {
+  stroke: rgba(243, 239, 230, 0.12);
+  stroke-width: calc(var(--u) * 1px);
+  stroke-dasharray: calc(var(--u) * 4px) calc(var(--u) * 4px);
+  animation: bd-fade 0.8s var(--ease-out) var(--d0) both;
+}
+
+/* The board, ruled in pencil. */
+.bd-plank {
+  stroke: rgba(243, 239, 230, 0.26);
+  stroke-width: calc(var(--u) * 1.25px);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: bd-draw 1.4s cubic-bezier(0.65, 0, 0.35, 1) calc(var(--d0) + var(--t)) both;
+}
+
+/* Each solution cut, sawn in the kerf colour. */
+.bd-kerf {
+  stroke: rgba(217, 130, 69, 0.75);
+  stroke-width: calc(var(--u) * 1.5px);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: bd-draw 0.6s cubic-bezier(0.45, 0, 0.55, 1) calc(var(--d0) + var(--t)) both;
+}
+
+.bd-plan figcaption {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  font: 400 12px/1 ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  animation: bd-fade 0.8s var(--ease-out) calc(var(--d0) + 0.4s) both;
+}
+
+@keyframes bd-draw {
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
-.bd-anim {
-  position: absolute;
-  will-change: transform;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
+@keyframes bd-fade {
+  from {
+    opacity: 0;
+  }
 }
 
-.backdrop[data-paused='true'] .bd-anim {
+@keyframes bd-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.backdrop[data-paused='true'] *,
+.backdrop[data-paused='true'] .bd-plan {
   animation-play-state: paused;
 }
 
-/* Blurred plank silhouettes with faint grain: soft gradient edges, no filters. */
-.bd-plank {
-  top: -15vh;
-  height: 130vh;
-  opacity: 0.55;
-  background:
-    linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.35) 18%, rgba(0, 0, 0, 0.35) 82%, transparent 100%),
-    repeating-linear-gradient(90deg, rgba(120, 78, 44, 0.16) 0 2px, rgba(60, 38, 22, 0.1) 2px 9px, rgba(150, 100, 58, 0.1) 9px 11px, transparent 11px 26px);
-  background-blend-mode: normal;
-}
-.bd-plank-l {
-  left: -4vw;
-  width: 24vw;
-  animation: bd-plank-a 70s infinite alternate;
-}
-.bd-plank-l2 {
-  left: 12vw;
-  width: 10vw;
-  opacity: 0.3;
-  animation: bd-plank-c 90s infinite alternate;
-}
-.bd-plank-r {
-  right: -4vw;
-  width: 26vw;
-  animation: bd-plank-b 80s infinite alternate;
-}
-
-@keyframes bd-plank-a {
-  from { transform: translate3d(0, -4vh, 0) rotate(2deg); }
-  to { transform: translate3d(3vw, 5vh, 0) rotate(3.2deg); }
-}
-@keyframes bd-plank-b {
-  from { transform: translate3d(0, 5vh, 0) rotate(-2.4deg); }
-  to { transform: translate3d(-3vw, -4vh, 0) rotate(-1.4deg); }
-}
-@keyframes bd-plank-c {
-  from { transform: translate3d(0, 6vh, 0) rotate(4deg); }
-  to { transform: translate3d(-2vw, -6vh, 0) rotate(2.6deg); }
-}
-
-/* Soft warm light sweeps (pre-blurred radial gradients). */
-.bd-light {
-  top: -20vh;
-  width: 60vw;
-  height: 140vh;
-  opacity: 0.5;
-}
-.bd-light-a {
-  left: -20vw;
-  background: radial-gradient(closest-side, rgba(217, 130, 69, 0.2), rgba(217, 130, 69, 0.06) 55%, transparent 100%);
-  animation: bd-sweep-a 55s infinite alternate;
-}
-.bd-light-b {
-  right: -20vw;
-  background: radial-gradient(closest-side, rgba(240, 206, 150, 0.12), rgba(240, 206, 150, 0.04) 55%, transparent 100%);
-  animation: bd-sweep-b 73s infinite alternate;
-}
-@keyframes bd-sweep-a {
-  from { transform: translate3d(-8vw, 6vh, 0) scale(0.9); opacity: 0.25; }
-  to { transform: translate3d(22vw, -6vh, 0) scale(1.15); opacity: 0.7; }
-}
-@keyframes bd-sweep-b {
-  from { transform: translate3d(10vw, -5vh, 0) scale(1.1); opacity: 0.6; }
-  to { transform: translate3d(-24vw, 8vh, 0) scale(0.9); opacity: 0.2; }
-}
-
-/* Sawdust motes: one tile of dots, layer is 2 tiles tall and drifts exactly one tile. */
-.bd-motes {
-  left: 0;
-  top: 0;
-  width: 100vw;
-  height: 200vh;
-  background-size: 100% 50%;
-  background-repeat: repeat-y;
-  animation-timing-function: linear;
-  animation-direction: normal;
-}
-.bd-motes-a { animation: bd-rise 48s linear infinite; opacity: 0.8; }
-.bd-motes-b { animation: bd-rise 31s linear infinite -11s; opacity: 0.7; }
-.bd-motes-c { animation: bd-rise 66s linear infinite -29s; opacity: 0.6; }
-@keyframes bd-rise {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(0, -50%, 0); }
-}
-
-/* Static: keeps the centre column readable. */
-.bd-vignette {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(60% 90% at 50% 50%, rgba(32, 33, 31, 0.55), rgba(32, 33, 31, 0) 70%),
-    radial-gradient(130% 110% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bd-anim {
-    animation: none !important;
-    will-change: auto;
-  }
+/* Reduced motion: one finished plan per side, no cycling. */
+.bd-plan--still,
+.bd-plan--still * {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+  opacity: 1 !important;
 }

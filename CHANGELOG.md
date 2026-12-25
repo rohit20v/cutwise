@@ -17,6 +17,7 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - End-grain log texture (irregular growth rings, heartwood/sapwood, medullary rays, drying checks, saw marks), bark rim on original log edges and light fresh-cut faces.
 
 ### Changed
+- **Desktop backdrop redesigned ("unslopped"):** the drifting blurred planks, radial light washes, floating sawdust motes, vignette and global noise/orange-wash overlay are gone. The side margins now show real **cutting plans**: a level's target outline (dashed) and plank, with its actual solution cuts ruled in one by one in the kerf orange, captioned `No. 14  Diamond  2 cuts`, then the next plan. Plans come from the levels' authored solutions (`solutionCutChords`), so they're always true. SVG + CSS only; next plan is triggered by `animationend` (no timers/rAF); paused when hidden; static under reduced motion; ≥ 1100 px only, and lazy-loaded (3 kB chunk) so phones never download it and the initial bundle didn't grow.
 - Level labels: campaign levels keep numbers, log levels show "L1, L2…".
 - **Cutting robustness:** vertices within 1e-6 of a cut line are projected onto it before splitting, so cuts aimed at corners (e.g. 30°/60° lines through rounded log vertices) never leave microscopic slivers.
 - Replay ghost look uses a container tint instead of a filter (crisp at any DPR, no extra render pass).

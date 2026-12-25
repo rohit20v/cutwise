@@ -4,7 +4,7 @@ import { unionAll, regionsArea, intersect, toPC, multiToPC } from '../../src/gam
 import { ALL_LEVELS, LEVELS, LOG_LEVELS, chapters } from '../../src/game/levels/levelRegistry';
 import { LOG_SIDES } from '../../src/game/levels/logShapes';
 import { BOARD } from '../../src/game/levels/levelTypes';
-import { runSolution } from '../../src/game/engine/solutionRunner';
+import { runSolution, solutionCutChords } from '../../src/game/engine/solutionRunner';
 import { scoreLevel } from '../../src/game/engine/scoring';
 
 
@@ -98,5 +98,22 @@ describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level
   it('is not already solved by the uncut plank', () => {
     const run = runSolution({ ...level, solution: [] });
     expect(run.report.solved).toBe(false);
+  });
+});
+
+describe('solutionCutChords (backdrop cutting plans)', () => {
+  it.each(LEVELS.map((l) => [l.id, l] as const))('%s: one group per effective cut, chords inside the plank', (_id, level) => {
+    const groups = solutionCutChords(level);
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.reduce((s, g) => s + g.length, 0)).toBeGreaterThanOrEqual(level.parCuts);
+    const b = bounds(level.plank.shape);
+    for (const g of groups)
+      for (const [p, q] of g)
+        for (const [x, y] of [p, q]) {
+          expect(x).toBeGreaterThanOrEqual(b.minX - 1e-6);
+          expect(x).toBeLessThanOrEqual(b.maxX + 1e-6);
+          expect(y).toBeGreaterThanOrEqual(b.minY - 1e-6);
+          expect(y).toBeLessThanOrEqual(b.maxY + 1e-6);
+        }
   });
 });

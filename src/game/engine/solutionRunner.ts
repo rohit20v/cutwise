@@ -4,6 +4,8 @@
  */
 import { validateAssembly, type AssemblyReport } from '../geometry/validation';
 import type { LevelDef } from '../levels/levelTypes';
+import { invertPoint } from '../geometry/transforms';
+import type { Point } from '../geometry/types';
 import { createInitialPieces, cutPieces, findPieceByPlankPoint, placeByAnchor, worldPolygon, type Piece } from './rules';
 
 export interface SolutionRun {
@@ -43,4 +45,38 @@ export function runSolution(level: LevelDef): SolutionRun {
     level.validation,
   );
   return { pieces, cuts, report, errors };
+}
+
+/**
+ * The actual saw lines of a level's intended solution, in ORIGINAL PLANK coordinates,
+ * grouped per cut step (a stroke that crosses several pieces yields several chords).
+ * Uses the same cutting rules as gameplay, so moved-then-cut pieces are handled exactly.
+ */
+export function solutionCutChords(level: LevelDef): [Point, Point][][] {
+  let pieces = createInitialPieces(level);
+  let n = 1;
+  const groups: [Point, Point][][] = [];
+  for (const step of level.solution) {
+    if (step.type === 'cut') {
+      const group: [Point, Point][] = [];
+      const next: Piece[] = [];
+      for (const piece of pieces) {
+        const res = cutPieces([piece], step.from, step.to, () => `c${n++}`);
+        if (!res.ok) {
+          next.push(piece);
+          continue;
+        }
+        next.push(...res.pieces);
+        for (const [a, b] of res.chords) group.push([invertPoint(piece.transform, a), invertPoint(piece.transform, b)]);
+      }
+      pieces = next;
+      if (group.length) groups.push(group);
+    } else {
+      const piece = findPieceByPlankPoint(pieces, step.pick);
+      if (!piece) continue;
+      const transform = placeByAnchor(step.rotate ?? 0, step.anchor, step.to);
+      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, transform } : p));
+    }
+  }
+  return groups;
 }
