@@ -33,6 +33,14 @@ describe('ProgressManager', () => {
     expect(new ProgressManager(store).settings.sawVolume).toBe(0.25);
   });
 
+  it('flushPending never overwrites storage when nothing is pending', () => {
+    const store = new MemoryStore();
+    const pm = new ProgressManager(store);
+    store.set('cutwise.progress.v1', JSON.stringify({ version: 1, levels: { x: { completed: true } }, settings: {} }));
+    pm.flushPending();
+    expect(JSON.parse(store.get('cutwise.progress.v1')!).levels.x.completed).toBe(true);
+  });
+
   it('results are persisted immediately', () => {
     const store = new MemoryStore();
     new ProgressManager(store).recordResult(LEVELS[0].id, result);

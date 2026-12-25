@@ -12,10 +12,31 @@ fill the outline exactly. Use as few cuts as you can.
 - Move, drag and rotate pieces (15° ratchet, 90° quick turns, two-finger rotate)
 - Exact polygon geometry engine: splitting, boolean ops, assembly validation
 - Deterministic scoring with par cuts, star ratings and material-efficiency stats
-- Campaign in four chapters (Basics, Geometry, Efficiency, Advanced) that unlock in order, with saved progress
+- Campaign of 40 levels in five chapters (Apprentice, Journeyman, Tea Break, Craftsman, Master) that unlock in order, with saved progress
+- Settings page (from the home screen): master mute, Master / Effects / Saw / Interface volume sliders with audible previews, haptics, cut snapping, reset progress
+- Compact in-game pause sheet (resume / restart / levels + master volume)
+- Desktop ambient backdrop (≥ 720 px): drifting plank silhouettes, light sweeps and sawdust, CSS-only, static under `prefers-reduced-motion`
 - Procedural wood textures with continuous grain across cuts, cut effects, audio and haptics
-- Undo / redo, hints, settings
+- Undo / redo, hints
 - Installable PWA with offline support (production builds), plus Capacitor config for Android and iOS
+
+## Chapters and difficulty curve
+
+The campaign is grouped into five chapters by position, not by topic:
+
+| Chapter | Levels |
+| --- | --- |
+| Apprentice | 1–10 |
+| Journeyman | 11–20 |
+| Tea Break | 21–25 (a breather) |
+| Craftsman | 26–32 |
+| Master | 33–40 |
+
+Every level has an authored difficulty from 1 to 10 (halves allowed). It rises over levels 1–20,
+eases off for the Tea Break, then climbs to 10 at level 40. `tests/levels/levels.test.ts` enforces
+this curve and checks that every level is solved at par by its authored solution.
+Chapters and difficulty are defined in `src/game/levels/levelTypes.ts`, and the order in
+`src/game/levels/levelRegistry.ts`.
 
 ## Tech stack
 
@@ -31,17 +52,18 @@ fill the outline exactly. Use as few cuts as you can.
 src/
   main.tsx                 App entry (also registers the service worker)
   registerSW.ts            Production-only service worker registration
-  styles/global.css
+  styles/                  global.css, backdrop.css, settings.css
   app/                     React UI
     App.tsx
-    screens/               HomeScreen, LevelSelectScreen, GameScreen
-    components/            GameCanvas, CompletionSheet, SettingsSheet, Icon, Common
+    screens/               HomeScreen, LevelSelectScreen, GameScreen, SettingsScreen
+    components/            GameCanvas, CompletionSheet, SettingsSheet, Backdrop, Icon, Common
   hooks/useStores.ts       React bindings to the game stores
   game/                    Framework-free game code
     engine/                GameEngine, GameState, rules (cutting), scoring, solutionRunner
     geometry/              polygon, area, intersections, splitting, boolean, transforms, validation
     input/                 PointerController (unified mouse/touch/pen input)
-    levels/                levelTypes, levelRegistry, levels/{basics,geometry,efficiency,advanced}.ts
+    levels/                levelTypes (chapters, difficulty), levelRegistry,
+                           levels/{basics,geometry,efficiency,advanced,breather,craftsman,master}.ts
     rendering/             GameRenderer, WoodRenderer, woodTextures, Effects (PixiJS)
     audio/                 AudioManager
     platform/haptics.ts    Haptics abstraction (Capacitor / Web Vibration)
@@ -50,7 +72,7 @@ public/
   sw.js                    Hand-written service worker
   manifest.webmanifest     PWA manifest
   icon.svg                 App icon
-tests/                     Vitest unit tests
+tests/                     Vitest unit tests (engine/, levels/, ...)
 e2e/                       Playwright end-to-end tests
 capacitor.config.ts        Capacitor configuration
 ```
@@ -74,6 +96,12 @@ npm run preview   # serves dist/ (also with --host)
 ```
 
 The Vite `base` is `./`, so the build works from any sub-path and inside Capacitor.
+
+## Performance
+
+- The game screen (PixiJS) is lazy-loaded, so PixiJS is kept out of the initial bundle.
+- The renderer draws on demand instead of every frame: an idle board redraws about twice a second.
+- Procedural wood textures are generated quickly (about 24 ms per material).
 
 ## Tests
 
@@ -170,6 +198,10 @@ npm install @capacitor/haptics && npx cap sync
 ```
 
 No code changes are needed.
+
+## Changelog
+
+Release notes are in [CHANGELOG.md](CHANGELOG.md). The current version is 0.2.0 (unreleased).
 
 ## Known limitations
 

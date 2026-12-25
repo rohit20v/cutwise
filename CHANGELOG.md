@@ -7,7 +7,12 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 ### Added
 - **Difficulty curve:** every level has an authored difficulty (1–10). Campaign order rises over levels 1–20, eases off for a 5-level "Tea Break" (21–25), then climbs to the finale. Enforced by a unit test.
 - **Chapters** (Apprentice, Journeyman, Tea Break, Craftsman, Master) replace topic categories; level select shows a campaign difficulty sparkline and per-tile difficulty meters; the game header shows the level's difficulty.
-- **Tea Break levels (21–25):** Kite, Ramp, Tea Tray, Flag, Arrow.
+- **22 new levels → 40 total**, each with an authored solution verified at par by the real gameplay rules:
+  - Slots 19–20 (first peak): Butterfly Keys, Mitre Frame.
+  - Tea Break 21–25: Kite, Ramp, Tea Tray, Flag, Arrow.
+  - Craftsman 26–32: Herringbone, Tabletop, Dovetail, Shelf Bracket, Bookends, Gable, Window Sash.
+  - Master 33–40: Marquetry, Keystone, Fretwork, Rose Engine, Veneer, Try Square, Mason's Mark, Grand Finale.
+  - New mechanics exercised: multi-silhouette targets, mirror-image (handedness) traps, move-before-cut ordering, one cut → 3–4 pieces on concave stock.
 - **Settings page** (from the home screen): master mute, Master / Effects / Saw / Interface volume sliders with audible previews, haptics, cut snapping, reset progress. The in-game pause sheet is now compact (resume / restart / levels + master volume).
 - **Audio mixer:** master → sfx / saw / ui gain buses with smoothed volume changes.
 - **Desktop ambient backdrop** (≥ 720 px): drifting plank silhouettes, warm light sweeps and sawdust motes. CSS compositor-only animation, no JS loop; static under `prefers-reduced-motion`; paused when the tab is hidden; not rendered on mobile.
@@ -16,7 +21,7 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - Game screen (PixiJS) is lazy-loaded: initial JS chunk 563 kB → 258 kB (177 → 82 kB gzip).
 - Renderer renders on demand instead of every frame (idle board ≈ 2 renders/s instead of 60); overlay, saw guide, dust and piece state redraw only when changed; no per-frame `JSON.stringify`.
 - Procedural wood texture generation ~4× faster (≈ 100 ms → 24 ms per material) with visually identical output.
-- Settings changes are applied instantly but persisted with a 300 ms debounce (flushed on page hide), so slider drags don't hammer storage.
+- Settings changes are applied instantly but persisted with a 300 ms debounce (flushed on page hide), so slider drags don't hammer storage. The page-hide flush only writes when a save is pending, so it can never overwrite newer progress (e.g. from another tab) with stale state.
 - E2E suite no longer hard-codes the level count; new settings-page e2e test.
 
 ## [0.1.0] — MVP

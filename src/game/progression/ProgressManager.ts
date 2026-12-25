@@ -142,6 +142,11 @@ export class ProgressManager {
     this.store.set(KEY, JSON.stringify(this.data));
   }
 
+  /** Write only if a debounced save is pending (never clobber storage with stale state). */
+  flushPending() {
+    if (this.saveTimer) this.flush();
+  }
+
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -206,7 +211,7 @@ export class ProgressManager {
 export const progress = new ProgressManager(new LocalStorageStore());
 
 if (typeof document !== 'undefined') {
-  const flush = () => progress.flush();
+  const flush = () => progress.flushPending();
   document.addEventListener('visibilitychange', () => document.hidden && flush());
   globalThis.addEventListener?.('pagehide', flush);
 }
