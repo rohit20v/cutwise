@@ -20,6 +20,8 @@ describe('ProgressManager', () => {
     expect(s.cutSnapping).toBe(false);
     expect(s.masterVolume).toBe(DEFAULT_SETTINGS.masterVolume);
     expect(s.uiVolume).toBe(DEFAULT_SETTINGS.uiVolume);
+    expect(s.musicVolume).toBe(DEFAULT_SETTINGS.musicVolume);
+    expect(DEFAULT_SETTINGS.musicVolume).toBeGreaterThan(0);
   });
 
   it('updateSettings applies immediately and persists (debounced, flushable)', () => {

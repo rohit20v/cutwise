@@ -6,12 +6,14 @@ export type SoundName = 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 
 
 type Ctx = AudioContext;
 
-export type Bus = 'master' | 'sfx' | 'saw' | 'ui';
+export type Bus = 'master' | 'sfx' | 'saw' | 'ui' | 'music';
 export interface Volumes {
   master: number;
   sfx: number;
   saw: number;
   ui: number;
+  /** Background music loop. 0 = off (the loop is stopped and released). */
+  music: number;
 }
 
 const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick']);
@@ -19,8 +21,12 @@ const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick'])
 export class AudioManager {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
-  private buses: { sfx: GainNode; saw: GainNode; ui: GainNode } | null = null;
-  private vol: Volumes = { master: 0.8, sfx: 0.9, saw: 0.7, ui: 0.6 };
+  private buses: { sfx: GainNode; saw: GainNode; ui: GainNode; music: GainNode } | null = null;
+  private vol: Volumes = { master: 0.8, sfx: 0.9, saw: 0.7, ui: 0.6, music: 0.4 };
+  /** Music: the loop is rendered once (lazy, code-split) and played with a native loop — no per-note scheduling. */
+  private musicBuffer: Promise<AudioBuffer | null> | null = null;
+  private musicSrc: AudioBufferSourceNode | null = null;
+  private musicWanted = false;
   private lastPreview = 0;
   private noise: AudioBuffer | null = null;
   private enabled = true;
@@ -30,6 +36,7 @@ export class AudioManager {
   setVolumes(v: Partial<Volumes>) {
     this.vol = { ...this.vol, ...v };
     this.applyVolumes(true);
+    this.syncMusic();
   }
 
   private applyVolumes(ramp: boolean) {
@@ -44,6 +51,7 @@ export class AudioManager {
     set(this.buses.sfx, this.vol.sfx);
     set(this.buses.saw, this.vol.saw);
     set(this.buses.ui, this.vol.ui);
+    if (this.musicSrc) set(this.buses.music, this.vol.music);
   }
 
   /** Short representative sound so volume sliders give feedback. Throttled. */
@@ -58,12 +66,13 @@ export class AudioManager {
     if (bus === 'saw') {
       this.noiseBurst(r.ctx, this.buses.saw, t, 0.16, 1900, 1.2, 0.3);
       this.noiseBurst(r.ctx, this.buses.saw, t + 0.08, 0.16, 2400, 1.2, 0.25);
-    } else this.play(bus === 'ui' ? 'button' : 'place');
+    } else if (bus !== 'music') this.play(bus === 'ui' ? 'button' : 'place');
   }
 
   setEnabled(on: boolean) {
     this.enabled = on;
     if (!on) this.sawStop();
+    this.syncMusic();
   }
 
   /** Must be called from a user gesture at least once (autoplay policies). */
@@ -82,7 +91,8 @@ export class AudioManager {
           g.connect(this.master!);
           return g;
         };
-        this.buses = { sfx: mk(), saw: mk(), ui: mk() };
+        this.buses = { sfx: mk(), saw: mk(), ui: mk(), music: mk() };
+        this.buses.music.gain.value = 0;
         this.applyVolumes(false);
         const len = this.ctx.sampleRate * 1.5;
         this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -90,9 +100,57 @@ export class AudioManager {
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       }
       if (this.ctx.state === 'suspended') void this.ctx.resume();
+      this.syncMusic();
     } catch {
       this.ctx = null;
     }
+  }
+
+  /** Start or stop the music loop to match enabled/volume. Safe to call often. */
+  private syncMusic() {
+    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses;
+    if (want === this.musicWanted) return;
+    this.musicWanted = want;
+    if (want) void this.startMusic();
+    else this.stopMusic();
+  }
+
+  private async startMusic() {
+    const ctx = this.ctx;
+    const bus = this.buses?.music;
+    if (!ctx || !bus) return;
+    this.musicBuffer ??= import('./music')
+      .then((m) => m.renderMusicLoop(ctx.sampleRate))
+      .catch(() => null);
+    const buffer = await this.musicBuffer;
+    if (!buffer || !this.musicWanted || this.musicSrc || this.ctx !== ctx) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(bus);
+    const t = ctx.currentTime;
+    bus.gain.cancelScheduledValues(t);
+    bus.gain.setValueAtTime(0, t);
+    bus.gain.setTargetAtTime(Math.min(1, this.vol.music), t, 0.8); // gentle fade-in
+    src.start(t + 0.02);
+    this.musicSrc = src;
+  }
+
+  private stopMusic() {
+    const src = this.musicSrc;
+    const ctx = this.ctx;
+    const bus = this.buses?.music;
+    this.musicSrc = null;
+    if (!src || !ctx || !bus) return;
+    const t = ctx.currentTime;
+    bus.gain.cancelScheduledValues(t);
+    bus.gain.setTargetAtTime(0, t, 0.15);
+    try {
+      src.stop(t + 0.8);
+    } catch {
+      /* already stopped */
+    }
+    src.onended = () => src.disconnect();
   }
 
   suspend() {

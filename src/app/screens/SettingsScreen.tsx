@@ -33,6 +33,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             <Switch label="Sound" checked={settings.sound} onChange={(v) => progress.updateSettings({ sound: v })} />
           </div>
           <VolumeSlider label="Master" bus="master" value={settings.masterVolume} disabled={muted} onChange={(v) => progress.updateSettings({ masterVolume: v })} />
+          <VolumeSlider label="Music" bus="music" value={settings.musicVolume} disabled={muted} onChange={(v) => progress.updateSettings({ musicVolume: v })} />
           <VolumeSlider label="Effects" bus="sfx" value={settings.sfxVolume} disabled={muted} onChange={(v) => progress.updateSettings({ sfxVolume: v })} />
           <VolumeSlider label="Saw" bus="saw" value={settings.sawVolume} disabled={muted} onChange={(v) => progress.updateSettings({ sawVolume: v })} />
           <VolumeSlider label="Interface" bus="ui" value={settings.uiVolume} disabled={muted} onChange={(v) => progress.updateSettings({ uiVolume: v })} />

@@ -94,6 +94,13 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
           disabled={!settings.sound}
           onChange={(v) => progress.updateSettings({ masterVolume: v })}
         />
+        <VolumeSlider
+          label="Music"
+          bus="music"
+          value={settings.musicVolume}
+          disabled={!settings.sound}
+          onChange={(v) => progress.updateSettings({ musicVolume: v })}
+        />
         <p className="footnote">More options in Settings on the home screen</p>
       </div>
     </div>

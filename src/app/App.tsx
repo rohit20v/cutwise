@@ -33,8 +33,20 @@ export function App() {
       sfx: data.settings.sfxVolume,
       saw: data.settings.sawVolume,
       ui: data.settings.uiVolume,
+      music: data.settings.musicVolume,
     });
-  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume]);
+  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume]);
+
+  // Browsers only allow audio after a user gesture: unlock (and start music) on the first tap anywhere.
+  useEffect(() => {
+    const first = () => audio.unlock();
+    window.addEventListener('pointerdown', first, { once: true, capture: true });
+    window.addEventListener('keydown', first, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', first, { capture: true });
+      window.removeEventListener('keydown', first, { capture: true });
+    };
+  }, []);
 
   // Pause audio when the app is backgrounded; resume on return.
   useEffect(() => {

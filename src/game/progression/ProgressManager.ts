@@ -71,6 +71,8 @@ export interface Settings {
   sfxVolume: number;
   sawVolume: number;
   uiVolume: number;
+  /** Background music loop volume; 0 turns the music off. */
+  musicVolume: number;
 }
 
 export interface ProgressData {
@@ -87,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxVolume: 0.9,
   sawVolume: 0.7,
   uiVolume: 0.6,
+  musicVolume: 0.4,
 };
 
 const KEY = 'cutwise.progress.v1';
