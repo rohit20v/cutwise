@@ -63,6 +63,11 @@ export interface Settings {
   sound: boolean;
   haptics: boolean;
   cutSnapping: boolean;
+  /** Volumes 0..1; `sound` is the master mute. */
+  masterVolume: number;
+  sfxVolume: number;
+  sawVolume: number;
+  uiVolume: number;
 }
 
 export interface ProgressData {
@@ -71,7 +76,15 @@ export interface ProgressData {
   settings: Settings;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sound: true, haptics: true, cutSnapping: true };
+export const DEFAULT_SETTINGS: Settings = {
+  sound: true,
+  haptics: true,
+  cutSnapping: true,
+  masterVolume: 0.8,
+  sfxVolume: 0.9,
+  sawVolume: 0.7,
+  uiVolume: 0.6,
+};
 
 const KEY = 'cutwise.progress.v1';
 
@@ -109,11 +122,24 @@ export class ProgressManager {
     }
   }
 
-  private save() {
-    this.store.set(KEY, JSON.stringify(this.data));
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Notify immediately; persist now, or debounced for high-frequency changes (sliders). */
+  private save(debounce = false) {
     // Fresh object identity for useSyncExternalStore consumers.
     this.data = { ...this.data };
     for (const l of this.listeners) l();
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    if (debounce) this.saveTimer = setTimeout(() => this.flush(), 300);
+    else this.flush();
+  }
+
+  /** Write pending changes to storage (also called when the page is hidden). */
+  flush() {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.store.set(KEY, JSON.stringify(this.data));
   }
 
   subscribe = (fn: () => void) => {
@@ -168,7 +194,7 @@ export class ProgressManager {
 
   updateSettings(patch: Partial<Settings>) {
     this.data.settings = { ...this.data.settings, ...patch };
-    this.save();
+    this.save(true);
   }
 
   resetProgress() {
@@ -178,3 +204,9 @@ export class ProgressManager {
 }
 
 export const progress = new ProgressManager(new LocalStorageStore());
+
+if (typeof document !== 'undefined') {
+  const flush = () => progress.flush();
+  document.addEventListener('visibilitychange', () => document.hidden && flush());
+  globalThis.addEventListener?.('pagehide', flush);
+}

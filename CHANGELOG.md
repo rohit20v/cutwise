@@ -2,6 +2,23 @@
 
 All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased] — 0.2.0
+
+### Added
+- **Difficulty curve:** every level has an authored difficulty (1–10). Campaign order rises over levels 1–20, eases off for a 5-level "Tea Break" (21–25), then climbs to the finale. Enforced by a unit test.
+- **Chapters** (Apprentice, Journeyman, Tea Break, Craftsman, Master) replace topic categories; level select shows a campaign difficulty sparkline and per-tile difficulty meters; the game header shows the level's difficulty.
+- **Tea Break levels (21–25):** Kite, Ramp, Tea Tray, Flag, Arrow.
+- **Settings page** (from the home screen): master mute, Master / Effects / Saw / Interface volume sliders with audible previews, haptics, cut snapping, reset progress. The in-game pause sheet is now compact (resume / restart / levels + master volume).
+- **Audio mixer:** master → sfx / saw / ui gain buses with smoothed volume changes.
+- **Desktop ambient backdrop** (≥ 720 px): drifting plank silhouettes, warm light sweeps and sawdust motes. CSS compositor-only animation, no JS loop; static under `prefers-reduced-motion`; paused when the tab is hidden; not rendered on mobile.
+
+### Changed / Performance
+- Game screen (PixiJS) is lazy-loaded: initial JS chunk 563 kB → 258 kB (177 → 82 kB gzip).
+- Renderer renders on demand instead of every frame (idle board ≈ 2 renders/s instead of 60); overlay, saw guide, dust and piece state redraw only when changed; no per-frame `JSON.stringify`.
+- Procedural wood texture generation ~4× faster (≈ 100 ms → 24 ms per material) with visually identical output.
+- Settings changes are applied instantly but persisted with a 300 ms debounce (flushed on page hide), so slider drags don't hammer storage.
+- E2E suite no longer hard-codes the level count; new settings-page e2e test.
+
 ## [0.1.0] — MVP
 
 ### Added

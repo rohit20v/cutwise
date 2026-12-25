@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { audio } from '../../game/audio/AudioManager';
+import type { CSSProperties } from 'react';
+import { audio, type Bus } from '../../game/audio/AudioManager';
 import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
+import '../../styles/settings.css';
 import { IconButton, Switch } from './Common';
 
 export interface InGameActions {
@@ -9,10 +10,51 @@ export interface InGameActions {
   onQuit: () => void;
 }
 
-export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame?: InGameActions }) {
-  const { settings } = useProgress();
-  const [confirming, setConfirming] = useState(false);
+/** Large-touch-target volume slider; plays a preview when the gesture ends. */
+export function VolumeSlider({
+  label,
+  value,
+  bus,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  bus: Bus;
+  disabled?: boolean;
+  onChange: (v: number) => void;
+}) {
+  const pct = Math.round(value * 100);
+  const preview = () => {
+    if (!disabled) audio.preview(bus);
+  };
+  return (
+    <div className={`vol ${disabled ? 'vol--off' : ''}`}>
+      <span className="vol__label">{label}</span>
+      <span className="vol__value" aria-hidden="true">
+        {pct}%
+      </span>
+      <input
+        className="range vol__range"
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={pct}
+        disabled={disabled}
+        aria-label={`${label} volume`}
+        aria-valuetext={`${pct}%`}
+        style={{ '--fill': `${pct}%` } as CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value) / 100)}
+        onPointerUp={preview}
+        onKeyUp={preview}
+      />
+    </div>
+  );
+}
 
+export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame: InGameActions }) {
+  const { settings } = useProgress();
   const btn = (fn: () => void) => () => {
     audio.unlock();
     audio.play('button');
@@ -21,14 +63,13 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={inGame ? 'Paused' : 'Settings'} onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Paused" onClick={(e) => e.stopPropagation()}>
         <div className="sheet__head">
-          <h2>{inGame ? 'Paused' : 'Settings'}</h2>
+          <h2>Paused</h2>
           <IconButton icon="close" label="Close" onClick={onClose} />
         </div>
 
-        {inGame && (
-          <div className="sheet__actions" style={{ marginTop: 0, marginBottom: 16 }}>
+        <div className="sheet__actions" style={{ marginTop: 0, marginBottom: 16 }}>
             <button className="btn btn-primary btn-block" onClick={btn(onClose)}>
               Resume
             </button>
@@ -40,61 +81,20 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
                 All levels
               </button>
             </div>
-          </div>
-        )}
+        </div>
 
         <div className="setting">
-          <div>
-            <div className="setting__label">Sound</div>
-            <div className="setting__desc">Saw, wood and success sounds</div>
-          </div>
+          <div className="setting__label">Sound</div>
           <Switch label="Sound" checked={settings.sound} onChange={(v) => progress.updateSettings({ sound: v })} />
         </div>
-        <div className="setting">
-          <div>
-            <div className="setting__label">Haptics</div>
-            <div className="setting__desc">Vibration on supported devices</div>
-          </div>
-          <Switch label="Haptics" checked={settings.haptics} onChange={(v) => progress.updateSettings({ haptics: v })} />
-        </div>
-        <div className="setting">
-          <div>
-            <div className="setting__label">Cut snapping</div>
-            <div className="setting__desc">Lock cuts onto corners and pencil marks</div>
-          </div>
-          <Switch label="Cut snapping" checked={settings.cutSnapping} onChange={(v) => progress.updateSettings({ cutSnapping: v })} />
-        </div>
-
-        {!inGame && (
-          <>
-            {!confirming ? (
-              <div className="sheet__actions">
-                <button className="btn btn-danger btn-block" onClick={btn(() => setConfirming(true))}>
-                  Reset progress
-                </button>
-              </div>
-            ) : (
-              <div className="confirm" role="alertdialog" aria-label="Confirm reset">
-                <p>Erase all completed levels, stars and best scores? This can’t be undone.</p>
-                <div className="sheet__row">
-                  <button className="btn btn-secondary" onClick={btn(() => setConfirming(false))}>
-                    Cancel
-                  </button>
-                  <button
-                    className="btn btn-danger"
-                    onClick={btn(() => {
-                      progress.resetProgress();
-                      setConfirming(false);
-                    })}
-                  >
-                    Erase
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        <p className="footnote">CUTWISE · progress is saved on this device</p>
+        <VolumeSlider
+          label="Volume"
+          bus="master"
+          value={settings.masterVolume}
+          disabled={!settings.sound}
+          onChange={(v) => progress.updateSettings({ masterVolume: v })}
+        />
+        <p className="footnote">More options in Settings on the home screen</p>
       </div>
     </div>
   );

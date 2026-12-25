@@ -6,12 +6,60 @@ export type SoundName = 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 
 
 type Ctx = AudioContext;
 
+export type Bus = 'master' | 'sfx' | 'saw' | 'ui';
+export interface Volumes {
+  master: number;
+  sfx: number;
+  saw: number;
+  ui: number;
+}
+
+const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick']);
+
 export class AudioManager {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
+  private buses: { sfx: GainNode; saw: GainNode; ui: GainNode } | null = null;
+  private vol: Volumes = { master: 0.8, sfx: 0.9, saw: 0.7, ui: 0.6 };
+  private lastPreview = 0;
   private noise: AudioBuffer | null = null;
   private enabled = true;
   private saw: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; lfo: OscillatorNode } | null = null;
+
+  /** Set bus levels (0..1). Applied with a short ramp; remembered until the context exists. */
+  setVolumes(v: Partial<Volumes>) {
+    this.vol = { ...this.vol, ...v };
+    this.applyVolumes(true);
+  }
+
+  private applyVolumes(ramp: boolean) {
+    if (!this.ctx || !this.master || !this.buses) return;
+    const t = this.ctx.currentTime;
+    const set = (n: GainNode, val: number) => {
+      const v = Math.min(1, Math.max(0, val));
+      if (ramp) n.gain.setTargetAtTime(v, t, 0.02);
+      else n.gain.value = v;
+    };
+    set(this.master, this.vol.master);
+    set(this.buses.sfx, this.vol.sfx);
+    set(this.buses.saw, this.vol.saw);
+    set(this.buses.ui, this.vol.ui);
+  }
+
+  /** Short representative sound so volume sliders give feedback. Throttled. */
+  preview(bus: Bus) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastPreview < 120) return;
+    this.lastPreview = now;
+    this.unlock();
+    const r = this.ready();
+    if (!r || !this.buses) return;
+    const t = r.ctx.currentTime + 0.005;
+    if (bus === 'saw') {
+      this.noiseBurst(r.ctx, this.buses.saw, t, 0.16, 1900, 1.2, 0.3);
+      this.noiseBurst(r.ctx, this.buses.saw, t + 0.08, 0.16, 2400, 1.2, 0.25);
+    } else this.play(bus === 'ui' ? 'button' : 'place');
+  }
 
   setEnabled(on: boolean) {
     this.enabled = on;
@@ -28,8 +76,14 @@ export class AudioManager {
         if (!AC) return;
         this.ctx = new AC();
         this.master = this.ctx.createGain();
-        this.master.gain.value = 0.7;
         this.master.connect(this.ctx.destination);
+        const mk = () => {
+          const g = this.ctx!.createGain();
+          g.connect(this.master!);
+          return g;
+        };
+        this.buses = { sfx: mk(), saw: mk(), ui: mk() };
+        this.applyVolumes(false);
         const len = this.ctx.sampleRate * 1.5;
         this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
         const d = this.noise.getChannelData(0);
@@ -50,9 +104,9 @@ export class AudioManager {
     if (this.ctx && this.ctx.state === 'suspended' && this.enabled) void this.ctx.resume();
   }
 
-  private ready(): { ctx: Ctx; out: GainNode } | null {
-    if (!this.enabled || !this.ctx || !this.master || this.ctx.state !== 'running') return null;
-    return { ctx: this.ctx, out: this.master };
+  private ready(bus: 'sfx' | 'saw' | 'ui' = 'sfx'): { ctx: Ctx; out: GainNode } | null {
+    if (!this.enabled || !this.ctx || !this.buses || this.ctx.state !== 'running') return null;
+    return { ctx: this.ctx, out: this.buses[bus] };
   }
 
   private noiseBurst(ctx: Ctx, out: AudioNode, t: number, dur: number, freq: number, q: number, vol: number, type: BiquadFilterType = 'bandpass') {
@@ -93,7 +147,7 @@ export class AudioManager {
   }
 
   play(name: SoundName) {
-    const r = this.ready();
+    const r = this.ready(UI_SOUNDS.has(name) ? 'ui' : 'sfx');
     if (!r) return;
     const { ctx, out } = r;
     const t = ctx.currentTime + 0.005;
@@ -138,7 +192,7 @@ export class AudioManager {
 
   /** Continuous saw rasp while dragging. `intensity` 0..1 follows pointer speed. */
   sawStart() {
-    const r = this.ready();
+    const r = this.ready('saw');
     if (!r || this.saw || !this.noise) return;
     const { ctx, out } = r;
     const src = ctx.createBufferSource();

@@ -42,12 +42,25 @@ export class PieceView {
   private overlay = new Graphics();
   private shadow = new Graphics();
   private side = new Graphics();
-  private state: string = '';
   private readonly piece: Piece;
+  // Cheap change detection (no string keys).
+  private hasState = false;
+  private lSelected = false;
+  private lFitted = false;
+  private lSolved = false;
+  private lHints: [Point, Point][] | null = null;
+  private poseTx = NaN;
+  private poseTy = NaN;
+  private poseRot = NaN;
+  private poseLifted = false;
+  private readonly shadowSprite: Graphics;
+  private readonly sideSprite: Graphics;
 
   constructor(piece: Piece, textureOrigin: Point) {
     this.id = piece.id;
     this.piece = piece;
+    this.shadowSprite = this.shadow;
+    this.sideSprite = this.side;
     this.container.addChild(this.body, this.marks, this.overlay);
     this.under.addChild(this.shadow, this.side);
     this.drawBody(textureOrigin);
@@ -111,10 +124,46 @@ export class PieceView {
     this.marks.stroke({ width: 0.022, color: 0x2a1a0e, alpha: 0.38 });
   }
 
-  update(vs: PieceVisualState) {
-    const key = `${vs.selected}|${vs.fitted}|${vs.solved}|${JSON.stringify(vs.hintLines)}`;
-    if (key === this.state) return;
-    this.state = key;
+  /** Position/rotate the piece and its under-layer; returns false if nothing changed. */
+  setPose(tx: number, ty: number, rot: number, lifted: boolean): boolean {
+    if (tx === this.poseTx && ty === this.poseTy && rot === this.poseRot && lifted === this.poseLifted) return false;
+    this.poseTx = tx;
+    this.poseTy = ty;
+    this.poseRot = rot;
+    this.poseLifted = lifted;
+    this.container.position.set(tx, ty);
+    this.container.angle = rot;
+    this.under.position.set(tx, ty);
+    this.under.angle = rot;
+    // Offsets are world-aligned: counter-rotate them into the piece frame.
+    const rad = (-rot * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const sx = lifted ? 0.22 : 0.08;
+    const sy = lifted ? 0.38 : 0.14;
+    const dx = lifted ? 0.07 : 0.035;
+    const dy = lifted ? 0.11 : 0.06;
+    this.shadowSprite.position.set(sx * cos - sy * sin, sx * sin + sy * cos);
+    this.sideSprite.position.set(dx * cos - dy * sin, dx * sin + dy * cos);
+    this.shadowSprite.alpha = lifted ? 0.75 : 1;
+    return true;
+  }
+
+  /** Returns true if the overlay was redrawn. */
+  update(vs: PieceVisualState): boolean {
+    if (
+      this.hasState &&
+      vs.selected === this.lSelected &&
+      vs.fitted === this.lFitted &&
+      vs.solved === this.lSolved &&
+      vs.hintLines === this.lHints
+    )
+      return false;
+    this.hasState = true;
+    this.lSelected = vs.selected;
+    this.lFitted = vs.fitted;
+    this.lSolved = vs.solved;
+    this.lHints = vs.hintLines;
     const pts = flat(this.piece.shape);
     const g = this.overlay;
     g.clear();
@@ -135,6 +184,7 @@ export class PieceView {
     if (vs.selected) {
       g.poly(pts, true).stroke({ width: 0.06, color: 0xf0a46a, alpha: 1, alignment: 0, join: 'round' });
     }
+    return true;
   }
 
   destroy() {

@@ -30,6 +30,11 @@ export class Effects {
   private bladeG = new Graphics();
   private particles: Particle[] = [];
   private bladeSpin = 0;
+  private lastCut: { a: Point; b: Point; locked: Point[] } | null = null;
+  private lastA: Point | null = null;
+  private lastB: Point | null = null;
+  private lastLocked: Point[] | null = null;
+  private dustDirty = false;
   reducedMotion = false;
 
   constructor() {
@@ -66,12 +71,39 @@ export class Effects {
   /** Draw the live saw guide. `a`/`b` are the (snapped) stroke ends; `locked` are snap points. */
   setCut(cut: { a: Point; b: Point; locked: Point[] } | null, pointer: Point | null, dt: number) {
     const g = this.guide;
-    g.clear();
     if (!cut) {
+      if (this.lastCut) {
+        g.clear();
+        this.lastCut = null;
+        this.lastA = this.lastB = null;
+        this.lastLocked = null;
+      }
       this.blade.visible = false;
       return;
     }
     const [a, b] = [cut.a, cut.b];
+    // Redraw the guide only when the stroke changed (the controller creates a new object per move).
+    if (cut !== this.lastCut || a !== this.lastA || b !== this.lastB || cut.locked !== this.lastLocked) {
+      this.lastCut = cut;
+      this.lastA = a;
+      this.lastB = b;
+      this.lastLocked = cut.locked;
+      this.drawGuide(g, cut, a, b);
+    }
+    const at = pointer ?? b;
+    this.blade.visible = true;
+    this.blade.position.set(at[0], at[1]);
+    this.bladeSpin += dt * (this.reducedMotion ? 4 : 18);
+    this.blade.rotation = this.bladeSpin;
+  }
+
+  /** True while anything here needs a render (particles, live saw). */
+  get active(): boolean {
+    return this.particles.length > 0 || this.dustDirty || this.blade.visible;
+  }
+
+  private drawGuide(g: Graphics, cut: { a: Point; b: Point; locked: Point[] }, a: Point, b: Point) {
+    g.clear();
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len = Math.hypot(dx, dy);
@@ -91,11 +123,6 @@ export class Effects {
       g.circle(p[0], p[1], 0.13).stroke({ width: 0.035, color: 0xf3efe6, alpha: 0.95 });
       g.circle(p[0], p[1], 0.04).fill({ color: 0xf3efe6 });
     }
-    const at = pointer ?? b;
-    this.blade.visible = true;
-    this.blade.position.set(at[0], at[1]);
-    this.bladeSpin += dt * (this.reducedMotion ? 4 : 18);
-    this.blade.rotation = this.bladeSpin;
   }
 
   emitDust(x: number, y: number, count: number, spread = 1) {
@@ -130,6 +157,14 @@ export class Effects {
   }
 
   update(dt: number) {
+    if (this.particles.length === 0) {
+      if (this.dustDirty) {
+        this.dust.clear();
+        this.dustDirty = false;
+      }
+      return;
+    }
+    this.dustDirty = true;
     const g = this.dust;
     g.clear();
     const keep: Particle[] = [];

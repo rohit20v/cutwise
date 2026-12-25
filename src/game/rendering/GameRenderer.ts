@@ -2,7 +2,7 @@
  * PixiJS renderer for the workbench. Reads engine state every frame (no React involvement),
  * owns layout (uniform board scaling — geometry is never distorted) and coordinate mapping.
  */
-import { Application, Container, Graphics } from 'pixi.js';
+import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
 import type { GameEngine } from '../engine/GameEngine';
 import type { EngineEvent } from '../engine/GameState';
 import { pieceRadius, worldCentroid, type Piece } from '../engine/rules';
@@ -48,6 +48,13 @@ export class GameRenderer {
   private unsub: (() => void) | null = null;
   private destroyed = false;
   private initialized = false;
+  // Render-on-demand bookkeeping.
+  private needsRender = true;
+  private sinceRender = 0;
+  private hintCache: [Point, Point][] = [];
+  private hintVersion = -1;
+  private hintStepSeen = -1;
+  private ovKey = { on: false, x: 0, y: 0, cx: 0, cy: 0, R: 0 };
   /** Set by the input controller. */
   pointer: Point | null = null;
   dragging: string | null = null;
@@ -78,7 +85,11 @@ export class GameRenderer {
     this.app.stage.addChild(this.root);
     this.app.renderer.on('resize', () => this.layout());
     this.layout();
-    this.app.ticker.add((t) => this.tick(t.deltaMS / 1000));
+    // Render on demand: drop Pixi's unconditional per-frame render and call it from tick() only
+    // when something changed (resize / context restore / periodic safety refresh also trigger it).
+    this.app.ticker.remove(this.app.render, this.app);
+    this.app.canvas.addEventListener('webglcontextrestored', () => this.invalidate());
+    this.app.ticker.add((t) => this.tick(t.deltaMS / 1000), undefined, UPDATE_PRIORITY.LOW);
   }
 
   get canvas(): HTMLCanvasElement {
@@ -92,12 +103,21 @@ export class GameRenderer {
     this.views.clear();
     this.splitAnims.clear();
     this.syncedVersion = -1;
+    this.hintVersion = -1;
+    this.ovKey.on = false;
+    this.needsRender = true;
     this.textureOrigin = textureOriginFor(engine.level.plank.shape);
     this.drawTarget(engine.level.target, false);
     this.unsub = engine.onEvent((e) => this.onEngineEvent(e));
   }
 
+  /** Request a render on the next tick (for anything that changes the picture outside tick). */
+  invalidate() {
+    this.needsRender = true;
+  }
+
   private onEngineEvent(e: EngineEvent) {
+    this.needsRender = true;
     if (e.type === 'cut') {
       const [a, b] = e.chords[0] ?? [
         [0, 0],
@@ -136,6 +156,8 @@ export class GameRenderer {
     this.root.scale.set(this.scale);
     this.root.position.set(this.offset[0], this.offset[1]);
     this.drawBoard();
+    this.ovKey.on = false; // handle size depends on scale
+    this.needsRender = true;
   }
 
   /** Client (CSS px) → board units. */
@@ -230,14 +252,29 @@ export class GameRenderer {
     return { x: c[0], y, cx: c[0], cy: c[1] };
   }
 
-  private drawOverlay() {
+  /** Redraws the rotate handle only when its inputs changed. Returns true if redrawn. */
+  private drawOverlay(): boolean {
     const g = this.overlay;
+    let h = this.rotateHandle();
+    if (this.dragging === 'piece') h = null;
+    const k = this.ovKey;
+    if (!h) {
+      if (!k.on) return false;
+      k.on = false;
+      g.clear();
+      return true;
+    }
+    const R = Math.max(0.3, this.px(17));
+    if (k.on && k.x === h.x && k.y === h.y && k.cx === h.cx && k.cy === h.cy && k.R === R) return false;
+    k.on = true;
+    k.x = h.x;
+    k.y = h.y;
+    k.cx = h.cx;
+    k.cy = h.cy;
+    k.R = R;
     g.clear();
-    const h = this.rotateHandle();
-    if (!h || this.dragging === 'piece') return;
     g.moveTo(h.cx, h.cy).lineTo(h.x, h.y).stroke({ width: 0.03, color: 0xd98245, alpha: 0.7 });
     g.circle(h.cx, h.cy, 0.07).fill({ color: 0xd98245 });
-    const R = Math.max(0.3, this.px(17));
     g.circle(h.x + 0.03, h.y + 0.05, R).fill({ color: 0x000000, alpha: 0.3 });
     g.circle(h.x, h.y, R).fill({ color: 0xd98245 }).stroke({ width: 0.03, color: 0xf3efe6, alpha: 0.9 });
     // Circular arrow glyph.
@@ -247,14 +284,26 @@ export class GameRenderer {
     const ex = h.x + Math.cos(Math.PI * 0.45) * r;
     const ey = h.y + Math.sin(Math.PI * 0.45) * r;
     g.poly([ex - R * 0.28, ey - R * 0.02, ex + R * 0.12, ey - R * 0.28, ex + R * 0.1, ey + R * 0.2], true).fill({ color: 0x20211f });
+    return true;
   }
 
   private tick(dt: number) {
     const e = this.engine;
     if (!e) return;
     dt = Math.min(dt, 0.05);
-    if (e.version !== this.syncedVersion) this.syncPieces(e);
-    const hint = e.hintLines;
+    let dirty = this.needsRender;
+    if (e.version !== this.syncedVersion) {
+      this.syncPieces(e);
+      dirty = true;
+    }
+    // `engine.hintLines` allocates a new array per call: cache by version/hint step.
+    if (this.hintVersion !== e.version || this.hintStepSeen !== e.hintStep) {
+      this.hintCache = e.hintLines;
+      this.hintVersion = e.version;
+      this.hintStepSeen = e.hintStep;
+    }
+    const hint = this.hintCache;
+    const moveTool = e.tool === 'move';
 
     for (const p of e.pieces) {
       const v = this.views.get(p.id);
@@ -276,24 +325,8 @@ export class GameRenderer {
         }
       }
       const lifted = this.dragging === 'piece' && e.selectedId === p.id;
-      v.container.position.set(t.tx + ox, t.ty + oy);
-      v.container.angle = t.rot;
-      v.under.position.set(t.tx + ox, t.ty + oy);
-      v.under.angle = t.rot;
-      const [shadow, side] = v.under.children;
-      // Offsets are world-aligned: counter-rotate them into the piece frame.
-      const rad = (-t.rot * Math.PI) / 180;
-      const so = lifted ? [0.22, 0.38] : [0.08, 0.14];
-      const sd = lifted ? [0.07, 0.11] : [0.035, 0.06];
-      shadow.position.set(so[0] * Math.cos(rad) - so[1] * Math.sin(rad), so[0] * Math.sin(rad) + so[1] * Math.cos(rad));
-      side.position.set(sd[0] * Math.cos(rad) - sd[1] * Math.sin(rad), sd[0] * Math.sin(rad) + sd[1] * Math.cos(rad));
-      shadow.alpha = lifted ? 0.75 : 1;
-      v.update({
-        selected: e.selectedId === p.id && e.tool === 'move',
-        fitted: e.fitted.has(p.id),
-        solved: e.solved,
-        hintLines: hint,
-      });
+      if (v.setPose(t.tx + ox, t.ty + oy, t.rot, lifted)) dirty = true;
+      if (v.update({ selected: e.selectedId === p.id && moveTool, fitted: e.fitted.has(p.id), solved: e.solved, hintLines: hint })) dirty = true;
     }
 
     if (this.solveFlash > 0) {
@@ -303,12 +336,23 @@ export class GameRenderer {
         this.solveFlash = 0;
         this.targetG.alpha = 1;
       }
+      dirty = true;
     }
 
     this.effects.reducedMotion = this.reducedMotion;
     this.effects.setCut(e.cutPreview, this.pointer, dt);
     this.effects.update(dt);
-    this.drawOverlay();
+    if (this.effects.active) dirty = true;
+    if (this.drawOverlay()) dirty = true;
+    if (this.splitAnims.size) dirty = true;
+
+    // Safety refresh twice a second so a stale canvas can never persist.
+    this.sinceRender += dt;
+    if (dirty || this.sinceRender > 0.5) {
+      this.needsRender = false;
+      this.sinceRender = 0;
+      this.app.render();
+    }
   }
 
   pause() {
@@ -316,7 +360,10 @@ export class GameRenderer {
   }
 
   resume() {
-    if (this.initialized) this.app.ticker.start();
+    if (this.initialized) {
+      this.needsRender = true;
+      this.app.ticker.start();
+    }
   }
 
   emitDust(p: Point, n: number) {

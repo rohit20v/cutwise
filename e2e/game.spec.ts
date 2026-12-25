@@ -90,7 +90,7 @@ const done = { completed: true, stars: 3, bestCuts: 1, bestScore: 900, bestWaste
 
 // ------------------------------------------------------------------ tests
 
-test('home renders wordmark and Start; level select shows 18 tiles, only level 1 unlocked', async ({ page, errors }) => {
+test('home renders wordmark and Start; level select shows every level, only level 1 unlocked', async ({ page, errors }) => {
   void errors;
   await page.goto('/');
   await expect(page.getByLabel('CUTWISE', { exact: true })).toBeVisible();
@@ -98,10 +98,11 @@ test('home renders wordmark and Start; level select shows 18 tiles, only level 1
 
   await page.getByRole('button', { name: 'All levels' }).click();
   const tiles = page.getByRole('button', { name: /^Level \d+, / });
-  await expect(tiles).toHaveCount(18);
+  const total = await tiles.count();
+  expect(total).toBeGreaterThanOrEqual(18);
   await expect(page.getByRole('button', { name: 'Level 1, First Cut' })).toBeEnabled();
-  for (let i = 1; i < 18; i++) await expect(tiles.nth(i)).toBeDisabled();
-  await expect(page.getByRole('button', { name: /^Level \d+, .*locked$/ })).toHaveCount(17);
+  for (let i = 1; i < total; i++) await expect(tiles.nth(i)).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Level \d+, .*locked$/ })).toHaveCount(total - 1);
 });
 
 test('level 1: cut, move onto target, score, and progress persists across reload', async ({ page, errors }) => {
@@ -230,4 +231,24 @@ test('touch: a real touch swipe saws the plank (mobile only)', async ({ page, er
 
   await expect.poll(() => pieceCount(page)).toBe(2);
   await expect(page.getByTestId('cuts')).toContainText(/Cuts\s*1/);
+});
+
+test('settings page: volume sliders and mute persist', async ({ page, errors }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const master = page.getByRole('slider', { name: 'Master volume' });
+  await expect(master).toBeVisible();
+  await master.fill('35');
+  await page.getByRole('switch', { name: 'Sound' }).first().click();
+  await expect(master).toBeDisabled();
+  // Leaving the page flushes the debounced save.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(400);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('cutwise.progress.v1')!).settings);
+  expect(saved.masterVolume).toBeCloseTo(0.35);
+  expect(saved.sound).toBe(false);
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('slider', { name: 'Master volume' })).toHaveValue('35');
+  expect(errors).toEqual([]);
 });

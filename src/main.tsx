@@ -2,12 +2,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/global.css'
 import { App } from './app/App'
+import { Backdrop } from './app/components/Backdrop'
 import { registerServiceWorker } from './registerSW'
 
 registerServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <Backdrop />
     <App />
   </StrictMode>,
 )

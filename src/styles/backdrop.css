@@ -1,0 +1,129 @@
+/* Ambient workshop backdrop: compositor-only (transform/opacity) keyframes, wide screens only. */
+.backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+@media (min-width: 720px) {
+  .backdrop {
+    display: block;
+  }
+}
+
+.bd-anim {
+  position: absolute;
+  will-change: transform;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+.backdrop[data-paused='true'] .bd-anim {
+  animation-play-state: paused;
+}
+
+/* Blurred plank silhouettes with faint grain: soft gradient edges, no filters. */
+.bd-plank {
+  top: -15vh;
+  height: 130vh;
+  opacity: 0.55;
+  background:
+    linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.35) 18%, rgba(0, 0, 0, 0.35) 82%, transparent 100%),
+    repeating-linear-gradient(90deg, rgba(120, 78, 44, 0.16) 0 2px, rgba(60, 38, 22, 0.1) 2px 9px, rgba(150, 100, 58, 0.1) 9px 11px, transparent 11px 26px);
+  background-blend-mode: normal;
+}
+.bd-plank-l {
+  left: -4vw;
+  width: 24vw;
+  animation: bd-plank-a 70s infinite alternate;
+}
+.bd-plank-l2 {
+  left: 12vw;
+  width: 10vw;
+  opacity: 0.3;
+  animation: bd-plank-c 90s infinite alternate;
+}
+.bd-plank-r {
+  right: -4vw;
+  width: 26vw;
+  animation: bd-plank-b 80s infinite alternate;
+}
+
+@keyframes bd-plank-a {
+  from { transform: translate3d(0, -4vh, 0) rotate(2deg); }
+  to { transform: translate3d(3vw, 5vh, 0) rotate(3.2deg); }
+}
+@keyframes bd-plank-b {
+  from { transform: translate3d(0, 5vh, 0) rotate(-2.4deg); }
+  to { transform: translate3d(-3vw, -4vh, 0) rotate(-1.4deg); }
+}
+@keyframes bd-plank-c {
+  from { transform: translate3d(0, 6vh, 0) rotate(4deg); }
+  to { transform: translate3d(-2vw, -6vh, 0) rotate(2.6deg); }
+}
+
+/* Soft warm light sweeps (pre-blurred radial gradients). */
+.bd-light {
+  top: -20vh;
+  width: 60vw;
+  height: 140vh;
+  opacity: 0.5;
+}
+.bd-light-a {
+  left: -20vw;
+  background: radial-gradient(closest-side, rgba(217, 130, 69, 0.2), rgba(217, 130, 69, 0.06) 55%, transparent 100%);
+  animation: bd-sweep-a 55s infinite alternate;
+}
+.bd-light-b {
+  right: -20vw;
+  background: radial-gradient(closest-side, rgba(240, 206, 150, 0.12), rgba(240, 206, 150, 0.04) 55%, transparent 100%);
+  animation: bd-sweep-b 73s infinite alternate;
+}
+@keyframes bd-sweep-a {
+  from { transform: translate3d(-8vw, 6vh, 0) scale(0.9); opacity: 0.25; }
+  to { transform: translate3d(22vw, -6vh, 0) scale(1.15); opacity: 0.7; }
+}
+@keyframes bd-sweep-b {
+  from { transform: translate3d(10vw, -5vh, 0) scale(1.1); opacity: 0.6; }
+  to { transform: translate3d(-24vw, 8vh, 0) scale(0.9); opacity: 0.2; }
+}
+
+/* Sawdust motes: one tile of dots, layer is 2 tiles tall and drifts exactly one tile. */
+.bd-motes {
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 200vh;
+  background-size: 100% 50%;
+  background-repeat: repeat-y;
+  animation-timing-function: linear;
+  animation-direction: normal;
+}
+.bd-motes-a { animation: bd-rise 48s linear infinite; opacity: 0.8; }
+.bd-motes-b { animation: bd-rise 31s linear infinite -11s; opacity: 0.7; }
+.bd-motes-c { animation: bd-rise 66s linear infinite -29s; opacity: 0.6; }
+@keyframes bd-rise {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -50%, 0); }
+}
+
+/* Static: keeps the centre column readable. */
+.bd-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 90% at 50% 50%, rgba(32, 33, 31, 0.55), rgba(32, 33, 31, 0) 70%),
+    radial-gradient(130% 110% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-anim {
+    animation: none !important;
+    will-change: auto;
+  }
+}
