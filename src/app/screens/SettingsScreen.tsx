@@ -6,6 +6,12 @@ import '../../styles/settings.css';
 import { IconButton, Switch, TopBar } from '../components/Common';
 import { VolumeSlider } from '../components/SettingsSheet';
 
+/** Labels only — the music code itself is loaded lazily by the audio engine. */
+const TRACK_OPTIONS = [
+  { id: 'sawdust', name: 'Sawdust', desc: 'Lo-fi electric piano' },
+  { id: 'dusk', name: 'Dusk', desc: 'Ambient kalimba and pad' },
+] as const;
+
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { settings } = useProgress();
   const [confirming, setConfirming] = useState(false);
@@ -34,6 +40,20 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </div>
           <VolumeSlider label="Master" bus="master" value={settings.masterVolume} disabled={muted} onChange={(v) => progress.updateSettings({ masterVolume: v })} />
           <VolumeSlider label="Music" bus="music" value={settings.musicVolume} disabled={muted} onChange={(v) => progress.updateSettings({ musicVolume: v })} />
+          <div className="tracks" role="radiogroup" aria-label="Music track">
+            {TRACK_OPTIONS.map((t) => (
+              <button
+                key={t.id}
+                role="radio"
+                aria-checked={settings.musicTrack === t.id}
+                className="track"
+                onClick={btn(() => progress.updateSettings({ musicTrack: t.id, musicMuted: false }))}
+              >
+                <span className="track__name">{t.name}</span>
+                <span className="track__desc">{t.desc}</span>
+              </button>
+            ))}
+          </div>
           <VolumeSlider label="Effects" bus="sfx" value={settings.sfxVolume} disabled={muted} onChange={(v) => progress.updateSettings({ sfxVolume: v })} />
           <VolumeSlider label="Saw" bus="saw" value={settings.sawVolume} disabled={muted} onChange={(v) => progress.updateSettings({ sawVolume: v })} />
           <VolumeSlider label="Interface" bus="ui" value={settings.uiVolume} disabled={muted} onChange={(v) => progress.updateSettings({ uiVolume: v })} />

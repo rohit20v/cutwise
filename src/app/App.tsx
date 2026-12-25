@@ -7,6 +7,7 @@ import { useProgress } from '../hooks/useStores';
 import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { MusicToggle } from './components/MusicToggle';
 
 // PixiJS lives in the game chunk; keep it out of the initial bundle.
 const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ default: m.GameScreen })));
@@ -33,9 +34,11 @@ export function App() {
       sfx: data.settings.sfxVolume,
       saw: data.settings.sawVolume,
       ui: data.settings.uiVolume,
-      music: data.settings.musicVolume,
+      music: data.settings.musicMuted ? 0 : data.settings.musicVolume,
     });
-  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume]);
+  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume, data.settings.musicMuted]);
+
+  useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
 
   // Browsers only allow audio after a user gesture: unlock (and start music) on the first tap anywhere.
   useEffect(() => {
@@ -62,6 +65,7 @@ export function App() {
 
   return (
     <div className="app">
+      <MusicToggle />
       {route.name === 'home' && (
         <HomeScreen onPlay={play} onLevels={() => setRoute({ name: 'levels' })} onSettings={() => setRoute({ name: 'settings', from: route })} />
       )}

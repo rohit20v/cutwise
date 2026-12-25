@@ -17,7 +17,9 @@ export type IconName =
   | 'close'
   | 'swipe'
   | 'pause'
-  | 'play';
+  | 'play'
+  | 'music'
+  | 'music-off';
 
 const paths: Record<IconName, ReactElement> = {
   back: <path d="M15 5l-7 7 7 7" />,
@@ -31,6 +33,20 @@ const paths: Record<IconName, ReactElement> = {
   ),
   pause: <path d="M9 5v14M15 5v14" />,
   play: <path d="M8 5.5v13l10.5-6.5z" />,
+  music: (
+    <>
+      <path d="M9 18V5.5l11-2V16" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="17.5" cy="16" r="2.5" />
+    </>
+  ),
+  'music-off': (
+    <>
+      <path d="M9 18V9.5M9 5.5l11-2V13" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <path d="M3 3l18 18" />
+    </>
+  ),
   undo: <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11" />,
   redo: <path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13" />,
   restart: (

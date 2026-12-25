@@ -252,3 +252,25 @@ test('settings page: volume sliders and mute persist', async ({ page, errors }) 
   await expect(page.getByRole('slider', { name: 'Master volume' })).toHaveValue('35');
   expect(errors).toEqual([]);
 });
+
+test('music mute button is on every page and persists', async ({ page, errors }) => {
+  await page.goto('/');
+  const toggle = page.locator('.music-toggle');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-label', 'Mute music');
+  await page.getByRole('button', { name: 'All levels' }).click();
+  await expect(toggle).toBeVisible();
+  await page.getByRole('button', { name: 'Level 1, First Cut' }).click();
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-label', 'Play music');
+  // The button must not cover the in-game pause button.
+  const a = await toggle.boundingBox();
+  const b = await page.getByRole('button', { name: 'Pause' }).boundingBox();
+  expect(a && b && (a.x >= b.x + b.width || a.x + a.width <= b.x)).toBe(true);
+  await page.reload();
+  await expect(page.locator('.music-toggle')).toHaveAttribute('aria-label', 'Play music');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.locator('.music-toggle')).toBeVisible();
+  expect(errors).toEqual([]);
+});

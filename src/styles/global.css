@@ -252,6 +252,34 @@ button:disabled {
 .home__top {
   display: flex;
   justify-content: flex-end;
+  padding-right: var(--touch);
+}
+
+/* Always-visible music mute, pinned to the app column's top-right on every page. */
+.music-toggle {
+  position: fixed;
+  z-index: 30;
+  top: calc(var(--safe-top) + 12px);
+  right: calc(max(0px, (100vw - 560px) / 2) + var(--safe-right) + var(--sp-2));
+  width: var(--touch);
+  height: var(--touch);
+  border-radius: var(--radius);
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  transition:
+    background-color 160ms,
+    color 160ms,
+    transform 120ms var(--ease-out);
+}
+
+.music-toggle[aria-pressed='false'] {
+  color: var(--text-3);
+}
+
+.music-toggle:active {
+  transform: scale(0.94);
+  background: var(--bg-2);
 }
 
 .home__hero {
@@ -353,7 +381,8 @@ button:disabled {
 /* ------------------------------------------------------------------ top bar */
 .topbar {
   display: grid;
-  grid-template-columns: var(--touch) 1fr var(--touch);
+  /* Right column also hosts the fixed music button, so both sides are two slots wide. */
+  grid-template-columns: calc(var(--touch) * 2) 1fr calc(var(--touch) * 2);
   align-items: center;
   gap: var(--sp-2);
   min-height: var(--touch);

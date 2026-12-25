@@ -16,6 +16,33 @@ export interface Volumes {
   music: number;
 }
 
+export type MusicTrack = 'sawdust' | 'dusk';
+
+/** Synthesise in a Web Worker (keeps taps/frames smooth), add reverb on the audio thread. */
+async function renderTrack(sampleRate: number, track: MusicTrack): Promise<AudioBuffer> {
+  const music = await import('./music');
+  let dry: import('./music').DrySignal | undefined;
+  if (typeof Worker !== 'undefined') {
+    try {
+      dry = await new Promise((resolve, reject) => {
+        const w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
+        w.onmessage = (e) => {
+          resolve(e.data);
+          w.terminate();
+        };
+        w.onerror = (e) => {
+          reject(e);
+          w.terminate();
+        };
+        w.postMessage({ sampleRate, track });
+      });
+    } catch {
+      dry = undefined; // fall back to the main thread
+    }
+  }
+  return music.renderMusicLoop(sampleRate, track, dry);
+}
+
 const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick']);
 
 export class AudioManager {
@@ -24,7 +51,8 @@ export class AudioManager {
   private buses: { sfx: GainNode; saw: GainNode; ui: GainNode; music: GainNode } | null = null;
   private vol: Volumes = { master: 0.8, sfx: 0.9, saw: 0.7, ui: 0.6, music: 0.4 };
   /** Music: the loop is rendered once (lazy, code-split) and played with a native loop — no per-note scheduling. */
-  private musicBuffer: Promise<AudioBuffer | null> | null = null;
+  private musicBuffers = new Map<MusicTrack, Promise<AudioBuffer | null>>();
+  private track: MusicTrack = 'sawdust';
   private musicSrc: AudioBufferSourceNode | null = null;
   private musicWanted = false;
   private lastPreview = 0;
@@ -106,6 +134,16 @@ export class AudioManager {
     }
   }
 
+  /** Switch the generated track; restarts the loop (each track renders once, then is cached). */
+  setMusicTrack(track: MusicTrack) {
+    if (track === this.track) return;
+    this.track = track;
+    if (this.musicSrc) {
+      this.stopMusic();
+      if (this.musicWanted) void this.startMusic();
+    }
+  }
+
   /** Start or stop the music loop to match enabled/volume. Safe to call often. */
   private syncMusic() {
     const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses;
@@ -119,11 +157,14 @@ export class AudioManager {
     const ctx = this.ctx;
     const bus = this.buses?.music;
     if (!ctx || !bus) return;
-    this.musicBuffer ??= import('./music')
-      .then((m) => m.renderMusicLoop(ctx.sampleRate))
-      .catch(() => null);
-    const buffer = await this.musicBuffer;
-    if (!buffer || !this.musicWanted || this.musicSrc || this.ctx !== ctx) return;
+    const track = this.track;
+    let pending = this.musicBuffers.get(track);
+    if (!pending) {
+      pending = renderTrack(ctx.sampleRate, track).catch(() => null);
+      this.musicBuffers.set(track, pending);
+    }
+    const buffer = await pending;
+    if (!buffer || !this.musicWanted || this.musicSrc || this.ctx !== ctx || this.track !== track) return;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;

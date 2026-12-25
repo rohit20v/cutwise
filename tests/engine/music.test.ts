@@ -1,43 +1,118 @@
 import { describe, expect, it } from 'vitest';
-import { BASS_PCS, composition, MUSIC, SCALE_PCS } from '../../src/game/audio/music';
+import {
+  chordAt,
+  chordPcs,
+  composition,
+  pitchClass,
+  progression,
+  SCALE_PCS,
+  TRACKS,
+  type TrackId,
+} from '../../src/game/audio/music';
 
-const notes = composition();
-const pc = (m: number) => ((m % 12) + 12) % 12;
+const IDS: TrackId[] = ['sawdust', 'dusk'];
 
-describe('music composition', () => {
-  it('length matches bpm and bars', () => {
-    expect(MUSIC.seconds).toBeCloseTo((MUSIC.bars * 4 * 60) / MUSIC.bpm, 9);
+describe('music tracks', () => {
+  it('has both tracks with names and blurbs', () => {
+    expect(Object.keys(TRACKS).sort()).toEqual(['dusk', 'sawdust']);
+    for (const id of IDS) {
+      expect(TRACKS[id].name.length).toBeGreaterThan(0);
+      expect(TRACKS[id].blurb.length).toBeGreaterThan(0);
+    }
   });
-  it('all notes start inside the loop', () => {
+});
+
+describe.each(IDS)('%s composition', (id) => {
+  const track = TRACKS[id];
+  const notes = composition(id);
+  const half = track.seconds / 2;
+
+  it('length matches bpm and bars', () => {
+    expect(track.bars).toBe(16);
+    expect(track.seconds).toBeCloseTo((track.bars * 4 * 60) / track.bpm, 9);
+  });
+
+  it('all notes start inside the loop and are well-formed', () => {
+    expect(notes.length).toBeGreaterThan(40);
     for (const n of notes) {
       expect(n.time).toBeGreaterThanOrEqual(0);
-      expect(n.time).toBeLessThan(MUSIC.seconds);
+      expect(n.time).toBeLessThan(track.seconds);
+      expect(n.duration).toBeGreaterThan(0);
       expect(n.velocity).toBeGreaterThan(0);
       expect(n.velocity).toBeLessThanOrEqual(1);
     }
   });
-  it('melody stays in the pentatonic scale, bass on chord tones', () => {
-    for (const n of notes.filter((x) => x.voice === 'marimba')) expect(SCALE_PCS).toContain(pc(n.pitch));
-    for (const n of notes.filter((x) => x.voice === 'bass')) expect(BASS_PCS).toContain(pc(n.pitch));
+
+  it('progression covers the loop exactly and returns to bar 1 via a G chord', () => {
+    const prog = progression(id);
+    let beat = 0;
+    for (const c of prog) {
+      expect(c.beat).toBeCloseTo(beat, 9);
+      beat += c.beats;
+    }
+    expect(beat).toBe(track.bars * 4);
+    expect(prog[0].name.startsWith('C')).toBe(true);
+    expect(pitchClass(prog[prog.length - 1].root)).toBe(7); // V → I across the loop seam
   });
-  it('second half is a variation of the first, not a copy', () => {
-    const half = MUSIC.seconds / 2;
-    const m = notes.filter((n) => n.voice === 'marimba');
-    const a = m.filter((n) => n.time < half).map((n) => `${(n.time).toFixed(3)}:${n.pitch}`);
-    const b = m.filter((n) => n.time >= half).map((n) => `${(n.time - half).toFixed(3)}:${n.pitch}`);
+
+  it('harmony notes are tones of the chord sounding at that time', () => {
+    for (const n of notes.filter((x) => x.voice === 'keys' || x.voice === 'pad')) {
+      expect(chordPcs(chordAt(id, n.time))).toContain(pitchClass(n.pitch));
+    }
+    for (const n of notes.filter((x) => x.voice === 'bass')) {
+      expect(pitchClass(n.pitch)).toBe(pitchClass(chordAt(id, n.time).root));
+    }
+  });
+
+  it('melody stays in the scale and in a comfortable register', () => {
+    const mel = notes.filter((x) => x.voice === 'lead' || x.voice === 'kalimba');
+    expect(mel.length).toBeGreaterThan(20);
+    for (const n of mel) {
+      expect(SCALE_PCS[id]).toContain(pitchClass(n.pitch));
+      expect(n.pitch).toBeGreaterThanOrEqual(60);
+      expect(n.pitch).toBeLessThanOrEqual(90);
+    }
+  });
+
+  it('melody notes off the pentatonic scale are chord tones', () => {
+    for (const n of notes.filter((x) => x.voice === 'lead')) {
+      if ([0, 2, 4, 7, 9].includes(pitchClass(n.pitch))) continue;
+      expect(chordPcs(chordAt(id, n.time))).toContain(pitchClass(n.pitch));
+    }
+  });
+
+  it('second half varies the first rather than copying it', () => {
+    const mel = notes.filter((x) => x.voice === 'lead' || x.voice === 'kalimba');
+    const key = (n: { time: number; pitch: number }, off: number) => `${Math.round((n.time - off) * 8)}:${n.pitch}`;
+    const a = mel.filter((n) => n.time < half).map((n) => key(n, 0));
+    const b = mel.filter((n) => n.time >= half).map((n) => key(n, half));
     expect(b).not.toEqual(a);
     const shared = b.filter((x) => a.includes(x)).length;
-    expect(shared / b.length).toBeGreaterThan(0.4); // still recognisably the same tune
+    expect(shared / b.length).toBeGreaterThan(0.2); // still recognisably the same tune
+    expect(shared / b.length).toBeLessThan(0.9);
   });
-  it('polyphony stays small', () => {
+
+  it('is sparse: melody leaves space', () => {
+    const mel = notes.filter((x) => x.voice === 'lead' || x.voice === 'kalimba');
+    expect(mel.length / track.bars).toBeLessThanOrEqual(5);
+  });
+
+  it('polyphony stays bounded', () => {
     let max = 0;
     for (const n of notes) {
       const t = n.time + 1e-6;
       max = Math.max(max, notes.filter((o) => o.time <= t && o.time + o.duration > t).length);
     }
-    expect(max).toBeLessThanOrEqual(6);
+    expect(max).toBeLessThanOrEqual(id === 'sawdust' ? 8 : 10);
   });
+
   it('is deterministic', () => {
-    expect(composition()).toEqual(composition());
+    expect(composition(id)).toEqual(composition(id));
   });
+});
+
+it('the two tracks differ in tempo and material', () => {
+  expect(TRACKS.sawdust.bpm).not.toBe(TRACKS.dusk.bpm);
+  expect(composition('sawdust').some((n) => n.voice === 'kalimba')).toBe(false);
+  expect(composition('dusk').some((n) => n.voice === 'keys' || n.voice === 'bass')).toBe(false);
 });

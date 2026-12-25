@@ -73,6 +73,10 @@ export interface Settings {
   uiVolume: number;
   /** Background music loop volume; 0 turns the music off. */
   musicVolume: number;
+  /** Quick mute from the always-visible music button (keeps the slider value). */
+  musicMuted: boolean;
+  /** Which generated track plays. */
+  musicTrack: 'sawdust' | 'dusk';
 }
 
 export interface ProgressData {
@@ -90,6 +94,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sawVolume: 0.7,
   uiVolume: 0.6,
   musicVolume: 0.4,
+  musicMuted: false,
+  musicTrack: 'sawdust',
 };
 
 const KEY = 'cutwise.progress.v1';

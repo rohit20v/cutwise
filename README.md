@@ -14,7 +14,7 @@ fill the outline exactly. Use as few cuts as you can.
 - Deterministic scoring with par cuts, star ratings and material-efficiency stats
 - Campaign of 40 levels in five chapters (Apprentice, Journeyman, Tea Break, Craftsman, Master) that unlock in order, with saved progress
 - Under Par medal: solve a level in fewer cuts than par for a brass medal and a +150 score bonus (sticky once earned); shown on the completion sheet, level tiles and in level select
-- Background music: a minimal generated marimba loop (no audio files), rendered once and looped natively; adjustable or off via the Music slider
+- Background music: two generated tracks (Sawdust, lo-fi electric piano; Dusk, ambient pad and kalimba), no audio files, synthesised in a Web Worker and looped natively; track picker and Music slider in Settings, plus an always-visible music mute button
 - Ghost replay: "My cuts" replays your own solution, and "Solution" plays the designers' one. After the last hint, Hint becomes Watch. Replays run in an isolated engine, so your game is untouched
 - Round Logs track: 10 levels that unlock after level 10, on 24-gon log cross-sections (vertices every 15°, so wedges land vertex-to-vertex), with end-grain and bark rendering
 - Settings page (from the home screen): master mute, Master / Effects / Saw / Interface volume sliders with audible previews, haptics, cut snapping, reset progress
