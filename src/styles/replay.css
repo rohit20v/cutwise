@@ -24,8 +24,7 @@
   border: 1px solid rgba(243, 239, 230, 0.18);
   color: var(--text-1, #f3efe6);
   font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 500;
   pointer-events: none;
 }
 

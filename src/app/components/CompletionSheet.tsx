@@ -41,7 +41,7 @@ export function CompletionSheet({
     audio.play('button');
     fn();
   };
-  const headline = r.underPar ? 'Better than the book.' : r.stars === 3 ? (r.wasteArea === 0 ? 'Flawless.' : 'Clean work.') : r.stars === 2 ? 'Nicely done.' : 'Solved.';
+  const headline = r.underPar ? 'Better than the book' : r.stars === 3 ? (r.wasteArea === 0 ? 'Flawless' : 'Clean work') : r.stars === 2 ? 'Nicely done' : 'Solved';
 
   return (
     <div className="scrim">
@@ -102,12 +102,12 @@ export function CompletionSheet({
             <div className="sheet__row">
               {onWatchReplay && (
                 <button className="btn btn-ghost" onClick={tap(onWatchReplay)}>
-                  ▶ Watch my cuts
+                  <Icon name="play" size={16} /> My cuts
                 </button>
               )}
               {onWatchSolution && (
                 <button className="btn btn-ghost" onClick={tap(onWatchSolution)}>
-                  ▶ Intended solution
+                  <Icon name="play" size={16} /> Solution
                 </button>
               )}
             </div>

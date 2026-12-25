@@ -122,10 +122,8 @@ button:disabled {
 }
 
 .eyebrow {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
 }
 
@@ -140,7 +138,6 @@ button:disabled {
   border-radius: var(--radius);
   font-weight: 600;
   font-size: 16px;
-  letter-spacing: 0.01em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -171,6 +168,7 @@ button:disabled {
 
 .btn-ghost {
   color: var(--text-2);
+  white-space: nowrap;
 }
 
 .btn-danger {
@@ -235,7 +233,6 @@ button:disabled {
   background: var(--accent);
   transform: rotate(-4.2deg);
   transform-origin: center;
-  box-shadow: 0 0 12px rgba(217, 130, 69, 0.6);
 }
 
 .wordmark--small {
@@ -272,7 +269,6 @@ button:disabled {
 .home__tagline {
   font-size: 17px;
   color: var(--text-2);
-  letter-spacing: 0.02em;
 }
 
 .home__plank {
@@ -371,7 +367,7 @@ button:disabled {
 .topbar__title h1 {
   margin: 0;
   font-size: 17px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -414,7 +410,7 @@ button:disabled {
 .category__head h2 {
   margin: 0;
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   font-stretch: 108%;
 }
 
@@ -426,7 +422,7 @@ button:disabled {
 
 .level-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-3);
 }
 
@@ -453,7 +449,6 @@ button:disabled {
 
 .level-tile--current {
   border-color: rgba(217, 130, 69, 0.55);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .level-tile--locked {
@@ -481,6 +476,7 @@ button:disabled {
 }
 
 .level-tile__name {
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.15;
@@ -531,7 +527,7 @@ button:disabled {
 
 .chip strong {
   color: var(--text);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .chip--over strong {
@@ -627,18 +623,12 @@ button:disabled {
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
-  animation: coach-bob 2.4s ease-in-out infinite;
+  animation: toast-in 260ms var(--ease-out);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
 .coach svg {
   flex: none;
-}
-
-@keyframes coach-bob {
-  50% {
-    transform: translate(-50%, 4px);
-  }
 }
 
 .hint-card {
@@ -720,7 +710,7 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: var(--sp-2);
-  font-weight: 650;
+  font-weight: 600;
   font-size: 15px;
   color: var(--text-2);
   transition: color 200ms;
@@ -745,9 +735,8 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
   transition:
     background 160ms,
@@ -819,7 +808,7 @@ button:disabled {
 .sheet h2 {
   margin: 0;
   font-size: 24px;
-  font-weight: 750;
+  font-weight: 600;
   font-stretch: 108%;
 }
 
@@ -878,19 +867,19 @@ button:disabled {
 
 @keyframes star-pop {
   0% {
-    transform: scale(0.2) rotate(-30deg);
+    transform: scale(0.7);
     opacity: 0;
   }
-  70% {
-    transform: scale(1.18);
+  100% {
+    transform: none;
+    opacity: 1;
   }
 }
 
 .complete__score {
   font-size: 44px;
-  font-weight: 800;
+  font-weight: 600;
   font-stretch: 110%;
-  letter-spacing: 0.01em;
   margin: var(--sp-2) 0 0;
 }
 
@@ -902,9 +891,7 @@ button:disabled {
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 .stats {
@@ -923,13 +910,11 @@ button:disabled {
 
 .stat__value {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .stat__label {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--text-2);
   margin-top: 2px;
 }
@@ -1058,10 +1043,8 @@ button:disabled {
 
 .difficulty__text {
   margin-left: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
 }
 
@@ -1089,9 +1072,7 @@ button:disabled {
 .levels__curve-axis {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-3);
 }
 

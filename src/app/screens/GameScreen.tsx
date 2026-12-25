@@ -135,7 +135,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
       if (s.tool === 'move' && s.fittedCount < 2 && s.pieceCount > 1) return { icon: 'hand', text: 'Fill the whole outline' };
     }
     if (level.coach === 'rotate' && s.tool === 'move' && s.pieceCount > 1 && !rotatedOnce) {
-      return { icon: 'rotate-r', text: s.selectedId ? 'Turn it with ⟳ or double-tap' : 'Select a piece to turn it' };
+      return { icon: 'rotate-r', text: s.selectedId ? 'Turn it with the rotate buttons or double-tap' : 'Select a piece to turn it' };
     }
     return null;
   }, [level.coach, s, hintOpen, objective, rotatedOnce]);
@@ -160,7 +160,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         left={<IconButton icon="back" label="All levels" onClick={onExit} />}
         title={
           <>
-            <div className="eyebrow tabular">Level {/^\d+$/.test(label) ? label.padStart(2, '0') : label}</div>
+            <div className="eyebrow tabular">Level {label}</div>
             <h1>{level.name}</h1>
             <div className="game__difficulty">
               <DifficultyMeter value={level.difficulty} />
@@ -189,7 +189,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
             </span>
           </button>
         )}
-        <div className={`board__objective ${objective && !hintOpen ? '' : 'board__objective--hidden'}`}>{level.objective}</div>
+        <div className={`board__objective ${objective && !hintOpen ? '' : 'board__objective--hidden'}`}>{level.objective.replace(/\.$/, '')}</div>
         {hintOpen && (
           <div className="hint-card" role="status">
             <Icon name="hint" />
@@ -232,15 +232,15 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
       <nav className="toolbar" aria-label="Actions">
         <button className="toolbar__btn" onClick={tb(() => engine.undo())} disabled={!s.canUndo || !!replay}>
           <Icon name="undo" />
-          UNDO
+          Undo
         </button>
         <button className="toolbar__btn" onClick={tb(() => engine.redo())} disabled={!s.canRedo || !!replay}>
           <Icon name="redo" />
-          REDO
+          Redo
         </button>
         <button className="toolbar__btn" onClick={tb(restart)} disabled={(!s.canUndo && s.cuts === 0) || !!replay}>
           <Icon name="restart" />
-          RESTART
+          Restart
         </button>
         <button
           className="toolbar__btn"
@@ -254,11 +254,11 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           disabled={s.solved || !!replay}
         >
           <Icon name="hint" />
-          {hintOpen ? (s.hintStep < s.maxHintStep ? 'SHOW CUT' : 'WATCH') : 'HINT'}
+          {hintOpen ? (s.hintStep < s.maxHintStep ? 'Show cut' : 'Watch') : 'Hint'}
         </button>
         <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved || !!replay}>
           <Icon name="check" />
-          CHECK
+          Check
         </button>
       </nav>
 

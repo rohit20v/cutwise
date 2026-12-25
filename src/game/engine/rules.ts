@@ -187,15 +187,15 @@ export function cutPieces(
 }
 
 export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
-  'too-short': 'Drag further to make a cut.',
-  missed: 'That line missed the wood.',
-  'not-across': 'Saw all the way across the piece.',
-  'degenerate-line': 'That cut is too short.',
-  'no-intersection': 'That line doesn’t divide the piece.',
-  'along-edge': 'That runs along an edge — nothing to cut.',
-  sliver: 'Too close to the edge — that would leave a sliver.',
-  'area-mismatch': 'That cut didn’t divide cleanly. Try again.',
-  'invalid-geometry': 'That cut didn’t divide cleanly. Try again.',
+  'too-short': 'Drag further to make a cut',
+  missed: 'That line missed the wood',
+  'not-across': 'Saw all the way across the piece',
+  'degenerate-line': 'That cut is too short',
+  'no-intersection': 'That line doesn’t divide the piece',
+  'along-edge': 'That runs along an edge, nothing to cut',
+  sliver: 'Too close to the edge, that would leave a sliver',
+  'area-mismatch': 'That cut didn’t divide cleanly, try again',
+  'invalid-geometry': 'That cut didn’t divide cleanly, try again',
 };
 
 // ---------------------------------------------------------------------------------------

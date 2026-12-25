@@ -164,10 +164,10 @@ test('undo after a cut restores the single plank', async ({ page, errors }) => {
   await drag(page, [6, 12], [6, 16]);
   await expect.poll(() => pieceCount(page)).toBe(2);
 
-  await page.getByRole('button', { name: 'UNDO' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => pieceCount(page)).toBe(1);
   await expect(page.getByTestId('cuts')).toContainText(/Cuts\s*0/);
-  await expect(page.getByRole('button', { name: 'REDO' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Redo' })).toBeEnabled();
 });
 
 test('level 3: select a piece in Move mode and rotate it 90° with the dock button', async ({ page, errors }) => {

@@ -20,11 +20,9 @@
 
 .settings-section__title {
   margin: 0 0 var(--sp-1);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
 }
 
 .vol {
@@ -115,7 +113,7 @@
 }
 
 .range:active:not(:disabled)::-webkit-slider-thumb {
-  transform: scale(1.12);
+  background: #fff;
 }
 
 .sheet .vol {

@@ -65,7 +65,7 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
         {progress.underParCount() > 0 && (
           <span className="levels__medals">
             <Medal size="sm" title="Medals" />
-            medals: {progress.underParCount()}
+            {progress.underParCount()} {progress.underParCount() === 1 ? 'medal' : 'medals'}
           </span>
         )}
       </div>
@@ -103,7 +103,7 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
               <div>
                 <h2>{LOG_TRACK.title}</h2>
                 <p className="category__blurb">
-                  {logsUnlocked ? LOG_TRACK.blurb : `Unlocks after level ${LEVELS.findIndex((l) => l.id === LOG_TRACK.unlockAfter) + 1}.`}
+                  {logsUnlocked ? LOG_TRACK.blurb : `Unlocks after level ${LEVELS.findIndex((l) => l.id === LOG_TRACK.unlockAfter) + 1}`}
                 </p>
               </div>
               <span className="eyebrow tabular">

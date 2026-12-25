@@ -367,11 +367,11 @@ export class GameEngine {
     }
     const pct = (v: number) => Math.max(1, Math.round((v / report.targetArea) * 100));
     let text: string;
-    if (report.issues.includes('empty')) text = 'Nothing is on the outline yet.';
-    else if (report.issues.includes('overlap')) text = 'Some pieces overlap each other.';
-    else if (report.issues.includes('extra')) text = `Wood sticks out past the outline (${pct(report.extraArea)}%).`;
-    else if (report.issues.includes('missing')) text = `${pct(report.missingArea)}% of the outline is still empty.`;
-    else text = 'Not quite. Check the alignment.';
+    if (report.issues.includes('empty')) text = 'Nothing is on the outline yet';
+    else if (report.issues.includes('overlap')) text = 'Some pieces overlap';
+    else if (report.issues.includes('extra')) text = `Wood sticks out past the outline (${pct(report.extraArea)}%)`;
+    else if (report.issues.includes('missing')) text = `${pct(report.missingArea)}% of the outline is still empty`;
+    else text = 'Not quite, check the alignment';
     this.message = { id: ++this.messageId, text, kind: 'warn' };
     this.emit();
     return report;

@@ -10,7 +10,7 @@ export type Material = 'oak' | 'walnut' | 'pine' | 'log';
 /** The optional round-log track: its own chapter and difficulty curve, unlocked mid-campaign. */
 export const LOG_TRACK = {
   title: 'Round Logs',
-  blurb: 'End grain, wedges and arcs. Cut through the heart.',
+  blurb: 'End grain, wedges and arcs, cut through the heart',
   /** Main-campaign level that unlocks the first log level. */
   unlockAfter: 'house',
 } as const;
@@ -29,11 +29,11 @@ export interface Chapter {
 }
 
 export const CHAPTERS: readonly Chapter[] = [
-  { id: 'apprentice', title: 'Apprentice', blurb: 'Straight cuts, diagonals, moving and turning.', from: 1, to: 10 },
-  { id: 'journeyman', title: 'Journeyman', blurb: 'Angles, symmetry and fewer cuts.', from: 11, to: 20 },
-  { id: 'breather', title: 'Tea Break', blurb: 'A gentler stretch before the hard stuff.', from: 21, to: 25 },
-  { id: 'craftsman', title: 'Craftsman', blurb: 'Irregular stock and multi-step plans.', from: 26, to: 32 },
-  { id: 'master', title: 'Master', blurb: 'Every cut counts.', from: 33, to: 999 },
+  { id: 'apprentice', title: 'Apprentice', blurb: 'Straight cuts, diagonals, moving and turning', from: 1, to: 10 },
+  { id: 'journeyman', title: 'Journeyman', blurb: 'Angles, symmetry and fewer cuts', from: 11, to: 20 },
+  { id: 'breather', title: 'Tea Break', blurb: 'A gentler stretch before the hard stuff', from: 21, to: 25 },
+  { id: 'craftsman', title: 'Craftsman', blurb: 'Irregular stock and multi-step plans', from: 26, to: 32 },
+  { id: 'master', title: 'Master', blurb: 'Every cut counts', from: 33, to: 999 },
 ];
 
 /**

@@ -16,7 +16,8 @@ export type IconName =
   | 'star'
   | 'close'
   | 'swipe'
-  | 'pause';
+  | 'pause'
+  | 'play';
 
 const paths: Record<IconName, ReactElement> = {
   back: <path d="M15 5l-7 7 7 7" />,
@@ -28,6 +29,7 @@ const paths: Record<IconName, ReactElement> = {
     </>
   ),
   pause: <path d="M9 5v14M15 5v14" />,
+  play: <path d="M8 5.5v13l10.5-6.5z" />,
   undo: <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11" />,
   redo: <path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13" />,
   restart: (
