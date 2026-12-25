@@ -22,6 +22,8 @@ export const WOOD_PALETTES: Record<Material, WoodPalette> = {
   oak: { light: [206, 168, 118], dark: [146, 104, 62], ringFreq: 1.35, sharp: 3.2, fiber: 0.32, knots: 1 },
   walnut: { light: [128, 86, 56], dark: [66, 40, 25], ringFreq: 1.1, sharp: 2.4, fiber: 0.3, knots: 1 },
   pine: { light: [232, 198, 146], dark: [190, 132, 76], ringFreq: 0.95, sharp: 5, fiber: 0.18, knots: 2 },
+  // Placeholder: replaced by a dedicated end-grain generator for round logs.
+  log: { light: [214, 176, 124], dark: [150, 106, 62], ringFreq: 1.2, sharp: 3, fiber: 0.2, knots: 0 },
 };
 
 /** Average edge colour (used for plank thickness/sides). */

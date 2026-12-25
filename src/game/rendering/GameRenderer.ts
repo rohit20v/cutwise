@@ -228,7 +228,7 @@ export class GameRenderer {
     engine.pieces.forEach((p, i) => {
       let v = this.views.get(p.id);
       if (!v) {
-        v = new PieceView(p, this.textureOrigin);
+        v = new PieceView(p, this.textureOrigin, engine.level.plank.shape);
         this.views.set(p.id, v);
         this.pieceLayer.addChild(v.container);
         this.shadowLayer.addChild(v.under);

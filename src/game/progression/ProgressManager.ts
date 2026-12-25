@@ -4,7 +4,8 @@
  * game code.
  */
 import type { LevelResult } from '../engine/scoring';
-import { LEVELS } from '../levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, LOG_LEVELS } from '../levels/levelRegistry';
+import { LOG_TRACK } from '../levels/levelTypes';
 
 export interface KeyValueStore {
   get(key: string): string | null;
@@ -163,9 +164,17 @@ export class ProgressManager {
   }
 
   isUnlocked(id: string): boolean {
+    if (this.level(id).completed) return true;
     const i = LEVELS.findIndex((l) => l.id === id);
-    if (i <= 0) return i === 0;
-    return this.level(LEVELS[i - 1].id).completed || this.level(id).completed;
+    if (i >= 0) return i === 0 || this.level(LEVELS[i - 1].id).completed;
+    const j = LOG_LEVELS.findIndex((l) => l.id === id);
+    if (j < 0) return false;
+    return j === 0 ? this.level(LOG_TRACK.unlockAfter).completed : this.level(LOG_LEVELS[j - 1].id).completed;
+  }
+
+  /** Total number of levels across all tracks (for stats). */
+  get levelCount(): number {
+    return ALL_LEVELS.length;
   }
 
   /** First unlocked level that isn't completed, or the last level. */

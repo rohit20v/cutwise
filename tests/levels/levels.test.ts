@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
 import { unionAll, regionsArea, intersect, toPC, multiToPC } from '../../src/game/geometry/boolean';
-import { LEVELS, chapters } from '../../src/game/levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, LOG_LEVELS, chapters } from '../../src/game/levels/levelRegistry';
+import { LOG_SIDES } from '../../src/game/levels/logShapes';
 import { BOARD } from '../../src/game/levels/levelTypes';
 import { runSolution } from '../../src/game/engine/solutionRunner';
 import { scoreLevel } from '../../src/game/engine/scoring';
@@ -10,7 +11,7 @@ import { scoreLevel } from '../../src/game/engine/scoring';
 describe('campaign', () => {
   it('has at least 15 levels with unique ids, grouped into chapters', () => {
     expect(LEVELS.length).toBeGreaterThanOrEqual(15);
-    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(LEVELS.length);
+    expect(new Set(ALL_LEVELS.map((l) => l.id)).size).toBe(ALL_LEVELS.length);
     expect(chapters().reduce((n, c) => n + c.levels.length, 0)).toBe(LEVELS.length);
   });
 
@@ -36,18 +37,30 @@ describe('campaign', () => {
     if (d.length >= 40) expect(d[d.length - 1]).toBeGreaterThanOrEqual(9.5);
   });
 
+  it('round-log track: log material only, rising difficulty, 15°-compatible logs', () => {
+    expect(LEVELS.every((l) => l.plank.material !== 'log')).toBe(true);
+    const d = LOG_LEVELS.map((l) => l.difficulty);
+    for (let i = 1; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+    for (const l of LOG_LEVELS) {
+      expect(l.plank.material).toBe('log');
+      expect(l.coach).toBeUndefined();
+    }
+    expect(360 % LOG_SIDES).toBe(0);
+    expect((360 / LOG_SIDES) % 15 === 0 || 15 % (360 / LOG_SIDES) === 0).toBe(true);
+  });
+
   it('keeps the coached tutorial levels first', () => {
     expect(LEVELS.slice(0, 3).map((l) => l.coach)).toEqual(['cut', 'move', 'rotate']);
     expect(LEVELS.slice(3).every((l) => !l.coach)).toBe(true);
   });
 
   it('starts every level with unique plank geometry', () => {
-    const keys = LEVELS.map((l) => JSON.stringify([l.plank.shape, l.target]));
-    expect(new Set(keys).size).toBe(LEVELS.length);
+    const keys = ALL_LEVELS.map((l) => JSON.stringify([l.plank.shape, l.target]));
+    expect(new Set(keys).size).toBe(ALL_LEVELS.length);
   });
 });
 
-describe.each(LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level) => {
+describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level) => {
   it('fits on the board and does not start overlapping the target', () => {
     for (const poly of [level.plank.shape, ...level.target]) {
       const b = bounds(poly);

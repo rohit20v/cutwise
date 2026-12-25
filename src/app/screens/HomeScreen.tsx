@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { getLevel, LEVELS, levelIndex } from '../../game/levels/levelRegistry';
+import { getLevel, levelLabel } from '../../game/levels/levelRegistry';
 import { progress } from '../../game/progression/ProgressManager';
 import { generateWoodCanvas } from '../../game/rendering/woodTextures';
 import { useProgress } from '../../hooks/useStores';
@@ -38,10 +38,10 @@ export function HomeScreen({ onPlay, onLevels, onSettings }: { onPlay: (id: stri
       <div className="home__actions">
         <div className="home__stats tabular">
           <span>
-            <strong>{progress.completedCount()}</strong> / {LEVELS.length} levels
+            <strong>{progress.completedCount()}</strong> / {progress.levelCount} levels
           </span>
           <span>
-            <strong>{progress.totalStars()}</strong> / {LEVELS.length * 3} stars
+            <strong>{progress.totalStars()}</strong> / {progress.levelCount * 3} stars
           </span>
         </div>
         <button
@@ -54,7 +54,7 @@ export function HomeScreen({ onPlay, onLevels, onSettings }: { onPlay: (id: stri
         >
           {started ? 'Continue' : 'Start'}
           <small>
-            Level {levelIndex(nextId) + 1} · {next.name}
+            Level {levelLabel(nextId)} · {next.name}
           </small>
         </button>
         <button

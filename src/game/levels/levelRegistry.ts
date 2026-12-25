@@ -6,6 +6,7 @@ import { advancedLevels } from './levels/advanced';
 import { craftsmanLevels } from './levels/craftsman';
 import { breatherLevels } from './levels/breather';
 import { masterLevels } from './levels/master';
+import { logLevels } from './levels/logs';
 
 const byId = new Map<string, LevelDef>(
   [...basicsLevels, ...geometryLevels, ...efficiencyLevels, ...advancedLevels].map((l) => [l.id, l]),
@@ -29,17 +30,38 @@ export const LEVELS: readonly LevelDef[] = [
   ...masterLevels, // 33+
 ];
 
+/** Round-log side track, in order. */
+export const LOG_LEVELS: readonly LevelDef[] = logLevels;
+
+/** Every level in the game (main campaign first). */
+export const ALL_LEVELS: readonly LevelDef[] = [...LEVELS, ...LOG_LEVELS];
+
 export function getLevel(id: string): LevelDef | undefined {
-  return LEVELS.find((l) => l.id === id);
+  return ALL_LEVELS.find((l) => l.id === id);
+}
+
+export function isLogLevel(id: string): boolean {
+  return LOG_LEVELS.some((l) => l.id === id);
+}
+
+/** Display number: "12" for campaign levels, "L3" for round-log levels. */
+export function levelLabel(id: string): string {
+  const i = LEVELS.findIndex((l) => l.id === id);
+  if (i >= 0) return String(i + 1).padStart(2, '0');
+  const j = LOG_LEVELS.findIndex((l) => l.id === id);
+  return j >= 0 ? `L${j + 1}` : '?';
 }
 
 export function levelIndex(id: string): number {
   return LEVELS.findIndex((l) => l.id === id);
 }
 
+/** Next level in the same track. */
 export function nextLevel(id: string): LevelDef | undefined {
   const i = levelIndex(id);
-  return i >= 0 ? LEVELS[i + 1] : undefined;
+  if (i >= 0) return LEVELS[i + 1];
+  const j = LOG_LEVELS.findIndex((l) => l.id === id);
+  return j >= 0 ? LOG_LEVELS[j + 1] : undefined;
 }
 
 export function chapterOf(index0: number): Chapter {

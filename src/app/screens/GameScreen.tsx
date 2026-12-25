@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
-import { getLevel, levelIndex, nextLevel } from '../../game/levels/levelRegistry';
+import { getLevel, levelLabel, nextLevel } from '../../game/levels/levelRegistry';
 import { haptics } from '../../game/platform/haptics';
 import { progress } from '../../game/progression/ProgressManager';
 import { useEngineSummary } from '../../hooks/useStores';
@@ -23,7 +23,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
   const [objective, setObjective] = useState(true);
   const [toast, setToast] = useState<typeof s.message>(null);
   const [rotatedOnce, setRotatedOnce] = useState(false);
-  const number = levelIndex(levelId) + 1;
+  const label = levelLabel(levelId);
   const next = nextLevel(levelId);
 
   // Engine events → sound, haptics, progress.
@@ -133,7 +133,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         left={<IconButton icon="back" label="All levels" onClick={onExit} />}
         title={
           <>
-            <div className="eyebrow tabular">Level {String(number).padStart(2, '0')}</div>
+            <div className="eyebrow tabular">Level {label}</div>
             <h1>{level.name}</h1>
             <div className="game__difficulty">
               <DifficultyMeter value={level.difficulty} />
@@ -239,7 +239,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
       {completion && (
         <CompletionSheet
           level={level}
-          levelNumber={number}
+          levelLabel={label}
           info={completion}
           hasNext={!!next}
           onNext={() => next && onPlay(next.id)}

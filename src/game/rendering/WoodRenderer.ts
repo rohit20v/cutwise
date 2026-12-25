@@ -56,7 +56,11 @@ export class PieceView {
   private readonly shadowSprite: Graphics;
   private readonly sideSprite: Graphics;
 
-  constructor(piece: Piece, textureOrigin: Point) {
+  /** `plank` = the level's original plank (plank frame) — used e.g. to find bark edges on logs. */
+  readonly plank: Polygon;
+
+  constructor(piece: Piece, textureOrigin: Point, plank: Polygon) {
+    this.plank = plank;
     this.id = piece.id;
     this.piece = piece;
     this.shadowSprite = this.shadow;

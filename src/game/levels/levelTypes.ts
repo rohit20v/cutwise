@@ -4,7 +4,16 @@ import type { ValidationOptions } from '../geometry/validation';
 /** The workbench is a fixed portrait board in units. Levels are authored in these coordinates. */
 export const BOARD = { width: 12, height: 18 } as const;
 
-export type Material = 'oak' | 'walnut' | 'pine';
+/** 'log' = round log cross-section (end grain, bark rim). */
+export type Material = 'oak' | 'walnut' | 'pine' | 'log';
+
+/** The optional round-log track: its own chapter and difficulty curve, unlocked mid-campaign. */
+export const LOG_TRACK = {
+  title: 'Round Logs',
+  blurb: 'End grain, wedges and arcs. Cut through the heart.',
+  /** Main-campaign level that unlocks the first log level. */
+  unlockAfter: 'house',
+} as const;
 
 /**
  * Chapters group the campaign by position (not by topic). The difficulty curve rises

@@ -14,20 +14,26 @@ const units = (v: number) => (Math.abs(v - Math.round(v)) < 0.01 ? String(Math.r
 
 export function CompletionSheet({
   level,
-  levelNumber,
+  levelLabel,
   info,
   hasNext,
   onNext,
   onReplay,
   onLevels,
+  onWatchReplay,
+  onWatchSolution,
 }: {
   level: LevelDef;
-  levelNumber: number;
+  levelLabel: string;
   info: CompletionInfo;
   hasNext: boolean;
   onNext: () => void;
   onReplay: () => void;
   onLevels: () => void;
+  /** Ghost replay of the player's own solution (shown when provided). */
+  onWatchReplay?: () => void;
+  /** Replay of the intended solution (shown when provided). */
+  onWatchSolution?: () => void;
 }) {
   const r = info.result;
   const tap = (fn: () => void) => () => {
@@ -40,7 +46,7 @@ export function CompletionSheet({
     <div className="scrim">
       <div className="sheet complete" role="dialog" aria-modal="true" aria-label="Level complete">
         <div className="eyebrow">
-          Level {levelNumber} · {level.name}
+          Level {levelLabel} · {level.name}
         </div>
         <h2 style={{ marginTop: 6 }}>{headline}</h2>
         <div className="complete__stars" aria-label={`${r.stars} of 3 stars`}>
@@ -82,6 +88,20 @@ export function CompletionSheet({
             <button className="btn btn-primary btn-block" onClick={tap(onNext)} autoFocus>
               Next level
             </button>
+          )}
+          {(onWatchReplay || onWatchSolution) && (
+            <div className="sheet__row">
+              {onWatchReplay && (
+                <button className="btn btn-ghost" onClick={tap(onWatchReplay)}>
+                  ▶ Watch my cuts
+                </button>
+              )}
+              {onWatchSolution && (
+                <button className="btn btn-ghost" onClick={tap(onWatchSolution)}>
+                  ▶ Intended solution
+                </button>
+              )}
+            </div>
           )}
           <div className="sheet__row">
             <button className="btn btn-secondary" onClick={tap(onReplay)}>
