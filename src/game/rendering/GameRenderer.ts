@@ -1,3 +1,4 @@
+import './pixiSetup';
 /**
  * PixiJS renderer for the workbench. Reads engine state every frame (no React involvement),
  * owns layout (uniform board scaling — geometry is never distorted) and coordinate mapping.
