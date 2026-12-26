@@ -26,8 +26,9 @@ export const WORKSHOP_TRACK = {
 
 /**
  * Chapters group the campaign by position, ten levels each; the last level of a chapter is its
- * boss plank. The difficulty curve rises through 1–20, eases off for a breather in 21–25, then
- * climbs again to the end, so every boss is the peak of its chapter. Chapter ids are stable
+ * boss plank. The difficulty curve rises through 1–20, eases off for a breather in 21–25, climbs
+ * to the level-40 finale, eases again at 41–43 while the tools are introduced, then climbs to 60,
+ * so every boss is the peak of its chapter. Chapter ids are stable
  * (saved achievements are keyed by them); levels unlock one after another, so a boss also
  * gates the next chapter.
  */
@@ -49,6 +50,8 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'journeyman', title: 'Joiner’s Row', blurb: 'Angles, symmetry and fewer cuts', from: 11, to: 20, boss: 'mitre-frame', bonus: 40 },
   { id: 'craftsman', title: 'Craftsman’s Loft', blurb: 'A tea break, then irregular stock', from: 21, to: 30, boss: 'bookends', bonus: 60 },
   { id: 'master', title: 'Master’s Hall', blurb: 'Every cut counts', from: 31, to: 40, boss: 'grand-finale', bonus: 100 },
+  { id: 'toolwall', title: 'The Tool Wall', blurb: 'Jigsaw curves, chisel notches and glue-ups', from: 41, to: 50, boss: 'c5-boss', bonus: 150 },
+  { id: 'timberyard', title: 'Timber Yard', blurb: 'Grain, knots, two faces and spare boards', from: 51, to: 60, boss: 'c6-boss', bonus: 200 },
 ];
 
 /**
@@ -94,7 +97,7 @@ export interface LevelDef {
   parCuts: number;
   solution: SolutionStep[];
   /** Optional contextual coaching for the first levels. */
-  coach?: 'cut' | 'move' | 'rotate';
+  coach?: 'cut' | 'move' | 'rotate' | 'jigsaw' | 'chisel' | 'glue';
   validation?: ValidationOptions;
   /** Extra tools allowed on this level (saw and move are always available). */
   tools?: ToolId[];

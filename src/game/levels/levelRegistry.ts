@@ -9,6 +9,8 @@ import { breatherLevels } from './levels/breather';
 import { masterLevels } from './levels/master';
 import { logLevels } from './levels/logs';
 import { workshopLevels } from './levels/workshop';
+import { chapter5Levels } from './levels/chapter5';
+import { chapter6Levels } from './levels/chapter6';
 
 const byId = new Map<string, LevelDef>(
   [...basicsLevels, ...geometryLevels, ...efficiencyLevels, ...advancedLevels].map((l) => [l.id, l]),
@@ -22,14 +24,16 @@ const OPENING = [
 
 /**
  * Campaign order. Levels unlock sequentially.
- *   1–20  rising   · 21–25 breather · 26+ rising to the hardest
+ *   1–20 rising · 21–25 breather · 26–40 rising to the finale · 41–43 tool intro (easier) · 44–60 rising
  */
 export const LEVELS: readonly LevelDef[] = [
   ...OPENING,
   ...craftsmanLevels.slice(0, 2), // 19–20: first peak
   ...breatherLevels, // 21–25
   ...craftsmanLevels.slice(2), // 26–32
-  ...masterLevels, // 33+
+  ...masterLevels, // 33–40
+  ...chapter5Levels, // 41–50: the tools
+  ...chapter6Levels, // 51–60: wood rules
 ];
 
 /** Round-log side track, in order. */

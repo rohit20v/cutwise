@@ -19,10 +19,10 @@ describe('campaign', () => {
     expect(chapters().reduce((n, c) => n + c.levels.length, 0)).toBe(LEVELS.length);
   });
 
-  it('has four chapters of ten, each ending in its boss plank', () => {
-    expect(LEVELS).toHaveLength(40);
-    expect(chapters().map((c) => c.levels.length)).toEqual([10, 10, 10, 10]);
-    expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(4);
+  it('has six chapters of ten, each ending in its boss plank', () => {
+    expect(LEVELS).toHaveLength(60);
+    expect(chapters().map((c) => c.levels.length)).toEqual([10, 10, 10, 10, 10, 10]);
+    expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(6);
     for (const { chapter, levels } of chapters()) {
       expect(levels[levels.length - 1].id).toBe(chapter.boss);
       expect(bossChapter(chapter.boss)).toBe(chapter);
@@ -40,7 +40,8 @@ describe('campaign', () => {
 
   it('keeps saved level ids and order stable (progress is keyed by id)', () => {
     expect(LEVELS.map((l) => l.id).slice(0, 3)).toEqual(['first-cut', 'stack', 'turn']);
-    expect([9, 19, 29, 39].map((i) => LEVELS[i].id)).toEqual(['house', 'mitre-frame', 'bookends', 'grand-finale']);
+    expect([19, 39].map((i) => LEVELS[i].id)).toEqual(['mitre-frame', 'grand-finale']);
+    expect([49, 59].map((i) => LEVELS[i].id)).toEqual(['c5-boss', 'c6-boss']);
   });
 
   it('follows the difficulty curve: rise 1–20, breather 21–25, rise again', () => {
@@ -57,12 +58,20 @@ describe('campaign', () => {
       expect(d[i]).toBeLessThanOrEqual(d[19] - 2);
       expect(d[i]).toBeGreaterThanOrEqual(3.5);
     }
-    // 26+: rising again, ending at the top of the scale.
+    // 26–40: rising again to the finale at the top of the scale.
     if (d.length > 25) {
       expect(d[25]).toBeGreaterThanOrEqual(Math.max(...d.slice(20, 25)));
-      for (let i = 26; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+      for (let i = 26; i < Math.min(40, d.length); i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
     }
-    if (d.length >= 40) expect(d[d.length - 1]).toBeGreaterThanOrEqual(9.5);
+    if (d.length >= 40) expect(d[39]).toBeGreaterThanOrEqual(9.5);
+    // 41–43: the tools are new, so the curve eases (but stays above the opening chapters).
+    for (let i = 40; i < Math.min(43, d.length); i++) {
+      expect(d[i]).toBeLessThanOrEqual(d[39] - 2);
+      expect(d[i]).toBeGreaterThanOrEqual(5);
+    }
+    // 44–60: rising to the top again.
+    for (let i = 43; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+    if (d.length >= 60) expect(d[59]).toBeGreaterThanOrEqual(9.5);
   });
 
   it('round-log track: log material only, rising difficulty, 15°-compatible logs', () => {

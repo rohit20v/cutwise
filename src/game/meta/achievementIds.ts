@@ -15,6 +15,8 @@ export const ACHIEVEMENT_IDS: readonly string[] = [
   'chapter-journeyman',
   'chapter-craftsman',
   'chapter-master',
+  'chapter-toolwall',
+  'chapter-timberyard',
   'unaided',
   'round-logs',
   'clears-25',
