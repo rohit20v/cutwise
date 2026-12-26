@@ -32,7 +32,8 @@ const line = ([a, b]: [Point, Point]) => `M${+a[0].toFixed(3)} ${+a[1].toFixed(3
 
 function buildPlans(): Plan[] {
   return LEVELS.map((level, i) => {
-    const all: Polygon = [...level.plank.shape, ...level.target.flat()];
+    const boards = [level.plank, ...(level.extraPlanks ?? [])].map((p) => p.shape);
+    const all: Polygon = [...boards.flat(), ...level.target.flat()];
     const b = bounds(all);
     const pad = 0.6;
     return {
@@ -42,7 +43,7 @@ function buildPlans(): Plan[] {
       viewBox: `${b.minX - pad} ${b.minY - pad} ${b.maxX - b.minX + pad * 2} ${b.maxY - b.minY + pad * 2}`,
       unit: Math.max(b.maxX - b.minX + pad * 2, (b.maxY - b.minY + pad * 2) * (280 / 420)) / 280,
       target: level.target.map(path),
-      plank: path(level.plank.shape),
+      plank: boards.map(path).join(''),
       kerfs: solutionCutChords(level).map((g) => g.map(line)),
     };
   });

@@ -25,7 +25,7 @@ import {
   type Transform,
 } from '../geometry/transforms';
 import type { Point, Polygon } from '../geometry/types';
-import { validateAssembly, type AssemblyReport, type ValidationIssue } from '../geometry/validation';
+import { DEFAULT_VALIDATION, validateAssembly, type AssemblyReport, type ValidationIssue, type ValidationOptions } from '../geometry/validation';
 import type { LevelDef, Material } from '../levels/levelTypes';
 
 export interface Piece {
@@ -466,13 +466,21 @@ function knotAreaShowing(piece: Piece, targetPC: ReturnType<typeof multiToPC>): 
   return total;
 }
 
+/**
+ * Chisel levels: a skipped notch must not pass as "close enough", so the coverage tolerance stays
+ * below half a notch's area (the default 1.5% of a large target can exceed a whole 0.5 × 0.5 notch).
+ */
+function validationFor(level: LevelDef): ValidationOptions | undefined {
+  if (!level.tools?.includes('chisel')) return level.validation;
+  const targetArea = level.target.reduce((sum, poly) => sum + Math.abs(area(poly)), 0);
+  const cap = (CUT_RULES.notchSize * CUT_RULES.notchSize) / 2 / targetArea;
+  const tol = level.validation?.coverageTolerance ?? DEFAULT_VALIDATION.coverageTolerance;
+  return { ...level.validation, coverageTolerance: Math.min(tol, cap) };
+}
+
 /** Full level validation: the assembly must match the target, with the grain and knot rules. */
 export function validateLevel(level: LevelDef, pieces: readonly Piece[]): AssemblyReport {
-  const report = validateAssembly(
-    pieces.map((p) => worldPolygon(p)),
-    level.target,
-    level.validation,
-  );
+  const report = validateAssembly(pieces.map((p) => worldPolygon(p)), level.target, validationFor(level));
   if (report.issues.includes('error')) return report;
   const used = report.usedPieces.map((i) => pieces[i]);
   const issues: ValidationIssue[] = [];

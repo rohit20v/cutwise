@@ -9,7 +9,21 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.8.0 (chapters, sharing, colour-safe)
+## [Unreleased] — 0.9.0 (tools in the campaign, 60 levels)
+
+### Added
+- **Chapter 5 · The Tool Wall (41–50):** one coached level each for the jigsaw, chisel and glue, then levels that combine them; boss "The Gatehouse".
+- **Chapter 6 · Timber Yard (51–60):** grain, knots, two-sided boards and extra boards, mixed with the tools; new campaign finale "The Timber Yard".
+- **Tool coaching:** first time a tool appears, a coach mark points at it and then explains the gesture; untried tools show a "New" badge.
+- **Level select tracks:** Campaign / Round Logs / Workshop Rules tabs (locked tabs say why); Home flags newly unlocked side tracks; rank-up offers "Try it in Workshop Rules".
+- Five tools fit the tool switch from 360 px (icon above label).
+
+### Changed
+- **Harder bosses:** chapter 1's boss is now "Chimney Cottage" (difficulty 5) and chapter 3's "Gusseted Bookends" (8); same ids, so saves keep working.
+- **Chisel levels validate strictly:** a skipped notch can no longer pass as "close enough" (coverage tolerance stays below half a notch).
+- The desktop cutting-plans background draws every board of multi-board levels.
+
+## 0.8.0 (chapters, sharing, colour-safe)
 
 ### Fixed
 - **Music freeze on phones:** the music loop used to finish rendering on the main thread (and fell back to synthesising there if the worker took over 4 s), freezing the game for a moment when music started. Now everything — synthesis, reverb (FFT convolution, matching the old ConvolverNode output to −54 dB), mix and loudness — runs in the Web Worker; the page only wraps the result in AudioBuffers. A very slow device skips music instead of freezing.

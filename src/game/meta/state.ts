@@ -1,6 +1,7 @@
 /** Persisted meta-progression state and its sanitiser (saved data is never trusted). */
 import { ALL_LEVELS } from '../levels/levelRegistry';
 import { CHAPTERS } from '../levels/levelTypes';
+import { TOOL_INFO } from '../engine/tools';
 import { clampInt, isRecord, own } from '../util/sanitize';
 import { ACHIEVEMENT_IDS } from './achievementIds';
 import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Item, type Slot } from './catalog';
@@ -35,6 +36,10 @@ export interface MetaState {
   rentals: Record<string, number>;
   /** Personalised-ads preference (default off; a real consent form belongs to a CMP/UMP). */
   adsConsent: boolean;
+  /** Workshop tools the player has used at least once (drives the "New" badge and tool coaching). */
+  tools: string[];
+  /** Side-track unlock tiers the player has already looked at (see `ProgressManager.newTracks`). */
+  seen: { logs: number; workshop: number };
 }
 
 /** Rentals never outlast this, whatever the saved data says (guards clock edits / corrupt data). */
@@ -61,6 +66,8 @@ export function emptyMeta(cleared: string[] = []): MetaState {
     adWatches: {},
     rentals: {},
     adsConsent: false,
+    tools: [],
+    seen: { logs: 0, workshop: 0 },
   };
 }
 
@@ -79,6 +86,7 @@ const AD_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind
 const RENTAL_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'rental').map((i) => i.id));
 const CHAPTER_IDS: ReadonlySet<string> = new Set(CHAPTERS.map((c) => c.id));
 const KNOWN_ACHIEVEMENTS: ReadonlySet<string> = new Set(ACHIEVEMENT_IDS);
+const TOOL_IDS: ReadonlySet<string> = new Set(Object.keys(TOOL_INFO));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -128,6 +136,8 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
       if (item && item.slot === slot && (isDefault(item) || owned.includes(item.id) || item.id in rentals)) equipped[slot] = item.id;
     }
   }
+  const rawSeen = own(raw, 'seen');
+  const sn = isRecord(rawSeen) ? rawSeen : {};
   const streak = int(own(raw, 'streak'), 1e6);
   return {
     v: 1,
@@ -147,6 +157,8 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
     adWatches,
     rentals,
     adsConsent: own(raw, 'adsConsent') === true,
+    tools: idList(own(raw, 'tools'), TOOL_IDS),
+    seen: { logs: int(own(sn, 'logs'), 99), workshop: int(own(sn, 'workshop'), 99) },
   };
 }
 

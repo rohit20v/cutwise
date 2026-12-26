@@ -232,10 +232,10 @@ export const craftsmanLevels: LevelDef[] = [
   // ---------------------------------------------------------------- slot 30
   {
     id: 'bookends',
-    name: 'Bookends',
-    difficulty: 7,
-    objective: 'A pair of bookends that face each other.',
-    hint: 'Splitting the board into two L shapes gives two left-hand bookends — and pieces can’t be flipped. Free the arms from the spine instead.',
+    name: 'Gusseted Bookends',
+    difficulty: 8,
+    objective: 'A pair of braced bookends that face each other.',
+    hint: 'Pieces can’t be flipped, so free the feet and arms from the spine instead. The spare square is the pair of corner braces — turn one of them.',
     plank: {
       shape: [
         [8, 11],
@@ -245,7 +245,9 @@ export const craftsmanLevels: LevelDef[] = [
         [8, 14],
         [8, 15],
         [5, 15],
-        [5, 17],
+        [5, 16],
+        [6, 16],
+        [6, 17],
         [4, 17],
         [4, 11],
       ],
@@ -255,7 +257,8 @@ export const craftsmanLevels: LevelDef[] = [
       [
         [1.5, 2],
         [2.5, 2],
-        [2.5, 5],
+        [2.5, 4],
+        [3.5, 5],
         [4.5, 5],
         [4.5, 6],
         [1.5, 6],
@@ -266,10 +269,11 @@ export const craftsmanLevels: LevelDef[] = [
         [10.5, 6],
         [7.5, 6],
         [7.5, 5],
-        [9.5, 5],
+        [8.5, 5],
+        [9.5, 4],
       ],
     ],
-    parCuts: 2,
+    parCuts: 3,
     solution: [
       { type: 'cut', from: [5, 10.5], to: [5, 17.5] },
       { type: 'move', pick: [6.5, 11.5], anchor: [5, 11], to: [1.5, 5] },
@@ -277,6 +281,9 @@ export const craftsmanLevels: LevelDef[] = [
       { type: 'cut', from: [3.5, 14], to: [5.5, 14] },
       { type: 'move', pick: [4.5, 12.5], anchor: [4, 11], to: [1.5, 2] },
       { type: 'move', pick: [4.5, 15.5], anchor: [4, 14], to: [9.5, 2] },
+      { type: 'cut', from: [4.9, 17.1], to: [6.1, 15.9] },
+      { type: 'move', pick: [5.7, 16.7], anchor: [6, 17], to: [9.5, 5] },
+      { type: 'move', pick: [5.3, 16.3], rotate: 270, anchor: [5, 16], to: [2.5, 5] },
     ],
   },
   // ---------------------------------------------------------------- slot 31

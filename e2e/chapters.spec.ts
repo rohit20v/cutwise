@@ -24,7 +24,7 @@ const test = base.extend<{ errors: string[] }>({
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-/** Levels 1–9 done, so the boss ("House", level 10) is next. `meta` is merged over a 3-star-streak-of-6 save. */
+/** Levels 1–9 done, so the boss ("Chimney Cottage", level 10) is next. `meta` is merged over a 3-star-streak-of-6 save. */
 async function seedBossNext(page: Page, meta: Record<string, unknown> = {}) {
   const save = {
     version: 1,
@@ -37,16 +37,6 @@ async function seedBossNext(page: Page, meta: Record<string, unknown> = {}) {
   }, [KEY, JSON.stringify(save)]);
 }
 
-const toScreen = (page: Page, p: Pt) => page.evaluate((pt) => (window as DebugWindow).__cutwise!.renderer.boardToScreen(pt), p);
-
-async function drag(page: Page, from: Pt, to: Pt, steps = 12) {
-  const [a, b] = await Promise.all([toScreen(page, from), toScreen(page, to)]);
-  await page.mouse.move(a[0], a[1]);
-  await page.mouse.down();
-  await page.mouse.move(b[0], b[1], { steps });
-  await page.mouse.up();
-}
-
 async function openBoss(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /^Continue/ }).click();
@@ -54,22 +44,43 @@ async function openBoss(page: Page) {
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 }
 
-/** The designers' solution for House: two roof cuts, then drop the house onto the outline. */
+/** Plays the boss's authored solution through the engine (same rules as pointer input). */
 async function solveHouse(page: Page) {
-  await drag(page, [3.5, 12.5], [6.5, 9.5]);
-  await drag(page, [5.5, 9.5], [8.5, 12.5]);
-  await page.getByRole('button', { name: /Move/ }).click();
-  await drag(page, [6, 14], [6, 6], 20);
+  await page.evaluate(() => {
+    type Step = { type: 'cut'; from: Pt; to: Pt } | { type: 'move'; pick: Pt; rotate?: number; anchor: Pt; to: Pt };
+    const e = (window as unknown as { __cutwise: { engine: { level: { solution: Step[] }; pieces: { id: string; shape: Pt[] }[]; tryCut(a: Pt, b: Pt): { ok: boolean }; commitTransform(id: string, t: { rot: number; tx: number; ty: number }, snap: number): void } } }).__cutwise.engine;
+    const inside = (p: Pt, poly: Pt[]) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i];
+        const [xj, yj] = poly[j];
+        if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    for (const s of e.level.solution) {
+      if (s.type === 'cut') {
+        if (!e.tryCut(s.from, s.to).ok) throw new Error('cut rejected');
+      } else {
+        const piece = e.pieces.find((p) => inside(s.pick, p.shape))!;
+        const rot = (((s.rotate ?? 0) % 360) + 360) % 360;
+        const r = (rot * Math.PI) / 180;
+        const c = Math.round(Math.cos(r));
+        const sn = Math.round(Math.sin(r));
+        e.commitTransform(piece.id, { rot, tx: s.to[0] - (s.anchor[0] * c - s.anchor[1] * sn), ty: s.to[1] - (s.anchor[0] * sn + s.anchor[1] * c) }, 0);
+      }
+    }
+  });
 }
 
-test('level select: four chapters of ten, each with a boss tile marked by icon and text', async ({ page, errors }) => {
+test('level select: six chapters of ten, each with a boss tile marked by icon and text', async ({ page, errors }) => {
   void errors;
   await seedBossNext(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'All levels' }).click();
   await expect(page.getByRole('heading', { name: 'Levels', level: 1 })).toBeVisible();
 
-  for (const name of ['Apprentice Bench', 'Joiner’s Row', 'Craftsman’s Loft', 'Master’s Hall']) {
+  for (const name of ['Apprentice Bench', 'Joiner’s Row', 'Craftsman’s Loft', 'Master’s Hall', 'The Tool Wall', 'Timber Yard']) {
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
   }
   const first = page.getByRole('region', { name: 'Apprentice Bench' });
@@ -78,11 +89,11 @@ test('level select: four chapters of ten, each with a boss tile marked by icon a
   await expect(first).toContainText('27/30 stars');
 
   const bosses = page.getByRole('button', { name: /, boss plank/ });
-  await expect(bosses).toHaveCount(4);
-  await expect(page.getByRole('button', { name: 'Level 10, House, boss plank' })).toBeEnabled();
+  await expect(bosses).toHaveCount(6);
+  await expect(page.getByRole('button', { name: 'Level 10, Chimney Cottage, boss plank' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /^Level 20, Mitre Frame, boss plank, locked/ })).toBeDisabled();
   await expect(bosses.first()).toContainText('Boss plank'); // visible text, not colour alone
-  await expect(page.getByRole('region', { name: 'Joiner’s Row' })).toContainText('Opens after the boss plank, House');
+  await expect(page.getByRole('region', { name: 'Joiner’s Row' })).toContainText('Opens after the boss plank, Chimney Cottage');
 
   await bosses.first().scrollIntoViewIfNeeded();
   await snap(page, `chapters-level-select-${test.info().project.name}.png`);
@@ -93,7 +104,7 @@ test('boss start shows the Boss plank eyebrow', async ({ page, errors }) => {
   await seedBossNext(page);
   await openBoss(page);
   await expect(page.getByText('Boss plank · Level 10', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('live-region')).toContainText('Boss plank · Level 10, House');
+  await expect(page.getByTestId('live-region')).toContainText('Boss plank · Level 10, Chimney Cottage');
   await snap(page, `chapters-boss-start-${test.info().project.name}.png`);
 });
 
@@ -158,14 +169,14 @@ test('players who cleared the boss before chapters existed get no chapter moment
   await page.addInitScript(
     ([k]) => {
       const s = JSON.parse(localStorage.getItem(k)!);
-      s.levels.house = { completed: true, stars: 1, bestCuts: 2, bestScore: 500, bestWastePct: 0.4, plays: 1 };
+      s.levels.house = { completed: true, stars: 1, bestCuts: 3, bestScore: 500, bestWastePct: 0.4, plays: 1 };
       localStorage.setItem(k, JSON.stringify(s));
     },
     [KEY],
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'All levels' }).click();
-  await page.getByRole('button', { name: 'Level 10, House, boss plank' }).click();
+  await page.getByRole('button', { name: 'Level 10, Chimney Cottage, boss plank' }).click();
   await page.waitForFunction(() => (window as DebugWindow).__cutwise?.engine.level.id === 'house');
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await solveHouse(page);

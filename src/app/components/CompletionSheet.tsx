@@ -4,7 +4,7 @@ import type { Rewards } from '../../game/meta/meta';
 import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
-import { RANK_TITLES, unlocksBetween } from '../../game/meta/rank';
+import { opensWorkshop, RANK_TITLES, unlocksBetween, type TrackId } from '../../game/meta/rank';
 import { haptics } from '../../game/platform/haptics';
 import { useDialog } from '../../hooks/useDialog';
 import { prefersReducedMotion } from '../../hooks/motion';
@@ -37,6 +37,8 @@ interface Moment {
   detail: string;
   /** What the badge shows: an icon, or the new rank number. */
   badge: IconName | number;
+  /** Rank-ups that open Workshop Rules levels offer a way straight there. */
+  tryWorkshop?: boolean;
 }
 
 function momentsOf(rw: Rewards | null): Moment[] {
@@ -50,6 +52,7 @@ function momentsOf(rw: Rewards | null): Moment[] {
       title: `Rank ${rw.rankUp.to} · ${RANK_TITLES[rw.rankUp.to - 1]}`,
       detail: unlocks.length ? `Unlocked: ${unlocks.join(', ')}` : 'Workshop rank up',
       badge: rw.rankUp.to,
+      tryWorkshop: opensWorkshop(rw.rankUp.from, rw.rankUp.to),
     });
   }
   if (rw.streakMilestone) out.push({ kind: 'streak', title: `${rw.streakMilestone} in a row`, detail: 'A new best streak of three-star clears', badge: 'flame' });
@@ -94,6 +97,7 @@ export function CompletionSheet({
   onWatchReplay,
   onWatchSolution,
   share,
+  onTrack,
 }: {
   level: LevelDef;
   levelLabel: string;
@@ -107,6 +111,8 @@ export function CompletionSheet({
   onWatchSolution?: () => void;
   /** Share button (built by the game screen, which owns the engine). */
   share?: ReactNode;
+  /** Open Level select on a track. */
+  onTrack?: (track: TrackId) => void;
 }) {
   const r = info.result;
   const rw = info.rewards;
@@ -222,6 +228,11 @@ export function CompletionSheet({
                   <span className="moment__text">
                     <strong>{m.title}</strong>
                     <span>{m.detail}</span>
+                    {m.tryWorkshop && onTrack && (
+                      <button className="btn btn-secondary moment__try" onClick={tap(() => onTrack('workshop'))}>
+                        Try it in Workshop Rules
+                      </button>
+                    )}
                   </span>
                 </li>
               ))}
