@@ -127,15 +127,16 @@ npm install
 npm run dev
 ```
 
-`npm run dev` starts Vite with `--host`, so it also prints a **Network** URL
-(for example `http://192.168.1.20:5173`). Open it on a phone on the same Wi-Fi/LAN to play on
-a real device.
+`npm run dev` serves on this machine only (`http://localhost:5173`). To open it from a phone
+or another computer on the same Wi-Fi/LAN, run `npm run dev:lan` instead: it also prints a
+**Network** URL (for example `http://192.168.1.20:5173`).
 
 ## Build
 
 ```bash
 npm run build     # type-checks (tsc -b) then builds to dist/
-npm run preview   # serves dist/ (also with --host)
+npm run preview       # serves dist/ on localhost:4173
+npm run preview:lan   # builds, then serves dist/ on your LAN (prints the Network URL)
 ```
 
 The Vite `base` is `./`, so the build works from any sub-path and inside Capacitor.
@@ -216,8 +217,11 @@ See `src/game/engine/rules.ts` (`CUT_RULES`, `cutPieces`).
 
 ### Browser on the same network
 
-Run `npm run dev` and open the printed Network URL on your phone. For offline play, use a
-production build (`npm run build && npm run preview`) and then "Add to Home Screen".
+Run `npm run dev:lan` (live reload) or `npm run preview:lan` (production build) and open the
+printed Network URL on your phone. Your computer's firewall must allow incoming connections
+on port 5173 / 4173. Over plain `http://<ip>` the browser doesn't run the service worker (it
+needs HTTPS or localhost), so offline play and "Add to Home Screen" install only work on a
+deployed HTTPS build or in the Capacitor app.
 
 ### Native app with Capacitor
 
