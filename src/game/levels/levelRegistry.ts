@@ -11,6 +11,13 @@ import { logLevels } from './levels/logs';
 import { workshopLevels } from './levels/workshop';
 import { chapter5Levels } from './levels/chapter5';
 import { chapter6Levels } from './levels/chapter6';
+import { chapter7Levels } from './levels/chapter7';
+import { chapter8Levels } from './levels/chapter8';
+import { chapter9Levels } from './levels/chapter9';
+import { chapter10Levels } from './levels/chapter10';
+import { chapter11Levels } from './levels/chapter11';
+import { chapter12Levels } from './levels/chapter12';
+import { chapter13Levels } from './levels/chapter13';
 
 const byId = new Map<string, LevelDef>(
   [...basicsLevels, ...geometryLevels, ...efficiencyLevels, ...advancedLevels].map((l) => [l.id, l]),
@@ -25,6 +32,7 @@ const OPENING = [
 /**
  * Campaign order. Levels unlock sequentially.
  *   1–20 rising · 21–25 breather · 26–40 rising to the finale · 41–43 tool intro (easier) · 44–60 rising
+ *   61+: one new idea per chapter — each opens easier and climbs to its boss
  */
 export const LEVELS: readonly LevelDef[] = [
   ...OPENING,
@@ -34,6 +42,13 @@ export const LEVELS: readonly LevelDef[] = [
   ...masterLevels, // 33–40
   ...chapter5Levels, // 41–50: the tools
   ...chapter6Levels, // 51–60: wood rules
+  ...chapter7Levels, // 61–70
+  ...chapter8Levels, // 71–80
+  ...chapter9Levels, // 81–90
+  ...chapter10Levels, // 91–100
+  ...chapter11Levels, // 101–110
+  ...chapter12Levels, // 111–120
+  ...chapter13Levels, // 121–130
 ];
 
 /** Round-log side track, in order. */

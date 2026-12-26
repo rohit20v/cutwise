@@ -3,7 +3,12 @@
  * (AdMob on iOS/Android via Capacitor, web display ads, a dev test provider) plug in behind it.
  */
 export type BannerSlot = 'bottom' | 'side';
-export type RewardPlacement = 'hint' | 'unlock';
+/**
+ * Where a rewarded ad was requested from. The app grants the reward for the placement that asked
+ * (each `showRewarded` call resolves for its own request), and providers may map placements to
+ * separate ad units for reporting.
+ */
+export type RewardPlacement = 'hint' | 'unlock' | 'booster' | 'second-chance' | 'crate' | 'streak' | 'wheel' | 'happy-hour';
 export type RewardOutcome = 'rewarded' | 'dismissed' | 'unavailable';
 
 export interface AdProvider {

@@ -170,6 +170,18 @@ export class GameRenderer {
     this.pieceLayer.tint = on ? 0xcfc8bd : 0xffffff;
   }
 
+  // ---- Contract (v1.0): booster overlays and the perfect-solve flourish; implemented by later passes.
+  /** Laser Guide booster: highlight one exact cut (board coordinates); null clears it. */
+  showLaser(seg: readonly [Point, Point] | null): void {
+    void seg;
+  }
+  /** X-Ray booster: outline where the solution's pieces sit (board coordinates); null clears it. */
+  showXray(polys: readonly Polygon[] | null): void {
+    void polys;
+  }
+  /** Perfect solve: short sawdust burst and board zoom (skipped under reduced motion by the caller). */
+  flourish(): void {}
+
   /** Request a render on the next tick (for anything that changes the picture outside tick). */
   invalidate() {
     this.needsRender = true;
