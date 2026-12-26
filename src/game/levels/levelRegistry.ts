@@ -9,6 +9,8 @@ import { breatherLevels } from './levels/breather';
 import { masterLevels } from './levels/master';
 import { logLevels } from './levels/logs';
 import { workshopLevels } from './levels/workshop';
+import { chapter5Levels } from './levels/chapter5';
+import { chapter6Levels } from './levels/chapter6';
 
 const byId = new Map<string, LevelDef>(
   [...basicsLevels, ...geometryLevels, ...efficiencyLevels, ...advancedLevels].map((l) => [l.id, l]),
@@ -22,14 +24,16 @@ const OPENING = [
 
 /**
  * Campaign order. Levels unlock sequentially.
- *   1–20  rising   · 21–25 breather · 26+ rising to the hardest
+ *   1–20 rising · 21–25 breather · 26–40 rising to the finale · 41–43 tool intro (easier) · 44–60 rising
  */
 export const LEVELS: readonly LevelDef[] = [
   ...OPENING,
   ...craftsmanLevels.slice(0, 2), // 19–20: first peak
   ...breatherLevels, // 21–25
   ...craftsmanLevels.slice(2), // 26–32
-  ...masterLevels, // 33+
+  ...masterLevels, // 33–40
+  ...chapter5Levels, // 41–50: the tools
+  ...chapter6Levels, // 51–60: wood rules
 ];
 
 /** Round-log side track, in order. */
@@ -87,15 +91,12 @@ export function nextLevel(id: string): LevelDef | undefined {
   return undefined;
 }
 
-export function chapterOf(index0: number): Chapter {
-  const n = index0 + 1;
-  return CHAPTERS.find((c) => n >= c.from && n <= c.to) ?? CHAPTERS[CHAPTERS.length - 1];
+/** The chapter whose boss plank this level is, if any. */
+export function bossChapter(levelId: string): Chapter | undefined {
+  return CHAPTERS.find((c) => c.boss === levelId);
 }
 
-/** Chapters that actually contain levels, with their levels. */
+/** Chapters with their levels, in campaign order. */
 export function chapters(): { chapter: Chapter; levels: LevelDef[] }[] {
-  return CHAPTERS.map((chapter) => ({
-    chapter,
-    levels: LEVELS.filter((_, i) => chapterOf(i).id === chapter.id),
-  })).filter((c) => c.levels.length > 0);
+  return CHAPTERS.map((chapter) => ({ chapter, levels: LEVELS.slice(chapter.from - 1, chapter.to) }));
 }

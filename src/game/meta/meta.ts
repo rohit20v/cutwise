@@ -40,6 +40,10 @@ export interface Rewards {
   streak: number;
   /** Extra chips from the streak (already included in `chips`). */
   streakBonus: number;
+  /** Set when this completion was the first clear of a chapter's boss plank (bonus included in `chips`). */
+  chapter: { id: string; title: string; number: number; bonus: number } | null;
+  /** Streak length when it just reached a new best that is a multiple of 7, else null. */
+  streakMilestone: number | null;
   /** Achievements unlocked by this completion. */
   achievements: Achievement[];
 }

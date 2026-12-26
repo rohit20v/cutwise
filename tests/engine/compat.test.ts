@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  hasOfflineAudio,
   hasPointerEvents,
   hasVibrate,
   hasWebAudio,
@@ -9,7 +8,6 @@ import {
   makeAudioBuffer,
   maxResolution,
   pickResolution,
-  renderOffline,
 } from '../../src/game/platform/support';
 
 const fn = () => {};
@@ -19,8 +17,6 @@ describe('feature detection', () => {
     expect(hasWebAudio({})).toBe(false);
     expect(hasWebAudio({ AudioContext: fn })).toBe(true);
     expect(hasWebAudio({ webkitAudioContext: fn })).toBe(true);
-    expect(hasOfflineAudio({ webkitOfflineAudioContext: fn })).toBe(true);
-    expect(hasOfflineAudio({})).toBe(false);
   });
   it('detects pointer events, vibrate and workers', () => {
     expect(hasPointerEvents({ PointerEvent: fn })).toBe(true);
@@ -55,16 +51,5 @@ describe('audio shims', () => {
     const out = makeAudioBuffer(ctx, [Float32Array.of(1, 2, 3), Float32Array.of(4, 5, 6)], 44100);
     expect(out).toBe(buf);
     expect(Array.from(store[1])).toEqual([4, 5, 6]);
-  });
-  it('renderOffline supports promise and legacy event forms', async () => {
-    const b = {} as AudioBuffer;
-    expect(await renderOffline({ startRendering: () => Promise.resolve(b) } as unknown as OfflineAudioContext)).toBe(b);
-    const legacy: { oncomplete?: (e: unknown) => void; startRendering: () => undefined } = {
-      startRendering() {
-        setTimeout(() => legacy.oncomplete?.({ renderedBuffer: b }), 0);
-        return undefined;
-      },
-    };
-    expect(await renderOffline(legacy as unknown as OfflineAudioContext)).toBe(b);
   });
 });

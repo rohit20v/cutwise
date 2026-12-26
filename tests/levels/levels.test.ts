@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
 import { unionAll, regionsArea, intersect, multiToPC } from '../../src/game/geometry/boolean';
-import { ALL_LEVELS, LEVELS, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, bossChapter, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
 import { LOG_SIDES } from '../../src/game/levels/logShapes';
-import { BOARD, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
+import { BOARD, CHAPTERS, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
 import { runSolution, solutionCutChords } from '../../src/game/engine/solutionRunner';
 import { plankArea } from '../../src/game/engine/rules';
 import { TOOL_INFO } from '../../src/game/engine/tools';
@@ -17,6 +17,31 @@ describe('campaign', () => {
     expect(LEVELS.length).toBeGreaterThanOrEqual(15);
     expect(new Set(ALL_LEVELS.map((l) => l.id)).size).toBe(ALL_LEVELS.length);
     expect(chapters().reduce((n, c) => n + c.levels.length, 0)).toBe(LEVELS.length);
+  });
+
+  it('has six chapters of ten, each ending in its boss plank', () => {
+    expect(LEVELS).toHaveLength(60);
+    expect(chapters().map((c) => c.levels.length)).toEqual([10, 10, 10, 10, 10, 10]);
+    expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(6);
+    for (const { chapter, levels } of chapters()) {
+      expect(levels[levels.length - 1].id).toBe(chapter.boss);
+      expect(bossChapter(chapter.boss)).toBe(chapter);
+      expect(chapter.bonus).toBeGreaterThan(0);
+    }
+    expect(bossChapter('first-cut')).toBeUndefined();
+  });
+
+  it('every boss is the hardest level of its chapter', () => {
+    for (const { chapter, levels } of chapters()) {
+      const boss = levels[levels.length - 1];
+      expect(boss.difficulty, chapter.id).toBe(Math.max(...levels.map((l) => l.difficulty)));
+    }
+  });
+
+  it('keeps saved level ids and order stable (progress is keyed by id)', () => {
+    expect(LEVELS.map((l) => l.id).slice(0, 3)).toEqual(['first-cut', 'stack', 'turn']);
+    expect([19, 39].map((i) => LEVELS[i].id)).toEqual(['mitre-frame', 'grand-finale']);
+    expect([49, 59].map((i) => LEVELS[i].id)).toEqual(['c5-boss', 'c6-boss']);
   });
 
   it('follows the difficulty curve: rise 1–20, breather 21–25, rise again', () => {
@@ -33,12 +58,20 @@ describe('campaign', () => {
       expect(d[i]).toBeLessThanOrEqual(d[19] - 2);
       expect(d[i]).toBeGreaterThanOrEqual(3.5);
     }
-    // 26+: rising again, ending at the top of the scale.
+    // 26–40: rising again to the finale at the top of the scale.
     if (d.length > 25) {
       expect(d[25]).toBeGreaterThanOrEqual(Math.max(...d.slice(20, 25)));
-      for (let i = 26; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+      for (let i = 26; i < Math.min(40, d.length); i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
     }
-    if (d.length >= 40) expect(d[d.length - 1]).toBeGreaterThanOrEqual(9.5);
+    if (d.length >= 40) expect(d[39]).toBeGreaterThanOrEqual(9.5);
+    // 41–43: the tools are new, so the curve eases (but stays above the opening chapters).
+    for (let i = 40; i < Math.min(43, d.length); i++) {
+      expect(d[i]).toBeLessThanOrEqual(d[39] - 2);
+      expect(d[i]).toBeGreaterThanOrEqual(5);
+    }
+    // 44–60: rising to the top again.
+    for (let i = 43; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+    if (d.length >= 60) expect(d[59]).toBeGreaterThanOrEqual(9.5);
   });
 
   it('round-log track: log material only, rising difficulty, 15°-compatible logs', () => {
@@ -74,8 +107,8 @@ describe('campaign', () => {
       // Solutions only use tools the level offers.
       for (const s of l.solution) if (s.type === 'jigsaw' || s.type === 'chisel' || s.type === 'glue') expect(l.tools).toContain(s.type);
     }
-    // Tools stay out of the campaign and log tracks.
-    for (const l of [...LEVELS, ...LOG_LEVELS]) {
+    // Tools and wood rules stay out of chapters 1–4 and the log track (chapters 5–6 bring them in).
+    for (const l of [...LEVELS.slice(0, 40), ...LOG_LEVELS]) {
       expect(l.tools ?? [], l.id).toEqual([]);
       expect(l.extraPlanks ?? [], l.id).toEqual([]);
       expect(l.grain ?? l.knots ?? l.flippable).toBeUndefined();
@@ -99,7 +132,10 @@ describe('campaign', () => {
 
   it('keeps the coached tutorial levels first', () => {
     expect(LEVELS.slice(0, 3).map((l) => l.coach)).toEqual(['cut', 'move', 'rotate']);
-    expect(LEVELS.slice(3).every((l) => !l.coach)).toBe(true);
+    expect(LEVELS.slice(3, 40).every((l) => !l.coach)).toBe(true);
+    // Chapter 5 opens with one coached level per tool.
+    expect(LEVELS.slice(40, 43).map((l) => l.coach)).toEqual(['jigsaw', 'chisel', 'glue']);
+    expect(LEVELS.slice(43).every((l) => !l.coach)).toBe(true);
   });
 
   it('starts every level with unique plank geometry', () => {
@@ -152,11 +188,11 @@ describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level
 });
 
 describe('solutionCutChords (backdrop cutting plans)', () => {
-  it.each(LEVELS.map((l) => [l.id, l] as const))('%s: one group per effective cut, chords inside the plank', (_id, level) => {
+  it.each(LEVELS.map((l) => [l.id, l] as const))('%s: one group per effective cut, chords inside the boards', (_id, level) => {
     const groups = solutionCutChords(level);
     expect(groups.length).toBeGreaterThan(0);
     expect(groups.reduce((s, g) => s + g.length, 0)).toBeGreaterThanOrEqual(level.parCuts);
-    const b = bounds(level.plank.shape);
+    const b = bounds(planks(level).flat());
     for (const g of groups)
       for (const [p, q] of g)
         for (const [x, y] of [p, q]) {

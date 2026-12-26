@@ -1,5 +1,6 @@
 /** Workshop rank: XP thresholds, titles and what each rank unlocks. Pure. */
 import { TOOL_INFO } from '../engine/tools';
+import { requiredRank, WORKSHOP_LEVELS } from '../levels/levelRegistry';
 import { CATALOG } from './catalog';
 
 export const MAX_RANK = 20;
@@ -44,3 +45,21 @@ export function unlocksAtRank(rank: number): string[] {
   for (const i of CATALOG) if (i.rank === rank && i.price > 0) out.push(i.name);
   return out;
 }
+
+/** Unlocks of every rank in (from, to], e.g. after a rank-up that skipped a level. */
+export function unlocksBetween(from: number, to: number): string[] {
+  const out: string[] = [];
+  for (let r = from + 1; r <= to; r++) out.push(...unlocksAtRank(r));
+  return out;
+}
+
+export type TrackId = 'campaign' | 'logs' | 'workshop';
+
+/** Ranks at which Workshop Rules opens up: the track itself, then each tool a level there needs. */
+const WORKSHOP_TIERS: readonly number[] = [...new Set(WORKSHOP_LEVELS.map(requiredRank))].sort((a, b) => a - b);
+
+/** How many Workshop Rules tiers `rank` has reached. */
+export const workshopTiers = (rank: number): number => WORKSHOP_TIERS.filter((t) => t <= rank).length;
+
+/** Whether ranking up from `from` to `to` opens new Workshop Rules levels. */
+export const opensWorkshop = (from: number, to: number): boolean => WORKSHOP_TIERS.some((t) => t > from && t <= to);

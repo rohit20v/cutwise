@@ -5,6 +5,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { Point } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
 import { DEFAULT_EQUIPPED, type Equipped } from '../meta/cosmetics';
+import { SAFE } from '../a11y/colorSafe';
 import { boardTheme } from '../themes/themes';
 import { dashed } from './WoodRenderer';
 
@@ -55,6 +56,7 @@ export class Effects {
   private sweepList: Sweep[] = [];
   private palette: Equipped = DEFAULT_EQUIPPED;
   private accent = boardTheme().accent;
+  private safe = false;
   private bladeSpin = 0;
   private lastCut: { a: Point; b: Point; locked: Point[] } | null = null;
   private dustDirty = false;
@@ -70,9 +72,16 @@ export class Effects {
   /** Apply equipped cosmetics (blade colours, dust palette). */
   applyCosmetics(eq: Equipped) {
     this.palette = eq;
-    this.accent = boardTheme().accent;
+    this.accent = this.safe ? SAFE.accent : boardTheme().accent;
     this.bladeG.clear();
     this.drawBlade();
+  }
+
+  /** Colour-safe: orange (Okabe-Ito) guide; the live guide is redrawn on its next change. */
+  setColorSafe(on: boolean) {
+    this.safe = on;
+    this.accent = on ? SAFE.accent : boardTheme().accent;
+    this.lastCut = null; // force the guide to redraw with the new colour
   }
 
   private drawBlade() {

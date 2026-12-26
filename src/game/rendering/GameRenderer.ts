@@ -4,6 +4,7 @@ import './pixiSetup';
  * owns layout (uniform board scaling — geometry is never distorted) and coordinate mapping.
  */
 import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
+import { getColorSafe, SAFE, subscribeColorSafe } from '../a11y/colorSafe';
 import type { GameEngine } from '../engine/GameEngine';
 import type { EngineEvent } from '../engine/GameState';
 import { pieceRadius, worldCentroid, type Piece } from '../engine/rules';
@@ -66,6 +67,9 @@ export class GameRenderer {
   /** Grid alpha multiplier: the theme's, unless a bench mat replaces the theme's surface. */
   private gridAlpha = 1;
   private unsub: (() => void) | null = null;
+  private unsubSafe: (() => void) | null = null;
+  /** Colour-safe board (Settings → Accessibility); read from the a11y store, applied live. */
+  private safe = getColorSafe();
   private destroyed = false;
   private initialized = false;
   // Render-on-demand bookkeeping.
@@ -110,6 +114,23 @@ export class GameRenderer {
     this.app.ticker.remove(this.app.render, this.app);
     this.app.canvas.addEventListener('webglcontextrestored', () => this.invalidate());
     this.app.ticker.add((t) => this.tick(t.deltaMS / 1000), undefined, UPDATE_PRIORITY.LOW);
+    this.unsubSafe = subscribeColorSafe((on) => this.setColorSafe(on));
+  }
+
+  /** Debug/test hook: is the colour-safe mode active in this renderer? */
+  get colorSafe(): boolean {
+    return this.safe;
+  }
+
+  /** Apply colour-safe mode live: redraws the target, piece overlays, guide and handle once. */
+  private setColorSafe(on: boolean) {
+    this.safe = on;
+    this.effects.setColorSafe(on);
+    for (const v of this.views.values()) v.setColorSafe(on);
+    this.setGhost(!!this.engine?.ghost);
+    this.ovKey.on = false;
+    if (this.engine) this.drawTarget(this.engine.level.target, this.engine.solved);
+    this.needsRender = true;
   }
 
   get canvas(): HTMLCanvasElement {
@@ -132,6 +153,8 @@ export class GameRenderer {
     const mat = eq.bench !== DEFAULT_EQUIPPED.bench;
     this.bench = mat ? eq.bench : { surface: this.theme.surface, grid: this.theme.grid };
     this.gridAlpha = mat ? 1 : this.theme.gridAlpha;
+    this.safe = getColorSafe();
+    this.effects.setColorSafe(this.safe);
     this.effects.applyCosmetics(eq);
     if (this.initialized) this.drawBoard();
     this.setGhost(engine.ghost);
@@ -143,7 +166,7 @@ export class GameRenderer {
   /** Ghost look for replay engines: slightly desaturated, translucent wood. */
   private setGhost(on: boolean) {
     // Tint + alpha instead of a filter: crisp at any DPR and no extra render pass.
-    this.pieceLayer.alpha = on ? 0.85 : 1;
+    this.pieceLayer.alpha = on ? (this.safe ? 0.6 : 0.85) : 1; // colour-safe: clearly translucent, not just tinted
     this.pieceLayer.tint = on ? 0xcfc8bd : 0xffffff;
   }
 
@@ -247,11 +270,16 @@ export class GameRenderer {
 
   private drawTarget(target: Polygon[], solved: boolean) {
     const g = this.targetG;
+    const safe = this.safe;
     const { targetFill, targetLine } = this.theme;
+    // Colour-safe: solved turns blue (not green); the uncovered target gets bold hatching + a heavier dashed edge.
+    const fillC = solved ? (safe ? SAFE.solvedFill : 0x3c5a34) : targetFill;
+    const lineC = solved ? (safe ? SAFE.solvedLine : 0xb8e0a5) : targetLine;
+    const gap = safe ? 0.3 : 0.4;
     g.clear();
     for (const poly of target) {
       const pts = poly.flatMap((p) => [p[0], p[1]]);
-      g.poly(pts, true).fill({ color: solved ? 0x3c5a34 : targetFill, alpha: solved ? 0.55 : 0.7 });
+      g.poly(pts, true).fill({ color: fillC, alpha: solved ? 0.55 : 0.7 });
       // Diagonal hatching clipped to the silhouette.
       let minS = Infinity;
       let maxS = -Infinity;
@@ -259,13 +287,13 @@ export class GameRenderer {
         minS = Math.min(minS, x + y);
         maxS = Math.max(maxS, x + y);
       }
-      for (let s = Math.ceil(minS / 0.4) * 0.4; s < maxS; s += 0.4) {
+      for (let s = Math.ceil(minS / gap) * gap; s < maxS; s += gap) {
         for (const ch of linePolygonChords(poly, [s, 0], [0, s])) g.moveTo(ch.p0[0], ch.p0[1]).lineTo(ch.p1[0], ch.p1[1]);
       }
-      g.stroke({ width: 0.02, color: solved ? 0xb8e0a5 : targetLine, alpha: 0.07 });
+      g.stroke({ width: safe ? 0.035 : 0.02, color: lineC, alpha: safe ? (solved ? 0.2 : 0.45) : 0.07 });
       for (let i = 0; i < poly.length; i++) dashed(g, poly[i], poly[(i + 1) % poly.length], 0.22, 0.14);
-      g.stroke({ width: 0.045, color: solved ? 0xb8e0a5 : targetLine, alpha: solved ? 0.9 : 0.6, cap: 'round' });
-      for (const [x, y] of poly) g.circle(x, y, 0.06).fill({ color: solved ? 0xb8e0a5 : targetLine, alpha: 0.7 });
+      g.stroke({ width: safe ? 0.07 : 0.045, color: lineC, alpha: safe ? 1 : solved ? 0.9 : 0.6, cap: 'round' });
+      for (const [x, y] of poly) g.circle(x, y, safe ? 0.09 : 0.06).fill({ color: lineC, alpha: safe ? 1 : 0.7 });
     }
   }
 
@@ -283,6 +311,7 @@ export class GameRenderer {
       let v = this.views.get(p.id);
       if (!v) {
         v = new PieceView(p, this.textureOrigin, engine.level.plank.shape);
+        if (this.safe) v.setColorSafe(true);
         this.views.set(p.id, v);
         this.pieceLayer.addChild(v.container);
         this.shadowLayer.addChild(v.under);
@@ -319,6 +348,7 @@ export class GameRenderer {
       return true;
     }
     const R = Math.max(0.3, this.px(17));
+    const accent = this.safe ? SAFE.accent : this.theme.accent;
     if (k.on && k.x === h.x && k.y === h.y && k.cx === h.cx && k.cy === h.cy && k.R === R) return false;
     k.on = true;
     k.x = h.x;
@@ -327,10 +357,10 @@ export class GameRenderer {
     k.cy = h.cy;
     k.R = R;
     g.clear();
-    g.moveTo(h.cx, h.cy).lineTo(h.x, h.y).stroke({ width: 0.03, color: this.theme.accent, alpha: 0.7 });
-    g.circle(h.cx, h.cy, 0.07).fill({ color: this.theme.accent });
+    g.moveTo(h.cx, h.cy).lineTo(h.x, h.y).stroke({ width: 0.03, color: accent, alpha: 0.7 });
+    g.circle(h.cx, h.cy, 0.07).fill({ color: accent });
     g.circle(h.x + 0.03, h.y + 0.05, R).fill({ color: 0x000000, alpha: 0.3 });
-    g.circle(h.x, h.y, R).fill({ color: this.theme.accent }).stroke({ width: 0.03, color: 0xf3efe6, alpha: 0.9 });
+    g.circle(h.x, h.y, R).fill({ color: accent }).stroke({ width: 0.03, color: 0xf3efe6, alpha: 0.9 });
     // Circular arrow glyph.
     const r = R * 0.5;
     g.moveTo(h.x + Math.cos(-Math.PI * 0.85) * r, h.y + Math.sin(-Math.PI * 0.85) * r);
@@ -439,6 +469,7 @@ export class GameRenderer {
   destroy() {
     this.destroyed = true;
     this.unsub?.();
+    this.unsubSafe?.();
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
     if (this.initialized) this.app.destroy(true, { children: true });

@@ -44,6 +44,11 @@ export function applyTheme(id: string): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.dataset.theme = current;
+  try {
+    localStorage.setItem('cutwise.theme', current); // read by public/theme-boot.js before the next first paint
+  } catch {
+    /* storage unavailable */
+  }
   // Browser chrome follows the page background.
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
 }

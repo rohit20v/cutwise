@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
+import { LOG_LEVELS, WORKSHOP_LEVELS } from '../game/levels/levelRegistry';
 import { progress } from '../game/progression/ProgressManager';
 import { useProgress } from '../hooks/useStores';
 import { prefersReducedMotion } from '../hooks/motion';
@@ -9,6 +10,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { MusicToggle } from './components/MusicToggle';
+import type { TrackId } from '../game/meta/rank';
 import { campaignStart, type GameStart } from './session';
 import { applyTheme } from '../game/themes/themes';
 import { itemById } from '../game/meta/catalog';
@@ -34,7 +36,8 @@ const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ 
 
 export type Route =
   | { name: 'home' }
-  | { name: 'levels' }
+  /** `track`: open Level select on this track (default: Campaign). */
+  | { name: 'levels'; track?: TrackId }
   | { name: 'game'; start: GameStart; run: number }
   | { name: 'settings'; from: Route }
   | { name: 'workshop' }
@@ -124,8 +127,8 @@ export function App() {
     refreshRentals();
   }, []);
 
-  // Visual theme (shop item, slot 'theme').
-  useEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
+  // Visual theme (shop item, slot 'theme'). Layout effect: applied before React's first paint.
+  useLayoutEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
 
   // Browsers only allow audio after a user gesture. iOS only honours some gesture types
   // (touchend/click, not pointerdown), so listen to all of them; the handlers stay attached
@@ -155,7 +158,9 @@ export function App() {
   const startGame = (start: GameStart) => navigate({ name: 'game', start, run: Date.now() });
   const play = (levelId: string) => {
     if (!progress.isUnlocked(levelId)) return;
-    const start = campaignStart(levelId, { play, levels: () => navigate({ name: 'levels' }) });
+    // Leaving a level lands on its own track.
+    const track = WORKSHOP_LEVELS.some((l) => l.id === levelId) ? 'workshop' : LOG_LEVELS.some((l) => l.id === levelId) ? 'logs' : 'campaign';
+    const start = campaignStart(levelId, { play, levels: () => navigate({ name: 'levels', track }) });
     if (start) startGame(start);
   };
   const nav: Nav = {
@@ -184,10 +189,10 @@ export function App() {
           onEditor={() => navigate({ name: 'editor' })}
         />
       )}
-      {route.name === 'levels' && <LevelSelectScreen onBack={() => navigate({ name: 'home' })} onPlay={play} />}
+      {route.name === 'levels' && <LevelSelectScreen initialTrack={route.track} onBack={() => navigate({ name: 'home' })} onPlay={play} />}
       {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
       <Suspense fallback={fallback}>
-        {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} />}
+        {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
         {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
         {route.name === 'modes' && <ModesScreen nav={nav} />}
         {route.name === 'editor' && <EditorScreen nav={nav} />}

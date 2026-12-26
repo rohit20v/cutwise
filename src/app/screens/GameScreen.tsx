@@ -3,7 +3,7 @@ import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
 import { haptics } from '../../game/platform/haptics';
-import { availableTools, TOOL_INFO } from '../../game/engine/tools';
+import { availableTools, TOOL_INFO, type ToolId } from '../../game/engine/tools';
 import { progress } from '../../game/progression/ProgressManager';
 import { useEngineSummary } from '../../hooks/useStores';
 import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
@@ -19,8 +19,11 @@ import { plural } from '../format';
 import { preloadMeta, type GameStart } from '../session';
 import { hintsRemaining, spendFreeHint } from '../../game/meta/meta';
 import { AdBanner } from '../components/ads/AdBanner';
+import { toolCoach } from '../components/toolCoach';
+import { ShareButton } from '../components/ShareButton';
 import { HintSheet } from '../components/ads/HintSheet';
 import { useSuppressAds } from '../components/ads/suppress';
+import type { TrackId } from '../../game/meta/rank';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -39,13 +42,14 @@ function rewardsAnnouncement(r: CompletionInfo['rewards']): string {
   return earned && `Earned ${earned}`;
 }
 
-export function GameScreen({ start }: { start: GameStart }) {
+export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Level select on a track (rank-up "Try it"). */ onTrack: (track: TrackId) => void }) {
   const { level, label, session } = start;
   // Current streak of consecutive 3-star completions.
   const metaStreak = useSyncExternalStore(progress.subscribe, () => progress.meta.streak);
   const streak = session.mode === 'custom' ? 0 : metaStreak;
   const hintsAllowed = session.hints !== false;
   const tools = useMemo(() => availableTools(level), [level]);
+  const usedTools = useSyncExternalStore(progress.subscribe, () => progress.meta.tools);
   const [engine] = useState(() => new GameEngine(level));
   const s = useEngineSummary(engine);
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
@@ -91,6 +95,7 @@ export function GameScreen({ start }: { start: GameStart }) {
           audio.play('perfect', { step: e.combo });
           haptics.pattern(e.combo > 1 ? 'combo' : 'perfect', e.combo);
         }
+        if (engine.tool !== 'saw') progress.markToolUsed(engine.tool);
         announce(`Cut ${engine.cuts} of par ${level.parCuts}, ${plural(engine.pieces.length, 'piece')}`, 'cut');
       } else if (e.type === 'placed') {
         announce(
@@ -106,6 +111,7 @@ export function GameScreen({ start }: { start: GameStart }) {
           haptics.impact('light');
         } else audio.play(e.snapped ? 'snap' : 'place');
       } else if (e.type === 'glued') {
+        progress.markToolUsed('glue');
         announce('Pieces glued', 'placed');
       } else if (e.type === 'rotated') {
         setRotatedOnce(true);
@@ -287,8 +293,11 @@ export function GameScreen({ start }: { start: GameStart }) {
     if (line) engine.tryCut(line[0], line[1]);
   };
 
-  const coach = useMemo((): { icon: IconName; text: string } | null => {
+  const coach = useMemo((): { icon: IconName; text: string; pointAt?: ToolId } | null => {
     if (s.solved || hintOpen || objective) return null;
+    if (level.coach === 'jigsaw' || level.coach === 'chisel' || level.coach === 'glue') {
+      return toolCoach(level.coach, s.tool, usedTools.includes(level.coach), !!s.selectedId);
+    }
     if (level.coach === 'cut') {
       if (s.cuts === 0) return { icon: 'swipe', text: 'Swipe across the plank to saw it' };
       if (s.tool === 'saw' && !s.hasMoved) return { icon: 'hand', text: 'Tap Move to pick up a piece' };
@@ -302,7 +311,11 @@ export function GameScreen({ start }: { start: GameStart }) {
       return { icon: 'rotate-r', text: s.selectedId ? 'Turn it with the rotate buttons or double-tap' : 'Select a piece to turn it' };
     }
     return null;
-  }, [level.coach, s, hintOpen, objective, rotatedOnce]);
+  }, [level.coach, s, hintOpen, objective, rotatedOnce, usedTools]);
+  const coachText = coach?.text;
+  useEffect(() => {
+    if (coachText) announce(coachText, 'coach');
+  }, [coachText, announce]);
 
   const restart = () => {
     engine.restart();
@@ -372,7 +385,7 @@ export function GameScreen({ start }: { start: GameStart }) {
       <div id={helpId} className="sr-only">
         Cutting board. Sawing is done by dragging across the plank; moving is done by dragging a piece. Keyboard: press S for the saw and M for move.
         In move mode, press right or left square bracket to select the next or previous piece, arrow keys to move it by half a unit, Shift plus arrow
-        keys for a tenth of a unit, Q and E to turn it, F to flip it over on two-sided levels, Escape to deselect and Enter to check the result. Control or Command Z undoes. To cut without
+        keys for a tenth of a unit, Q and E to turn it, F to flip it over on two-sided levels, Escape to deselect and Enter to check the result. Control or Command Z undoes. {tools.length > 2 && 'Number keys pick a tool; Jigsaw, Chisel and Glue need a pointer or touch. '}To cut without
         dragging, turn on Assisted cutting in Settings, open Hint until pencil lines show, then use Saw along hint line.
       </div>
       <div ref={boardRef} className="board" role="group" aria-label="Cutting board" aria-describedby={helpId} tabIndex={0}>
@@ -436,8 +449,9 @@ export function GameScreen({ start }: { start: GameStart }) {
       >
         <span className="tool-switch__thumb" />
         {tools.map((t) => (
-          <button key={t} aria-pressed={s.tool === t} onClick={tb(() => engine.setTool(t))} disabled={s.solved || !!replay}>
+          <button key={t} aria-pressed={s.tool === t} data-coach={coach?.pointAt === t || undefined} onClick={tb(() => engine.setTool(t))} disabled={s.solved || !!replay}>
             <Icon name={TOOL_INFO[t].icon} size={19} /> <span className="tool-switch__label">{TOOL_INFO[t].label}</span>
+            {TOOL_INFO[t].rank > 1 && !usedTools.includes(t) && <span className="badge-new tool-switch__new">New</span>}
           </button>
         ))}
       </div>
@@ -511,6 +525,8 @@ export function GameScreen({ start }: { start: GameStart }) {
           exit={session.exit}
           onWatchReplay={() => startReplay('mine')}
           onWatchSolution={hintsAllowed ? () => startReplay('solution') : undefined}
+          onTrack={onTrack}
+          share={<ShareButton engine={engine} level={level} label={label} announce={(t) => announce(t, 'share')} />}
         />
       )}
     </main>

@@ -112,15 +112,75 @@
   color: var(--accent);
 }
 
-.rank-up {
+/* Milestones folded into the sheet: chapter complete, rank up, streak record. Theme tokens only. */
+.moments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
   margin: var(--sp-3) 0 0;
-  padding: var(--sp-2) var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.moment {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
   border-radius: var(--radius-s);
-  border: 1px solid rgba(201, 162, 74, 0.45);
-  color: var(--brass-text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  text-align: left;
+  animation: reward-in var(--dur-3) var(--ease-out) var(--at) both;
+}
+
+.moment--chapter {
+  border: 2px solid var(--accent);
+}
+
+.moment__badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  animation: badge-pop var(--dur-3) var(--ease-out) var(--at) both;
+}
+
+.moment--chapter .moment__badge {
+  border-radius: var(--radius-s);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.moment__text strong {
+  display: block;
+  font-size: 15px;
+}
+
+.moment__try {
+  margin-top: var(--sp-2);
+  min-height: 44px;
+  padding: 0 var(--sp-4);
   font-size: 14px;
-  font-weight: 600;
-  animation: reward-in 320ms var(--ease-out) 2000ms both;
+}
+
+.moment__text span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+@keyframes badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
 }
 
 .achievements {
@@ -169,7 +229,8 @@
   .perfect-label,
   .complete__stamp,
   .reward,
-  .rank-up,
+  .moment,
+  .moment__badge,
   .complete .complete__stars .on {
     animation: none;
   }

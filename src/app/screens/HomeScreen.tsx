@@ -26,6 +26,8 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
   const data = useProgress();
   const nextId = useMemo(() => progress.nextPlayable(), [data]);
   const next = getLevel(nextId)!;
+  // A side track with content the player has not opened yet.
+  const fresh = useMemo(() => progress.newTracks()[0], [data]);
   const started = progress.completedCount() > 0;
   // The oak texture lives in a lazy chunk; the plain oak colour shows until it is ready.
   const [wood, setWood] = useState('');
@@ -80,8 +82,13 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
             Level {levelLabel(nextId)} · {next.name}
           </small>
         </button>
-        <button className="btn btn-secondary btn-block" onClick={tap(onLevels)}>
+        <button className={`btn btn-secondary btn-block ${fresh ? 'home__continue' : ''}`} onClick={tap(onLevels)}>
           All levels
+          {fresh && (
+            <span className="home__news">
+              <span className="badge-new">New</span> {fresh === 'workshop' ? 'Workshop Rules' : 'Round Logs'} unlocked
+            </span>
+          )}
         </button>
         <nav className="home__more" aria-label="More ways to play">
           <button className="home__tile" onClick={tap(onModes)}>

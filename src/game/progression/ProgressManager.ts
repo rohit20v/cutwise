@@ -5,7 +5,8 @@
  */
 import type { LevelResult } from '../engine/scoring';
 import { ALL_LEVELS, LEVELS, LOG_LEVELS, workshopUnlocked } from '../levels/levelRegistry';
-import { rankForXp } from '../meta/rank';
+import { rankForXp, workshopTiers } from '../meta/rank';
+import type { ToolId } from '../engine/tools';
 import { LOG_TRACK } from '../levels/levelTypes';
 import { emptyMeta, sanitizeMeta, type MetaState } from '../meta/state';
 import { clampInt, clampNum, isRecord, own } from '../util/sanitize';
@@ -238,6 +239,27 @@ export class ProgressManager {
   setMeta(meta: MetaState) {
     this.data.meta = meta;
     this.save();
+  }
+
+  /** Record that the player used a workshop tool (clears its "New" badge and coaching). */
+  markToolUsed(tool: ToolId) {
+    if (!this.meta.tools.includes(tool)) this.setMeta({ ...this.meta, tools: [...this.meta.tools, tool] });
+  }
+
+  /** Unlock tiers reached per side track: Round Logs (0 or 1) and Workshop Rules (by rank). */
+  private trackTiers(): MetaState['seen'] {
+    return { logs: LOG_LEVELS.length > 0 && this.isUnlocked(LOG_LEVELS[0].id) ? 1 : 0, workshop: workshopTiers(rankForXp(this.meta.xp)) };
+  }
+
+  /** Side tracks with unlocked content the player has not opened yet. */
+  newTracks(): ('logs' | 'workshop')[] {
+    const tiers = this.trackTiers();
+    return (['workshop', 'logs'] as const).filter((t) => tiers[t] > this.meta.seen[t]);
+  }
+
+  /** The player opened a side track: everything unlocked so far counts as seen. */
+  markTrackSeen(track: 'logs' | 'workshop') {
+    if (this.newTracks().includes(track)) this.setMeta({ ...this.meta, seen: { ...this.meta.seen, [track]: this.trackTiers()[track] } });
   }
 
   level(id: string): LevelProgress {

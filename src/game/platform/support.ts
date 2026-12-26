@@ -10,11 +10,6 @@ export function hasWebAudio(scope?: unknown): boolean {
   return typeof s.AudioContext === 'function' || typeof s.webkitAudioContext === 'function';
 }
 
-export function hasOfflineAudio(scope?: unknown): boolean {
-  const s = g(scope);
-  return typeof s.OfflineAudioContext === 'function' || typeof s.webkitOfflineAudioContext === 'function';
-}
-
 export function hasPointerEvents(scope?: unknown): boolean {
   return typeof g(scope).PointerEvent === 'function';
 }
@@ -73,19 +68,4 @@ export function makeAudioBuffer(
     else buf.getChannelData(ch).set(d);
   });
   return buf;
-}
-
-/** Resolve an OfflineAudioContext render for both the promise and legacy event forms. */
-export function renderOffline(ctx: OfflineAudioContext): Promise<AudioBuffer> {
-  return new Promise((resolve, reject) => {
-    try {
-      const r = ctx.startRendering() as Promise<AudioBuffer> | undefined;
-      if (r && typeof r.then === 'function') r.then(resolve, reject);
-      else {
-        ctx.oncomplete = (e: OfflineAudioCompletionEvent) => resolve(e.renderedBuffer);
-      }
-    } catch (e) {
-      reject(e);
-    }
-  });
 }

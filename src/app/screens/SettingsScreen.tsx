@@ -1,4 +1,5 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { getColorSafe, setColorSafe, subscribeColorSafe } from '../../game/a11y/colorSafe';
 import { getProvider, subscribeAds } from '../../game/ads/ads';
 import { setAdsConsent } from '../../game/meta/account';
 import { audio } from '../../game/audio/AudioManager';
@@ -46,6 +47,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const muted = !settings.sound;
   const assisted = useAssistedCutting();
+  const colorSafe = useSyncExternalStore(subscribeColorSafe, getColorSafe, () => false);
   const trackRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const chooseTrack = (i: number) => {
     const t = TRACK_OPTIONS[(i + TRACK_OPTIONS.length) % TRACK_OPTIONS.length];
@@ -136,6 +138,13 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
               <div className="setting__desc">Adds a “Saw along hint line” button, so a cut needs no dragging. Use with Hint.</div>
             </div>
             <Switch label="Assisted cutting" checked={assisted} onChange={setAssistedCutting} />
+          </div>
+          <div className="setting">
+            <div>
+              <div className="setting__label">Colour-safe board</div>
+              <div className="setting__desc">Adds hatching, ✓ marks and heavier outlines, and uses blue and orange instead of green and red.</div>
+            </div>
+            <Switch label="Colour-safe board" checked={colorSafe} onChange={setColorSafe} />
           </div>
           <p className="setting__desc" style={{ marginTop: 'var(--sp-3)' }}>
             Each level has keyboard instructions on its board. Motion follows your system “reduce motion” setting.

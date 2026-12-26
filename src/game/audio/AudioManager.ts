@@ -32,7 +32,7 @@ export function pentatonicFreq(step = 0): number {
 const LEAD_MIN = 0.25;
 const DUCK = 0.56;
 
-import { hasOfflineAudio, hasWorker } from '../platform/support';
+import { hasWorker } from '../platform/support';
 
 type Ctx = AudioContext;
 type Stems = import('./music').MusicStems;
@@ -49,46 +49,42 @@ export interface Volumes {
 
 export type MusicTrack = 'sawdust' | 'dusk';
 
-/** Worker synthesis; rejects if construction throws, the worker errors, or it stays silent for 4 s. */
-function synthInWorker(sampleRate: number, track: MusicTrack): Promise<import('./music').DrySignal> {
+/** A render that takes longer than this is abandoned (no main-thread fallback: that would freeze the game). */
+const WORKER_MS = 30_000;
+class WorkerTimeout extends Error {}
+
+/** Render a track's channels in a Web Worker; the page only wraps them in AudioBuffers. */
+function renderInWorker(sampleRate: number, track: MusicTrack): Promise<Float32Array[]> {
   return new Promise((resolve, reject) => {
-    let w: Worker | null = null;
+    const w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
     const done = (fn: () => void) => {
       clearTimeout(timer);
-      try {
-        w?.terminate();
-      } catch {
-        /* ignore */
-      }
+      w.terminate();
       fn();
     };
-    const timer = setTimeout(() => done(() => reject(new Error('music worker timeout'))), 4000);
-    try {
-      w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
-      w.onmessage = (e) => done(() => resolve(e.data));
-      w.onerror = (e) => done(() => reject(e));
-      w.onmessageerror = (e) => done(() => reject(e));
-      w.postMessage({ sampleRate, track });
-    } catch (e) {
-      done(() => reject(e));
-    }
+    const timer = setTimeout(() => done(() => reject(new WorkerTimeout('music worker timeout'))), WORKER_MS);
+    const fail = (e: Event) => done(() => reject(e));
+    w.onmessage = (e: MessageEvent<Float32Array[]>) => done(() => resolve(e.data));
+    w.onerror = fail;
+    w.onmessageerror = fail;
+    w.postMessage({ sampleRate, track });
   });
 }
 
-/** Synthesise in a Web Worker (keeps taps/frames smooth), add reverb on the audio thread. */
+/** The tracks are lowpassed below ~5.5 kHz, so 22.05 kHz loses nothing audible and halves memory and synthesis time. */
 const MUSIC_RATE = 22050;
 
-async function renderTrack(sampleRate: number, track: MusicTrack): Promise<Stems> {
+async function renderTrack(ctx: BaseAudioContext, sampleRate: number, track: MusicTrack): Promise<Stems> {
   const music = await import('./music');
-  let dry: import('./music').DrySignal | undefined;
+  let chans: Float32Array[] | null = null;
   if (hasWorker()) {
     try {
-      dry = await synthInWorker(sampleRate, track);
-    } catch {
-      dry = undefined; // fall back to the main thread
+      chans = await renderInWorker(sampleRate, track);
+    } catch (e) {
+      if (e instanceof WorkerTimeout) throw e; // slow device: skip music rather than freeze the page
     }
   }
-  return music.renderMusicLoop(sampleRate, track, dry);
+  return music.toStems(ctx, chans ?? music.renderChannels(sampleRate, track), sampleRate);
 }
 
 /**
@@ -245,7 +241,7 @@ export class AudioManager {
 
   /** Start or stop the music loop to match enabled/volume. Safe to call often. */
   private syncMusic() {
-    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses && hasOfflineAudio();
+    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses;
     if (want === this.musicWanted) return;
     this.musicWanted = want;
     if (want) void this.startMusic();
@@ -259,11 +255,10 @@ export class AudioManager {
     const track = this.track;
     let pending = this.musicBuffers.get(track);
     if (!pending) {
-      // The tracks are lowpassed below ~5.5 kHz, so 22.05 kHz loses nothing audible and halves the
-      // loop's memory (base stereo + mono lead ≈ 14–16 MB instead of ~21 MB) and the synthesis time. The browser resamples on play.
-      // Falls back to the context rate if a browser rejects the lower rate.
-      pending = renderTrack(MUSIC_RATE, track)
-        .catch(() => renderTrack(ctx.sampleRate, track))
+      // Rendered at MUSIC_RATE (the browser resamples on play); falls back to the context rate if a
+      // browser rejects the lower rate. A worker timeout means a slow device: no music, no retry.
+      pending = renderTrack(ctx, MUSIC_RATE, track)
+        .catch((e) => (e instanceof WorkerTimeout ? null : renderTrack(ctx, ctx.sampleRate, track)))
         .catch(() => null);
       this.musicBuffers.set(track, pending);
     }

@@ -420,6 +420,15 @@ h1[tabindex='-1']:focus {
   opacity: 0.75;
 }
 
+.home__news {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 .home__stats {
   display: flex;
   justify-content: center;
@@ -470,6 +479,66 @@ h1[tabindex='-1']:focus {
   padding: var(--sp-3) var(--sp-4) calc(var(--safe-bottom) + var(--sp-6));
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+}
+
+/* Track switcher: Campaign / Round Logs / Workshop Rules */
+.level-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 2px;
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+}
+
+.level-tabs [role='tab'] {
+  min-height: var(--touch);
+  padding: 4px var(--sp-1);
+  border-radius: calc(var(--radius) - 3px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.level-tabs [role='tab'][aria-selected='true'] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.level-tabs__label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.level-tabs__sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 18px;
+  font-size: 12px;
+}
+
+.level-tabs [role='tab']:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Plain-text "New" pill (never colour alone) */
+.badge-new {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
 }
 
 .levels__summary {
@@ -533,11 +602,84 @@ h1[tabindex='-1']:focus {
 }
 
 .level-tile--current {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  /* Thicker edge, not just a hue change (WCAG 1.4.1). */
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  border-width: 2px;
 }
 
 .level-tile--locked {
   opacity: 0.45;
+}
+
+.category__count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.category__stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Boss plank: a full-width row with a heavier border, a trophy and the words "Boss plank" (never colour alone). */
+.level-tile--boss {
+  grid-column: 1 / -1;
+  aspect-ratio: auto;
+  display: grid;
+  grid-template: 'top top' auto 'shape name' 1fr 'shape stars' 1fr / 96px 1fr;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  min-height: 112px;
+  text-align: left;
+  border: 2px solid var(--accent);
+}
+
+.level-tile--boss .level-tile__top {
+  grid-area: top;
+}
+
+.level-tile--boss .level-tile__shape {
+  grid-area: shape;
+  width: 100%;
+  height: 64px;
+  align-self: center;
+}
+
+.level-tile--boss .level-tile__shape svg {
+  max-height: 64px;
+}
+
+.level-tile--boss .level-tile__name {
+  grid-area: name;
+  align-self: end;
+  font-size: 17px;
+}
+
+.level-tile--boss > :last-child {
+  grid-area: stars;
+  align-self: start;
+  justify-self: start;
+}
+
+.level-tile__boss {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.level-tile__boss svg {
+  color: var(--accent);
 }
 
 .level-tile__num {
@@ -800,20 +942,36 @@ h1[tabindex='-1']:focus {
   transition: color var(--dur-2);
 }
 
+.tool-switch .tool-switch__new {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  font-size: 10px;
+  line-height: 14px;
+  padding: 0 5px;
+}
+
+/* The tool the coach mark asks for: an outline, so it is visible without colour or motion. */
+.tool-switch button[data-coach] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .tool-switch button[aria-pressed='true'] {
   color: var(--bg);
 }
 
-/* Narrow screens, 4+ tools: icons only; the text stays for screen readers */
-@media (max-width: 359px) {
-  .tool-switch--many .tool-switch__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+/* 4+ tools: icon above a small label, so five fit side by side from 360px */
+.tool-switch--many button {
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+.tool-switch--many .tool-switch__new {
+  top: 1px;
+  right: 2px;
 }
 
 .toolbar {
@@ -1260,4 +1418,23 @@ h1[tabindex='-1']:focus {
 .home__tile:active {
   transform: scale(0.97);
   background: var(--bg-3);
+}
+
+/* Completion sheet: the primary actions stay pinned to the bottom of the scrolling sheet. */
+.complete__extras {
+  margin-top: var(--sp-5);
+  flex-wrap: wrap;
+}
+.complete__extras > * {
+  min-width: 7.5rem; /* three buttons wrap instead of clipping on narrow phones */
+}
+.complete__actions {
+  position: sticky;
+  bottom: calc(-1 * (var(--safe-bottom) + var(--sp-5)));
+  margin: var(--sp-4) calc(-1 * (var(--safe-right) + var(--sp-5))) calc(-1 * (var(--safe-bottom) + var(--sp-5)))
+    calc(-1 * (var(--safe-left) + var(--sp-5)));
+  padding: var(--sp-3) calc(var(--safe-right) + var(--sp-5)) calc(var(--safe-bottom) + var(--sp-5))
+    calc(var(--safe-left) + var(--sp-5));
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
 }

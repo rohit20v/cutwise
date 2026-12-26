@@ -1,9 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { snap } from './shots';
 
 const KEY = 'cutwise.progress.v1';
-const SHOTS = '/tmp/v07-shop';
-mkdirSync(SHOTS, { recursive: true });
 
 async function seed(page: Page, meta: object = {}, settings: object = {}) {
   await page.addInitScript(
@@ -52,9 +50,9 @@ test('a purchased theme applies live and the reveal screenshots in dark and ligh
     await expect(reveal).toContainText('New theme');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await page.waitForTimeout(450);
-    await page.screenshot({ path: `${SHOTS}/${shot}.png` });
+    await snap(page, `shop-${shot}.png`);
     await page.waitForTimeout(1000);
-    await page.screenshot({ path: `${SHOTS}/${shot}-settled.png` });
+    await snap(page, `shop-${shot}-settled.png`);
     await reveal.getByRole('button', { name: 'Nice!' }).click();
   };
   await buy('Nordic birch', 'nordic', 'nordic-light');

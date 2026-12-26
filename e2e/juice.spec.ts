@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { snap } from './shots';
 
 /** Game "moments": perfect-cut feedback and the counted-up completion sheet. */
 
@@ -8,7 +8,6 @@ type DebugWindow = Window & { __cutwise?: { engine: { level: { id: string } }; r
 
 const PROGRESS_KEY = 'cutwise.progress.v1';
 const done = { completed: true, stars: 3, bestCuts: 1, bestScore: 900, bestWastePct: 0, plays: 1 };
-const SHOTS = '/tmp/juice';
 
 const test = base.extend<{ errors: string[] }>({
   errors: async ({ page }, use) => {
@@ -55,7 +54,6 @@ async function playPerfect(page: Page, afterCuts?: () => Promise<void>) {
 
 test('perfect cuts: first is silent in the label, second shows "Perfect ×2"', async ({ page, errors }) => {
   void errors;
-  mkdirSync(SHOTS, { recursive: true });
   await openThreeStrips(page);
   await drag(page, [4.5, 13], [4.5, 17]);
   await expect(page.getByTestId('live-region')).toContainText('Perfect cut');
@@ -63,13 +61,12 @@ test('perfect cuts: first is silent in the label, second shows "Perfect ×2"', a
   await drag(page, [7.5, 13], [7.5, 17]);
   const label = page.getByText('Perfect ×2');
   await expect(label).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/perfect-${test.info().project.name}.png` });
+  await snap(page, `juice-perfect-${test.info().project.name}.png`);
   await expect(label).toBeHidden({ timeout: 3000 });
 });
 
 test('completion sheet counts the score up and lands the stars', async ({ page, errors }) => {
   void errors;
-  mkdirSync(SHOTS, { recursive: true });
   await openThreeStrips(page);
   await playPerfect(page);
   const dialog = page.getByRole('dialog', { name: 'Level complete' });
@@ -80,7 +77,7 @@ test('completion sheet counts the score up and lands the stars', async ({ page, 
   await expect(dialog.getByTestId('score')).toHaveText(final!, { timeout: 4000 });
   await expect(dialog.getByRole('img', { name: '3 of 3 stars' })).toBeVisible();
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${SHOTS}/completion-${test.info().project.name}.png` });
+  await snap(page, `juice-completion-${test.info().project.name}.png`);
 });
 
 test.describe('reduced motion', () => {

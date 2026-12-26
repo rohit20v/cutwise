@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { CHAPTERS } from '../../src/game/levels/levelTypes';
 import { LEVELS } from '../../src/game/levels/levelRegistry';
 import { applyCompletion, baseChips, REPLAY_CHIPS, streakBonus } from '../../src/game/meta/rewards';
-import { emptyMeta } from '../../src/game/meta/state';
+import { emptyMeta, sanitizeMeta } from '../../src/game/meta/state';
 import { ctx } from './helpers';
 
 const D = '2026-01-02';
@@ -82,5 +83,85 @@ describe('rewards', () => {
     expect(last).toContain('chapter-apprentice');
     expect(last).toContain('unaided');
     expect(m.unaided).toHaveLength(10);
+  });
+
+  describe('chapter bonus', () => {
+    const boss = CHAPTERS[0].boss;
+    const cleared = LEVELS.slice(0, 9).map((l) => l.id);
+
+    it('pays once, on the first clear of the boss, and records it', () => {
+      const base = emptyMeta(cleared);
+      const plain = applyCompletion(base, ctx({ levelId: LEVELS[0].id }), D).rewards.chips; // a replay, for scale
+      expect(plain).toBe(REPLAY_CHIPS);
+      const first = applyCompletion(base, ctx({ levelId: boss }), D);
+      expect(first.rewards.chapter).toEqual({ id: 'apprentice', title: CHAPTERS[0].title, number: 1, bonus: CHAPTERS[0].bonus });
+      expect(first.rewards.chips).toBe(baseChips(ctx({ levelId: boss }), true) + streakBonus(1) + CHAPTERS[0].bonus);
+      expect(first.meta.chapters).toEqual(['apprentice']);
+      const again = applyCompletion(first.meta, ctx({ levelId: boss }), D);
+      expect(again.rewards.chapter).toBeNull();
+      expect(again.rewards.chips).toBe(REPLAY_CHIPS);
+      expect(again.meta.chapters).toEqual(['apprentice']);
+    });
+
+    it('does not pay again when the chapter was recorded but the clear was lost, nor for non-boss levels', () => {
+      const m = { ...emptyMeta(cleared), chapters: ['apprentice'] };
+      expect(applyCompletion(m, ctx({ levelId: boss }), D).rewards.chapter).toBeNull();
+      expect(applyCompletion(emptyMeta(), ctx({ levelId: LEVELS[0].id }), D).rewards.chapter).toBeNull();
+    });
+
+    it('existing players who already cleared the boss get no windfall', () => {
+      const old = emptyMeta([...cleared, boss]);
+      expect(applyCompletion(old, ctx({ levelId: boss }), D).rewards.chapter).toBeNull();
+    });
+
+    it('is not paid by other modes or custom levels', () => {
+      expect(applyCompletion(emptyMeta(cleared), ctx({ levelId: boss, mode: 'commission' }), D).rewards.chapter).toBeNull();
+      expect(applyCompletion(emptyMeta(cleared), ctx({ levelId: boss, mode: 'custom' }), D).rewards.chapter).toBeNull();
+    });
+
+    it('sanitises saved chapters (known ids only, deduplicated)', () => {
+      const raw = { ...emptyMeta(), chapters: ['master', 'master', 'nope', 7] };
+      expect(sanitizeMeta(raw, []).chapters).toEqual(['master']);
+      expect(sanitizeMeta({ ...emptyMeta(), chapters: undefined }, []).chapters).toEqual([]);
+    });
+  });
+
+  describe('streak milestone', () => {
+    const run = (n: number) => {
+      let m = emptyMeta();
+      const hits: (number | null)[] = [];
+      for (let i = 0; i < n; i++) {
+        const r = applyCompletion(m, ctx({ levelId: LEVELS[i].id }), D);
+        m = r.meta;
+        hits.push(r.rewards.streakMilestone);
+      }
+      return { m, hits };
+    };
+
+    it('fires at 7 and 14 in a row, nowhere else', () => {
+      const { hits } = run(15);
+      expect(hits.map((h, i) => (h ? i + 1 : 0)).filter(Boolean)).toEqual([7, 14]);
+      expect(hits[6]).toBe(7);
+    });
+
+    it('fires once per length: re-reaching 7 after a reset is not a new best', () => {
+      const { m } = run(8);
+      const lost = applyCompletion(m, ctx({ levelId: LEVELS[8].id, result: { stars: 2 } }), D).meta;
+      expect(lost.streak).toBe(0);
+      let cur = lost;
+      let fired = 0;
+      for (let i = 9; i < 16; i++) {
+        const r = applyCompletion(cur, ctx({ levelId: LEVELS[i].id }), D);
+        cur = r.meta;
+        if (r.rewards.streakMilestone) fired++;
+      }
+      expect(cur.streak).toBe(7);
+      expect(fired).toBe(0);
+    });
+
+    it('replays and lost streaks never fire', () => {
+      const { m } = run(7);
+      expect(applyCompletion(m, ctx({ levelId: LEVELS[0].id }), D).rewards.streakMilestone).toBeNull();
+    });
   });
 });

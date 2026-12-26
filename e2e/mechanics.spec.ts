@@ -52,9 +52,18 @@ async function seed(page: Page, xp: number, completeWorkshop: boolean) {
   );
 }
 
+/** Level select → the Workshop Rules tab (side tracks show one at a time). */
+async function openWorkshopTrack(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All levels' }).click();
+  await page.getByRole('tab', { name: /Workshop Rules/ }).click();
+  return page.getByRole('region', { name: 'Workshop Rules' });
+}
+
 async function openLevel(page: Page, label: string, id: string) {
   await page.goto('/');
   await page.getByRole('button', { name: 'All levels' }).click();
+  await page.getByRole('tab', { name: /Workshop Rules/ }).click();
   await page.getByRole('button', { name: new RegExp(`^Level ${label}, `) }).click();
   await page.waitForFunction((lid) => (window as DebugWindow).__cutwise?.engine.level.id === lid, id);
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
@@ -88,9 +97,8 @@ const state = (page: Page) =>
 
 test('level select: the Workshop Rules track is locked until workshop rank 3', async ({ page, errors }) => {
   void errors;
-  await page.goto('/');
-  await page.getByRole('button', { name: 'All levels' }).click();
-  const section = page.getByRole('region', { name: 'Workshop Rules' });
+  const section = await openWorkshopTrack(page);
+  await expect(page.getByRole('tab', { name: /Workshop Rules.*Rank 3.*locked/ })).toBeVisible();
   await expect(section).toContainText('Reach rank 3 in the Workshop');
   const tiles = section.getByRole('button', { name: /^Level W\d+, / });
   await expect(tiles).toHaveCount(WORKSHOP_IDS.length);
@@ -100,9 +108,7 @@ test('level select: the Workshop Rules track is locked until workshop rank 3', a
 test('level select: at a high rank the track opens; tools beyond the rank stay locked', async ({ page, errors }) => {
   void errors;
   await seed(page, 160, false); // rank 3: jigsaw yes, chisel (5) and glue (7) no
-  await page.goto('/');
-  await page.getByRole('button', { name: 'All levels' }).click();
-  const section = page.getByRole('region', { name: 'Workshop Rules' });
+  const section = await openWorkshopTrack(page);
   await expect(section).not.toContainText('Reach rank 3');
   await expect(section).toContainText('More at rank 5 and 7');
   await expect(section.getByRole('button', { name: 'Level W1, Wave' })).toBeEnabled();

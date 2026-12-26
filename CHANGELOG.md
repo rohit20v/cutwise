@@ -5,10 +5,42 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 ## Planned / Future (not scheduled yet)
 
 - **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
+- **Native file sharing:** add `@capacitor/share` + `@capacitor/filesystem` so the result card shares as an image inside the iOS/Android apps (the web share sheet handles it in browsers; native WebViews fall back to a download).
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.7.0 (polish)
+## [Unreleased] — 0.9.0 (tools in the campaign, 60 levels)
+
+### Added
+- **Chapter 5 · The Tool Wall (41–50):** one coached level each for the jigsaw, chisel and glue, then levels that combine them; boss "The Gatehouse".
+- **Chapter 6 · Timber Yard (51–60):** grain, knots, two-sided boards and extra boards, mixed with the tools; new campaign finale "The Timber Yard".
+- **Tool coaching:** first time a tool appears, a coach mark points at it and then explains the gesture; untried tools show a "New" badge.
+- **Level select tracks:** Campaign / Round Logs / Workshop Rules tabs (locked tabs say why); Home flags newly unlocked side tracks; rank-up offers "Try it in Workshop Rules".
+- Five tools fit the tool switch from 360 px (icon above label).
+
+### Changed
+- **Harder bosses:** chapter 1's boss is now "Chimney Cottage" (difficulty 5) and chapter 3's "Gusseted Bookends" (8); same ids, so saves keep working.
+- **Chisel levels validate strictly:** a skipped notch can no longer pass as "close enough" (coverage tolerance stays below half a notch).
+- The desktop cutting-plans background draws every board of multi-board levels.
+
+## 0.8.0 (chapters, sharing, colour-safe)
+
+### Fixed
+- **Music freeze on phones:** the music loop used to finish rendering on the main thread (and fell back to synthesising there if the worker took over 4 s), freezing the game for a moment when music started. Now everything — synthesis, reverb (FFT convolution, matching the old ConvolverNode output to −54 dB), mix and loudness — runs in the Web Worker; the page only wraps the result in AudioBuffers. A very slow device skips music instead of freezing.
+- **Theme flash on start:** the saved theme is applied before first paint (tiny `public/theme-boot.js`, since the CSP forbids inline scripts) and re-applied in a layout effect.
+
+### Added
+- **Chapters:** the 40 levels form 4 chapters (Apprentice Bench, Joiner's Row, Craftsman's Loft, Master's Hall); levels 10/20/30/40 are boss planks (full-width tile, "Boss plank" eyebrow). Level ids and saves unchanged.
+- **Milestones on the completion sheet:** chapter complete (one-time bonus chips), rank up (with what it unlocked), every 7 three-star clears in a row.
+- **Share your result:** a themed 1080×1350 image of the solved board, stars and stats through the native share sheet (download fallback). Loaded only when tapped.
+- **Colour-safe board** (Settings → Accessibility, off by default): hatching, ✓ badges, corner marks and Okabe-Ito colours so no board state relies on hue.
+- Completion sheet: "Next level" stays pinned at the bottom.
+
+### Changed
+- E2E design screenshots are opt-in: `SHOTS=/tmp/cutwise-shots npx playwright test`.
+- The old "Tea Break" chapter (and its achievement) is gone with the new chapter layout.
+
+## 0.7.0 (polish)
 
 ### Fixed
 - **No sound on iPhone:** iOS put Web Audio on the "ambient" session, which the silent switch mutes. The game now asks for the media session (`navigator.audioSession`, or a looping silent `<audio>` on older iOS). Side effect: like any media, it pauses other apps' music while CUTWISE plays sound.
