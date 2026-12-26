@@ -533,11 +533,84 @@ h1[tabindex='-1']:focus {
 }
 
 .level-tile--current {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  /* Thicker edge, not just a hue change (WCAG 1.4.1). */
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  border-width: 2px;
 }
 
 .level-tile--locked {
   opacity: 0.45;
+}
+
+.category__count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.category__stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Boss plank: a full-width row with a heavier border, a trophy and the words "Boss plank" (never colour alone). */
+.level-tile--boss {
+  grid-column: 1 / -1;
+  aspect-ratio: auto;
+  display: grid;
+  grid-template: 'top top' auto 'shape name' 1fr 'shape stars' 1fr / 96px 1fr;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  min-height: 112px;
+  text-align: left;
+  border: 2px solid var(--accent);
+}
+
+.level-tile--boss .level-tile__top {
+  grid-area: top;
+}
+
+.level-tile--boss .level-tile__shape {
+  grid-area: shape;
+  width: 100%;
+  height: 64px;
+  align-self: center;
+}
+
+.level-tile--boss .level-tile__shape svg {
+  max-height: 64px;
+}
+
+.level-tile--boss .level-tile__name {
+  grid-area: name;
+  align-self: end;
+  font-size: 17px;
+}
+
+.level-tile--boss > :last-child {
+  grid-area: stars;
+  align-self: start;
+  justify-self: start;
+}
+
+.level-tile__boss {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.level-tile__boss svg {
+  color: var(--accent);
 }
 
 .level-tile__num {
@@ -1260,4 +1333,19 @@ h1[tabindex='-1']:focus {
 .home__tile:active {
   transform: scale(0.97);
   background: var(--bg-3);
+}
+
+/* Completion sheet: the primary actions stay pinned to the bottom of the scrolling sheet. */
+.complete__extras {
+  margin-top: var(--sp-5);
+}
+.complete__actions {
+  position: sticky;
+  bottom: calc(-1 * (var(--safe-bottom) + var(--sp-5)));
+  margin: var(--sp-4) calc(-1 * (var(--safe-right) + var(--sp-5))) calc(-1 * (var(--safe-bottom) + var(--sp-5)))
+    calc(-1 * (var(--safe-left) + var(--sp-5)));
+  padding: var(--sp-3) calc(var(--safe-right) + var(--sp-5)) calc(var(--safe-bottom) + var(--sp-5))
+    calc(var(--safe-left) + var(--sp-5));
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
 }

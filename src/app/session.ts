@@ -5,7 +5,7 @@
  */
 import type { ComponentType } from 'react';
 import type { GameEngine } from '../game/engine/GameEngine';
-import { getLevel, levelLabel, nextLevel } from '../game/levels/levelRegistry';
+import { bossChapter, getLevel, levelLabel, nextLevel } from '../game/levels/levelRegistry';
 import type { LevelDef } from '../game/levels/levelTypes';
 import type { PlayMode, Rewards } from '../game/meta/meta';
 import { progress } from '../game/progression/ProgressManager';
@@ -36,7 +36,7 @@ export interface GameSession {
 /** What a level start needs: the level, its display label and the session around it. */
 export interface GameStart {
   level: LevelDef;
-  /** Eyebrow above the level name, e.g. "Level 12", "Commission 4", "Round 3". */
+  /** Eyebrow above the level name, e.g. "Level 12", "Boss plank · Level 10", "Commission 4", "Round 3". */
   label: string;
   session: GameSession;
 }
@@ -80,7 +80,7 @@ export function campaignStart(levelId: string, nav: { play: (id: string) => void
   const next = nextLevel(levelId);
   return {
     level,
-    label: `Level ${levelLabel(levelId)}`,
+    label: `${bossChapter(levelId) ? 'Boss plank · ' : ''}Level ${levelLabel(levelId)}`,
     session: {
       mode: 'campaign',
       complete: (engine) => {

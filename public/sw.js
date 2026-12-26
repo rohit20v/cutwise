@@ -1,9 +1,9 @@
 /* CUTWISE service worker — hand-written, no build step.
  * Navigations: network-first, falling back to the cached app shell.
  * Other same-origin GETs: stale-while-revalidate. */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `cutwise-${VERSION}`;
-const SHELL = ['./', './index.html'];
+const SHELL = ['./', './index.html', './theme-boot.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

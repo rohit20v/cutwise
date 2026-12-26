@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
 import { unionAll, regionsArea, intersect, multiToPC } from '../../src/game/geometry/boolean';
-import { ALL_LEVELS, LEVELS, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, bossChapter, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
 import { LOG_SIDES } from '../../src/game/levels/logShapes';
-import { BOARD, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
+import { BOARD, CHAPTERS, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
 import { runSolution, solutionCutChords } from '../../src/game/engine/solutionRunner';
 import { plankArea } from '../../src/game/engine/rules';
 import { TOOL_INFO } from '../../src/game/engine/tools';
@@ -17,6 +17,30 @@ describe('campaign', () => {
     expect(LEVELS.length).toBeGreaterThanOrEqual(15);
     expect(new Set(ALL_LEVELS.map((l) => l.id)).size).toBe(ALL_LEVELS.length);
     expect(chapters().reduce((n, c) => n + c.levels.length, 0)).toBe(LEVELS.length);
+  });
+
+  it('has four chapters of ten, each ending in its boss plank', () => {
+    expect(LEVELS).toHaveLength(40);
+    expect(chapters().map((c) => c.levels.length)).toEqual([10, 10, 10, 10]);
+    expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(4);
+    for (const { chapter, levels } of chapters()) {
+      expect(levels[levels.length - 1].id).toBe(chapter.boss);
+      expect(bossChapter(chapter.boss)).toBe(chapter);
+      expect(chapter.bonus).toBeGreaterThan(0);
+    }
+    expect(bossChapter('first-cut')).toBeUndefined();
+  });
+
+  it('every boss is the hardest level of its chapter', () => {
+    for (const { chapter, levels } of chapters()) {
+      const boss = levels[levels.length - 1];
+      expect(boss.difficulty, chapter.id).toBe(Math.max(...levels.map((l) => l.difficulty)));
+    }
+  });
+
+  it('keeps saved level ids and order stable (progress is keyed by id)', () => {
+    expect(LEVELS.map((l) => l.id).slice(0, 3)).toEqual(['first-cut', 'stack', 'turn']);
+    expect([9, 19, 29, 39].map((i) => LEVELS[i].id)).toEqual(['house', 'mitre-frame', 'bookends', 'grand-finale']);
   });
 
   it('follows the difficulty curve: rise 1–20, breather 21–25, rise again', () => {

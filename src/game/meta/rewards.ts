@@ -6,13 +6,16 @@
  * streak untouched, so grinding an easy level earns nothing worth farming. Custom (editor)
  * levels pay nothing at all.
  */
-import { ALL_LEVELS } from '../levels/levelRegistry';
+import { ALL_LEVELS, bossChapter } from '../levels/levelRegistry';
+import { CHAPTERS } from '../levels/levelTypes';
 import { unlockAchievements } from './achievements';
 import type { CompletionContext, Rewards } from './meta';
 import { rankForXp } from './rank';
 import type { MetaState } from './state';
 
 export const REPLAY_CHIPS = 3;
+/** Streak lengths that are celebrated (every multiple, once, when it is a new best). */
+export const STREAK_MILESTONE = 7;
 const REPLAY_XP = 5;
 const KNOWN = new Set(ALL_LEVELS.map((l) => l.id));
 
@@ -38,7 +41,7 @@ function baseXp(ctx: CompletionContext, first: boolean): number {
 export const streakBonus = (streak: number): number => (streak >= 2 ? Math.min(10, streak) : 0);
 
 export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: string): { meta: MetaState; rewards: Rewards } {
-  const none: Rewards = { chips: 0, xp: 0, rankUp: null, streak: meta.streak, streakBonus: 0, achievements: [] };
+  const none: Rewards = { chips: 0, xp: 0, rankUp: null, streak: meta.streak, streakBonus: 0, chapter: null, streakMilestone: null, achievements: [] };
   if (ctx.mode === 'custom') return { meta, rewards: none };
 
   const campaign = ctx.mode === 'campaign';
@@ -58,6 +61,10 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
   }
 
   const track = first && KNOWN.has(ctx.levelId);
+  const boss = track ? bossChapter(ctx.levelId) : undefined;
+  const chapter = boss && !meta.chapters.includes(boss.id) ? boss : undefined;
+  chips += chapter?.bonus ?? 0;
+  const milestone = fresh && streak > meta.bestStreak && streak % STREAK_MILESTONE === 0 ? streak : null;
   let next: MetaState = {
     ...meta,
     chips: Math.min(1e9, meta.chips + chips),
@@ -70,6 +77,7 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
       underPar: meta.stats.underPar + (fresh && result.underPar ? 1 : 0),
       commissions: meta.stats.commissions + (fresh && ctx.mode === 'commission' ? 1 : 0),
     },
+    chapters: chapter ? [...meta.chapters, chapter.id] : meta.chapters,
     cleared: track ? [...meta.cleared, ctx.levelId] : meta.cleared,
     unaided: track && ctx.hintsUsed === 0 ? [...meta.unaided, ctx.levelId] : meta.unaided,
   };
@@ -80,6 +88,9 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
   const to = rankForXp(next.xp);
   return {
     meta: next,
-    rewards: { chips, xp, rankUp: to > from ? { from, to } : null, streak, streakBonus: bonus, achievements: unlocked.unlocked },
+    rewards: { chips, xp, rankUp: to > from ? { from, to } : null, streak, streakBonus: bonus,
+      chapter: chapter ? { id: chapter.id, title: chapter.title, number: CHAPTERS.indexOf(chapter) + 1, bonus: chapter.bonus } : null,
+      streakMilestone: milestone,
+      achievements: unlocked.unlocked },
   };
 }

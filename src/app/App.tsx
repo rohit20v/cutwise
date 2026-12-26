@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
@@ -124,8 +124,8 @@ export function App() {
     refreshRentals();
   }, []);
 
-  // Visual theme (shop item, slot 'theme').
-  useEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
+  // Visual theme (shop item, slot 'theme'). Layout effect: applied before React's first paint.
+  useLayoutEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
 
   // Browsers only allow audio after a user gesture. iOS only honours some gesture types
   // (touchend/click, not pointerdown), so listen to all of them; the handlers stay attached

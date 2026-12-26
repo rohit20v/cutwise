@@ -1,5 +1,6 @@
 /** Persisted meta-progression state and its sanitiser (saved data is never trusted). */
 import { ALL_LEVELS } from '../levels/levelRegistry';
+import { CHAPTERS } from '../levels/levelTypes';
 import { clampInt, isRecord, own } from '../util/sanitize';
 import { ACHIEVEMENT_IDS } from './achievementIds';
 import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Item, type Slot } from './catalog';
@@ -19,6 +20,8 @@ export interface MetaState {
   cleared: string[];
   /** Subset of `cleared` that was first cleared without hints. */
   unaided: string[];
+  /** Chapters whose boss bonus was paid (once each). */
+  chapters: string[];
   /** Achievement id → date unlocked (YYYY-MM-DD). */
   achievements: Record<string, string>;
   /** Purchased item ids (defaults are always owned and not listed). */
@@ -50,6 +53,7 @@ export function emptyMeta(cleared: string[] = []): MetaState {
     stats: { zeroWaste: 0, underPar: 0, commissions: 0 },
     cleared,
     unaided: [],
+    chapters: [],
     achievements: {},
     owned: [],
     equipped: { ...DEFAULT_IDS },
@@ -73,6 +77,7 @@ const LEVEL_IDS: ReadonlySet<string> = new Set(ALL_LEVELS.map((l) => l.id));
 const OWNABLE_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.price > 0 || i.unlock?.kind === 'ads').map((i) => i.id));
 const AD_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'ads').map((i) => i.id));
 const RENTAL_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'rental').map((i) => i.id));
+const CHAPTER_IDS: ReadonlySet<string> = new Set(CHAPTERS.map((c) => c.id));
 const KNOWN_ACHIEVEMENTS: ReadonlySet<string> = new Set(ACHIEVEMENT_IDS);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -134,6 +139,7 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
     stats: { zeroWaste: int(own(st, 'zeroWaste')), underPar: int(own(st, 'underPar')), commissions: int(own(st, 'commissions')) },
     cleared,
     unaided: idList(own(raw, 'unaided'), new Set(cleared)),
+    chapters: idList(own(raw, 'chapters'), CHAPTER_IDS),
     achievements,
     owned,
     equipped,

@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import { snap } from './shots';
 
 /**
  * Modes: commissions, time attack and rush. Puzzles are generated, so tests solve them by
@@ -80,11 +81,11 @@ test('commission: open from home, solve through the engine, order is replaced', 
   await expect(orders).toHaveCount(3);
   const before = await orders.allTextContents();
 
-  await page.screenshot({ path: '/tmp/modes/hub.png' });
+  await snap(page, 'modes-hub.png');
   await orders.first().click();
   await engineReady(page);
   await expect(page.getByTestId('cuts')).toBeVisible();
-  await page.screenshot({ path: '/tmp/modes/commission.png' });
+  await snap(page, 'modes-commission.png');
   await solve(page);
 
   const dialog = page.getByRole('dialog', { name: 'Level complete' });
@@ -133,7 +134,7 @@ test('time attack: solving counts, time is up with result and saved best', async
   await expect(over.getByTestId('run-score')).toHaveText('1');
   const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
   expect(saved.timeAttackBest).toBe(1);
-  await page.screenshot({ path: '/tmp/modes/timesup.png' });
+  await snap(page, 'modes-timesup.png');
   await over.getByRole('button', { name: 'Play again' }).click();
   await engineReady(page);
   await expect(page.getByTestId('run-count')).toContainText('0');

@@ -44,3 +44,10 @@ export function unlocksAtRank(rank: number): string[] {
   for (const i of CATALOG) if (i.rank === rank && i.price > 0) out.push(i.name);
   return out;
 }
+
+/** Unlocks of every rank in (from, to], e.g. after a rank-up that skipped a level. */
+export function unlocksBetween(from: number, to: number): string[] {
+  const out: string[] = [];
+  for (let r = from + 1; r <= to; r++) out.push(...unlocksAtRank(r));
+  return out;
+}

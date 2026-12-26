@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { rankForXp } from '../../game/meta/rank';
-import { chapters, LEVELS, LOG_LEVELS, levelIndex, requiredRank, WORKSHOP_LEVELS, workshopUnlocked } from '../../game/levels/levelRegistry';
+import { bossChapter, chapters, getLevel, LEVELS, LOG_LEVELS, levelIndex, requiredRank, WORKSHOP_LEVELS, workshopUnlocked } from '../../game/levels/levelRegistry';
 import { LOG_TRACK, WORKSHOP_TRACK, type LevelDef } from '../../game/levels/levelTypes';
 import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
@@ -23,12 +23,13 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
     const lp = progress.level(l.id);
     const unlocked = workshopUnlocked(l.id, rank, completed) ?? progress.isUnlocked(l.id);
     const needsRank = !unlocked && requiredRank(l) > rank ? requiredRank(l) : 0;
+    const boss = bossChapter(l.id);
     return (
       <button
         key={l.id}
-        className={`level-tile ${unlocked ? '' : 'level-tile--locked'} ${l.id === current ? 'level-tile--current' : ''}`}
+        className={`level-tile ${boss ? 'level-tile--boss' : ''} ${unlocked ? '' : 'level-tile--locked'} ${l.id === current ? 'level-tile--current' : ''}`}
         disabled={!unlocked}
-        aria-label={`Level ${label}, ${l.name}${unlocked ? '' : ', locked'}${needsRank ? `, reach rank ${needsRank} in the Workshop` : ''}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}`}
+        aria-label={`Level ${label}, ${l.name}${boss ? ', boss plank' : ''}${unlocked ? '' : ', locked'}${needsRank ? `, reach rank ${needsRank} in the Workshop` : ''}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}`}
         aria-current={l.id === current ? 'true' : undefined}
         onClick={() => {
           audio.unlock();
@@ -38,6 +39,11 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
       >
         <span className="level-tile__top">
           <span className="level-tile__num tabular">{/^\d+$/.test(label) ? label.padStart(2, '0') : label}</span>
+          {boss && (
+            <span className="level-tile__boss" aria-hidden="true">
+              <Icon name="trophy" size={14} /> Boss plank
+            </span>
+          )}
           <DifficultyMeter value={l.difficulty} label={false} />
         </span>
         <span className="level-tile__shape">
@@ -86,22 +92,32 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
         </div>
       </div>
       <div className="levels__scroll">
-        {groups.map(({ chapter, levels }) => {
-          const completed = levels.filter((l) => progress.level(l.id).completed).length;
+        {groups.map(({ chapter, levels }, n) => {
+          const solved = levels.filter((l) => progress.level(l.id).completed).length;
+          const stars = levels.reduce((sum, l) => sum + progress.level(l.id).stars, 0);
+          const open = progress.isUnlocked(levels[0].id);
+          const prevBoss = n > 0 ? getLevel(groups[n - 1].chapter.boss) : undefined;
           return (
-            <section key={chapter.id} className="category">
+            <section key={chapter.id} className="category" aria-labelledby={`chapter-${chapter.id}`}>
               <div className="category__head">
                 <div>
-                  <h2>{chapter.title}</h2>
-                  <p className="category__blurb">{chapter.blurb}</p>
+                  <div className="eyebrow tabular">Chapter {n + 1}</div>
+                  <h2 id={`chapter-${chapter.id}`}>{chapter.title}</h2>
+                  <p className="category__blurb">{open || !prevBoss ? chapter.blurb : `Opens after the boss plank, ${prevBoss.name}`}</p>
                 </div>
-                <span className="eyebrow tabular">
-                  {completed}/{levels.length}
+                <span className="category__count tabular">
+                  <span>
+                    {solved}/{levels.length}
+                    <span className="sr-only"> solved</span>
+                  </span>
+                  <span className="category__stars">
+                    <Icon name="star" filled size={12} className="on" />
+                    {stars}/{levels.length * 3}
+                    <span className="sr-only"> stars</span>
+                  </span>
                 </span>
               </div>
-              <div className="level-grid">
-                {levels.map((l) => renderTile(l, String(LEVELS.indexOf(l) + 1)))}
-              </div>
+              <div className="level-grid">{levels.map((l) => renderTile(l, String(LEVELS.indexOf(l) + 1)))}</div>
             </section>
           );
         })}

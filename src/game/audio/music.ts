@@ -8,10 +8,11 @@
  *  - Dusk: ambient pad + kalimba in C, 64 BPM, chords every 2 bars:
  *    Cmaj7 – Am9 – Fmaj7 – G6 | Em7 – Am9 – Dm9 – G6 (→ Cmaj7), pentatonic kalimba hook.
  *
- * The composition is pure data (tested in node); rendering needs an OfflineAudioContext.
+ * The composition and the rendering are pure JS (tested in node, rendered in a Web Worker); only the
+ * final AudioBuffers need Web Audio.
  */
 
-import { makeAudioBuffer, renderOffline } from '../platform/support';
+import { makeAudioBuffer } from '../platform/support';
 
 export type TrackId = 'sawdust' | 'dusk';
 
@@ -437,15 +438,13 @@ function mixInto(L: Float32Array, R: Float32Array, bus: Float32Array, pan: numbe
   }
 }
 
-/** Exponentially decaying, stereo-decorrelated noise that darkens as it decays. */
-function impulseResponse(ctx: BaseAudioContext, seconds: number, seed: number): AudioBuffer {
-  const sr = ctx.sampleRate;
+/** Exponentially decaying, stereo-decorrelated noise that darkens as it decays. Two channels. */
+function impulseResponse(sr: number, seconds: number, seed: number): Float32Array[] {
   const len = Math.round(seconds * sr);
-  const ir = ctx.createBuffer(2, len, sr);
   const pre = Math.round(0.012 * sr);
-  for (let ch = 0; ch < 2; ch++) {
+  return [0, 1].map((ch) => {
     const rnd = mulberry32(seed + ch * 7919);
-    const d = ir.getChannelData(ch);
+    const d = new Float32Array(len);
     let lp = 0;
     for (let i = 0; i < len; i++) {
       const t = i / sr;
@@ -456,8 +455,82 @@ function impulseResponse(ctx: BaseAudioContext, seconds: number, seed: number): 
       const fadeEnd = Math.min(1, (len - i) / (0.05 * sr));
       d[i] = lp * Math.exp((-6.9 * t) / seconds) * fadeIn * fadeEnd;
     }
+    return d;
+  });
+}
+
+/** Web Audio's ConvolverNode IR normalisation (spec "normalizationScale"), so the mix matches what a ConvolverNode would give. */
+function irScale(chans: Float32Array[], sr: number): number {
+  let power = 0;
+  for (const c of chans) for (let i = 0; i < c.length; i++) power += c[i] * c[i];
+  power = Math.sqrt(power / (chans.length * chans[0].length));
+  if (!Number.isFinite(power) || power < 0.000125) power = 0.000125;
+  return (0.00125 / power) * (44100 / sr);
+}
+
+/** In-place iterative radix-2 FFT (n = re.length, a power of two). */
+function fft(re: Float64Array, im: Float64Array, inverse: boolean) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
   }
-  return ir;
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = ((inverse ? 2 : -2) * Math.PI) / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = i + k, b = a + half;
+        const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi;
+        re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = t;
+      }
+    }
+  }
+}
+
+/** FFT overlap-add convolution of `x` with each IR in `irs` (scaled by `k`), each output `x.length` long. */
+function convolve(x: Float32Array, irs: Float32Array[], k: number): Float32Array[] {
+  const m = irs[0].length;
+  let n = 1;
+  while (n < 2 * m) n <<= 1;
+  const step = n - m + 1;
+  const H = irs.map((h) => {
+    const re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < m; i++) re[i] = h[i] * k;
+    fft(re, im, false);
+    return { re, im };
+  });
+  const outs = irs.map(() => new Float32Array(x.length));
+  const xr = new Float64Array(n), xi = new Float64Array(n), yr = new Float64Array(n), yi = new Float64Array(n);
+  for (let s = 0; s < x.length; s += step) {
+    xr.fill(0);
+    xi.fill(0);
+    const end = Math.min(step, x.length - s);
+    for (let i = 0; i < end; i++) xr[i] = x[s + i];
+    fft(xr, xi, false);
+    H.forEach((h, c) => {
+      for (let i = 0; i < n; i++) {
+        yr[i] = xr[i] * h.re[i] - xi[i] * h.im[i];
+        yi[i] = xr[i] * h.im[i] + xi[i] * h.re[i];
+      }
+      fft(yr, yi, true);
+      const o = outs[c];
+      const lim = Math.min(n, x.length - s);
+      for (let i = 0; i < lim; i++) o[s + i] += yr[i] / n;
+    });
+  }
+  return outs;
 }
 
 /** Which stem a voice belongs to: the tune (melody / kalimba) is the lead, everything else the base. */
@@ -519,29 +592,26 @@ export interface MusicStems {
   lead: AudioBuffer;
 }
 
-export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: DrySignal): Promise<MusicStems> {
-  const { seconds } = TRACKS[track];
-  const sawdust = track === 'sawdust';
-  const loopLen = Math.round(seconds * sampleRate);
-  const total = loopLen + Math.round(TAIL * sampleRate);
-  const { L, R, lead } = dry ?? synthesizeDry(sampleRate, track);
+/** Reverb sends at ~11 kHz (the reverb only carries content below ~5 kHz). Pure JS: runs in the worker. */
+export interface Sends {
+  /** L+R averaged, decimated. */
+  base: Float32Array;
+  lead: Float32Array;
+  /** Decimation factor: 44.1/48 kHz → 4, 22.05 kHz → 2. */
+  D: number;
+}
 
-  // Space: the reverb only carries content below ~5 kHz, so the ConvolverNodes run in a quarter-rate
-  // OfflineAudioContext (a quarter of the cost) on decimated mono sends; the wet signal is
-  // interpolated back (Catmull-Rom) and the master lowpass removes what is left of the images.
-  // Keep the reverb context at ~11 kHz whatever the output rate (44.1/48 kHz → D=4, 22.05 kHz → D=2).
-  // One render, three output channels: base wet (stereo, stereo IR) and lead wet (mono, mono IR).
-  const D = sampleRate >= 32000 ? 4 : 2;
+const decimation = (sampleRate: number) => (sampleRate >= 32000 ? 4 : 2);
+
+export function reverbSends(dry: DrySignal, sampleRate: number): Sends {
+  const D = decimation(sampleRate);
+  const total = dry.L.length;
   const n4 = Math.ceil(total / D) + 1;
-  const OAC: typeof OfflineAudioContext =
-    globalThis.OfflineAudioContext ?? (globalThis as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
-  const ctx = new OAC(3, n4, sampleRate / D);
   // Triangle (box*box) decimation kernel; sums to 1 (the base send averages L+R).
   const TRI = D === 4 ? [1, 2, 3, 4, 3, 2, 1].map((w) => w / 16) : [1, 2, 1].map((w) => w / 4);
   const half = (TRI.length - 1) / 2;
   const send = (a: Float32Array, b?: Float32Array) => {
-    const buf = ctx.createBuffer(1, n4, sampleRate / D);
-    const sd = buf.getChannelData(0);
+    const sd = new Float32Array(n4);
     for (let j = 0; j < n4; j++) {
       let acc = 0;
       for (let k = 0; k < TRI.length; k++) {
@@ -550,50 +620,45 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
       }
       sd[j] = acc;
     }
-    return buf;
+    return sd;
   };
-  const ir = impulseResponse(ctx, 2.6, sawdust ? 101 : 202);
-  const irMono = ctx.createBuffer(1, ir.length, ir.sampleRate);
-  const m = irMono.getChannelData(0);
-  const i0 = ir.getChannelData(0), i1 = ir.getChannelData(1);
-  for (let i = 0; i < m.length; i++) m[i] = (i0[i] + i1[i]) * Math.SQRT1_2;
-  const merger = ctx.createChannelMerger(3);
-  merger.connect(ctx.destination);
-  const split = ctx.createChannelSplitter(2);
-  split.connect(merger, 0, 0);
-  split.connect(merger, 1, 1);
-  const wire = (buf: AudioBuffer, irb: AudioBuffer, to: AudioNode, out?: number) => {
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const verb = ctx.createConvolver();
-    verb.buffer = irb;
-    src.connect(verb);
-    if (out === undefined) verb.connect(to);
-    else verb.connect(to, 0, out);
-    src.start(0);
-  };
-  wire(send(L, R), ir, split);
-  wire(send(lead), irMono, merger, 2);
-  const rendered = await renderOffline(ctx);
-  const wet = sawdust ? 0.3 : 0.38;
+  return { base: send(dry.L, dry.R), lead: send(dry.lead), D };
+}
 
-  // Tone: dry + wet through a gentle master lowpass (tape-like), then wrap the tail onto the start.
+/** The reverb: base send through the stereo IR (→ 2 channels), lead send through its mono fold-down. Pure JS: runs in the worker. */
+export function reverbWet(sends: Sends, sampleRate: number, track: TrackId): Float32Array[] {
+  const rate = sampleRate / sends.D;
+  const ir = impulseResponse(rate, 2.6, track === 'sawdust' ? 101 : 202);
+  const mono = new Float32Array(ir[0].length);
+  for (let i = 0; i < mono.length; i++) mono[i] = (ir[0][i] + ir[1][i]) * Math.SQRT1_2;
+  return [...convolve(sends.base, ir, irScale(ir, rate)), ...convolve(sends.lead, [mono], irScale([mono], rate))];
+}
+
+/** Dry + wet through a gentle master lowpass (tape-like), tail wrapped onto the start, loudness normalised. Pure JS: runs in the worker. */
+export function finishLoop(dry: DrySignal, wetCh: Float32Array[], sampleRate: number, track: TrackId): Float32Array[] {
+  const sawdust = track === 'sawdust';
+  const loopLen = Math.round(TRACKS[track].seconds * sampleRate);
+  const total = dry.L.length;
+  const D = decimation(sampleRate);
+  const wet = sawdust ? 0.3 : 0.38;
   const cutoff = sawdust ? 5500 : 5000;
   const w0 = (2 * Math.PI * cutoff) / sampleRate;
   const alpha = Math.sin(w0) / (2 * 0.6);
   const cos = Math.cos(w0);
   const b0 = (1 - cos) / 2 / (1 + alpha), b1 = 2 * b0;
   const a1 = (-2 * cos) / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
-  const chans = [L, R, lead].map((dry, ch) => {
-    const w = rendered.getChannelData(ch);
+  const chans = [dry.L, dry.R, dry.lead].map((src, ch) => {
+    const w = wetCh[ch];
+    const n4 = w.length;
     const data = new Float32Array(loopLen);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (let i = 0, o = 0; i < total; i++) {
+      // The wet signal is interpolated back to full rate (Catmull-Rom); the lowpass removes the images.
       const j = (i / D) | 0;
       const t = (i - j * D) / D;
       const p0 = j > 0 ? w[j - 1] : 0, p1 = w[j], p2 = w[j + 1], p3 = j + 2 < n4 ? w[j + 2] : 0;
       const wv = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-      const x = dry[i] + wet * wv;
+      const x = src[i] + wet * wv;
       const y = b0 * (x + x2) + b1 * x1 - a1 * y1 - a2 * y2; // RBJ lowpass (b2 = b0)
       x2 = x1; x1 = x; y2 = y1; y1 = y;
       data[o] += y; // past the loop end the tail wraps onto the start
@@ -602,7 +667,7 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
     return data;
   });
 
-  // Loudness is normalised on the full mix (both stems, lead at full level), as the single loop was.
+  // Loudness is normalised on the full mix (both stems, lead at full level).
   const [bl, br, ld] = chans;
   let peak = 0;
   let sq = 0;
@@ -613,7 +678,17 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
   }
   const rms = Math.sqrt(sq / (2 * loopLen));
   const k = peak > 0 ? Math.min(TARGET_PEAK / peak, TARGET_RMS / Math.max(rms, 1e-9)) : 1;
-
   for (const d of chans) for (let i = 0; i < loopLen; i++) d[i] *= k;
-  return { base: makeAudioBuffer(ctx, [bl, br], sampleRate), lead: makeAudioBuffer(ctx, [ld], sampleRate) };
+  return chans;
+}
+
+/** Final [baseL, baseR, lead] channels → the two looping stems. */
+export function toStems(ctx: BaseAudioContext, chans: Float32Array[], sampleRate: number): MusicStems {
+  return { base: makeAudioBuffer(ctx, [chans[0], chans[1]], sampleRate), lead: makeAudioBuffer(ctx, [chans[2]], sampleRate) };
+}
+
+/** The whole CPU-heavy pipeline → final [baseL, baseR, lead] channels. Pure JS: the worker runs this. */
+export function renderChannels(sampleRate: number, track: TrackId): Float32Array[] {
+  const dry = synthesizeDry(sampleRate, track);
+  return finishLoop(dry, reverbWet(reverbSends(dry, sampleRate), sampleRate, track), sampleRate, track);
 }

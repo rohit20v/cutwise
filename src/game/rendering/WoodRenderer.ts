@@ -3,6 +3,7 @@
  * rotating and flipping only change the container transform, so the grain travels with the
  * piece (a flipped piece shows its mirrored grain under a back-face tint).
  */
+import { SAFE } from '../a11y/colorSafe';
 import { textureKeyFor } from '../meta/cosmetics';
 import { boardTheme } from '../themes/themes';
 import { Container, Graphics, Matrix, Texture } from 'pixi.js';
@@ -47,6 +48,10 @@ export class PieceView {
   private shadow = new Graphics();
   private side = new Graphics();
   private readonly piece: Piece;
+  /** Colour-safe mode: non-hue cues (✓ badge, corner squares, hatching on the back face). */
+  private safe = false;
+  private badge: Graphics | null = null;
+  private backHatch: Graphics | null = null;
   // Cheap change detection (no string keys).
   private hasState = false;
   private lSelected = false;
@@ -233,6 +238,7 @@ export class PieceView {
     this.under.angle = rot;
     this.under.scale.x = sxFlip;
     this.back.visible = flip;
+    this.placeBadge();
     // Offsets are world-aligned: counter-rotate (and un-mirror) them into the piece frame.
     const rad = (-rot * Math.PI) / 180;
     const cos = Math.cos(rad);
@@ -269,20 +275,92 @@ export class PieceView {
       // Only on pieces the solution stroke fully crosses (i.e. pieces it actually cuts).
       for (const ch of linePolygonChords(this.piece.shape, a, b)) {
         if (ch.t0 < -0.02 || ch.t1 > 1.02) continue;
-        dashed(g, ch.p0, ch.p1, 0.18, 0.12);
+        dashed(g, ch.p0, ch.p1, this.safe ? 0.28 : 0.18, 0.12);
       }
     }
-    if (vs.hintLines.length) g.stroke({ width: 0.05, color: boardTheme().accent, alpha: 0.95, cap: 'round' });
-    if (vs.solved && vs.fitted) {
-      g.poly(pts, true).fill({ color: 0x8fbf7f, alpha: 0.12 });
-      g.poly(pts, true).stroke({ width: 0.05, color: 0xb8e0a5, alpha: 0.7, alignment: 1 });
-    } else if (vs.fitted) {
-      g.poly(pts, true).stroke({ width: 0.05, color: 0xa9d394, alpha: 0.75, alignment: 1 });
+    const safe = this.safe;
+    const accent = safe ? SAFE.accent : boardTheme().accent;
+    if (vs.hintLines.length) g.stroke({ width: safe ? 0.075 : 0.05, color: accent, alpha: 0.95, cap: 'round' });
+    if (safe) this.drawSafeState(g, pts, vs);
+    else {
+      if (vs.solved && vs.fitted) {
+        g.poly(pts, true).fill({ color: 0x8fbf7f, alpha: 0.12 });
+        g.poly(pts, true).stroke({ width: 0.05, color: 0xb8e0a5, alpha: 0.7, alignment: 1 });
+      } else if (vs.fitted) {
+        g.poly(pts, true).stroke({ width: 0.05, color: 0xa9d394, alpha: 0.75, alignment: 1 });
+      }
+      if (vs.selected) {
+        g.poly(pts, true).stroke({ width: 0.06, color: boardTheme().select, alpha: 1, alignment: 0, join: 'round' });
+      }
     }
-    if (vs.selected) {
-      g.poly(pts, true).stroke({ width: 0.06, color: boardTheme().select, alpha: 1, alignment: 0, join: 'round' });
+    if (this.badge) {
+      this.badge.visible = safe && vs.fitted;
     }
     return true;
+  }
+
+  /** Colour-safe overlay: fitted = thick solid blue edge + ✓ badge; selected = thick yellow edge + corner squares. */
+  private drawSafeState(g: Graphics, pts: number[], vs: PieceVisualState) {
+    if (vs.fitted) {
+      if (vs.solved) g.poly(pts, true).fill({ color: SAFE.fitted, alpha: 0.18 });
+      g.poly(pts, true).stroke({ width: 0.1, color: SAFE.ink, alpha: 0.6, alignment: 1, join: 'round' });
+      g.poly(pts, true).stroke({ width: 0.075, color: SAFE.fitted, alpha: 1, alignment: 1, join: 'round' });
+    }
+    if (vs.selected) {
+      g.poly(pts, true).stroke({ width: 0.15, color: SAFE.ink, alpha: 0.75, alignment: 0, join: 'round' });
+      g.poly(pts, true).stroke({ width: 0.09, color: SAFE.select, alpha: 1, alignment: 0, join: 'round' });
+      const r = 0.1;
+      for (let i = 0; i < pts.length; i += 2) {
+        g.rect(pts[i] - r, pts[i + 1] - r, r * 2, r * 2).fill({ color: SAFE.select }).stroke({ width: 0.03, color: SAFE.ink });
+      }
+    }
+  }
+
+  /** Counter-rotate / un-mirror the ✓ badge so it always reads upright. */
+  private placeBadge() {
+    const b = this.badge;
+    if (!b || Number.isNaN(this.poseRot)) return;
+    b.angle = this.poseFlip ? this.poseRot : -this.poseRot;
+    b.scale.x = this.poseFlip ? -1 : 1;
+  }
+
+  /** Turn the colour-safe cues on/off for this piece (zero cost when off). */
+  setColorSafe(on: boolean) {
+    if (on === this.safe) return;
+    this.safe = on;
+    this.hasState = false; // force the overlay to redraw on the next update
+    if (on) {
+      const c = centroid(this.piece.shape);
+      const b = new Graphics();
+      const R = 0.27;
+      b.circle(0, 0, R).fill({ color: SAFE.ink, alpha: 0.88 }).stroke({ width: 0.04, color: SAFE.paper });
+      b.moveTo(-R * 0.45, 0).lineTo(-R * 0.1, R * 0.38).lineTo(R * 0.5, -R * 0.36).stroke({ width: 0.075, color: SAFE.paper, cap: 'round', join: 'round' });
+      b.position.set(c[0], c[1]);
+      b.visible = false;
+      this.badge = b;
+      this.container.addChild(b);
+      this.placeBadge();
+      // Back face (flipped piece): diagonal hatching on top of the tint, so it is not a shade difference alone.
+      const h = new Graphics();
+      const shape = this.piece.shape;
+      let minD = Infinity;
+      let maxD = -Infinity;
+      for (const [x, y] of shape) {
+        minD = Math.min(minD, x - y);
+        maxD = Math.max(maxD, x - y);
+      }
+      for (let d = Math.ceil(minD / 0.3) * 0.3; d < maxD; d += 0.3) {
+        for (const ch of linePolygonChords(shape, [d, 0], [d + 1, 1])) h.moveTo(ch.p0[0], ch.p0[1]).lineTo(ch.p1[0], ch.p1[1]);
+      }
+      h.stroke({ width: 0.035, color: 0x1a110a, alpha: 0.4 });
+      this.backHatch = h;
+      this.back.addChild(h);
+    } else {
+      this.badge?.destroy();
+      this.badge = null;
+      this.backHatch?.destroy();
+      this.backHatch = null;
+    }
   }
 
   destroy() {

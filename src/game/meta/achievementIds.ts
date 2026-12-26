@@ -13,7 +13,6 @@ export const ACHIEVEMENT_IDS: readonly string[] = [
   'swift',
   'chapter-apprentice',
   'chapter-journeyman',
-  'chapter-breather',
   'chapter-craftsman',
   'chapter-master',
   'unaided',

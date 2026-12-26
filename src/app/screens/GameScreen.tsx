@@ -19,6 +19,7 @@ import { plural } from '../format';
 import { preloadMeta, type GameStart } from '../session';
 import { hintsRemaining, spendFreeHint } from '../../game/meta/meta';
 import { AdBanner } from '../components/ads/AdBanner';
+import { ShareButton } from '../components/ShareButton';
 import { HintSheet } from '../components/ads/HintSheet';
 import { useSuppressAds } from '../components/ads/suppress';
 
@@ -511,6 +512,7 @@ export function GameScreen({ start }: { start: GameStart }) {
           exit={session.exit}
           onWatchReplay={() => startReplay('mine')}
           onWatchSolution={hintsAllowed ? () => startReplay('solution') : undefined}
+          share={<ShareButton engine={engine} level={level} label={label} announce={(t) => announce(t, 'share')} />}
         />
       )}
     </main>

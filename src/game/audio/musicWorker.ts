@@ -1,12 +1,13 @@
 /// <reference lib="webworker" />
 /**
- * Off-main-thread music synthesis. Receives { sampleRate, track }, returns the dry stems
- * (base L/R + mono lead) with their buffers transferred (zero-copy). Reverb + loop wrap happen
- * on the main thread via OfflineAudioContext (itself off-thread).
+ * Off-main-thread music rendering: synthesis, reverb (FFT convolution), mix and loudness all run here.
+ * Replies with the final [baseL, baseR, lead] channels, transferred (zero-copy); the page only wraps
+ * them in AudioBuffers.
  */
-import { synthesizeDry, type TrackId } from './music';
+import { renderChannels, type TrackId } from './music';
 
-self.onmessage = (e: MessageEvent<{ sampleRate: number; track: TrackId }>) => {
-  const dry = synthesizeDry(e.data.sampleRate, e.data.track);
-  (self as unknown as DedicatedWorkerGlobalScope).postMessage(dry, [dry.L.buffer, dry.R.buffer, dry.lead.buffer]);
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+scope.onmessage = (e: MessageEvent<{ sampleRate: number; track: TrackId }>) => {
+  const chans = renderChannels(e.data.sampleRate, e.data.track);
+  scope.postMessage(chans, chans.map((c) => c.buffer));
 };

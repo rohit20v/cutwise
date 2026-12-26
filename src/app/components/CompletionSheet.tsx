@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import type { Rewards } from '../../game/meta/meta';
 import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
-import { TOOL_INFO } from '../../game/engine/tools';
+import { RANK_TITLES, unlocksBetween } from '../../game/meta/rank';
 import { haptics } from '../../game/platform/haptics';
 import { useDialog } from '../../hooks/useDialog';
 import { prefersReducedMotion } from '../../hooks/motion';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { Medal } from './Medal';
 import '../../styles/juice.css';
 
@@ -27,7 +27,35 @@ const STAR_AT = 450;
 const STAR_GAP = 250;
 const REWARDS_AT = 1300;
 const REWARDS_MS = 700;
+const MOMENT_GAP = 450;
 const ACHIEVEMENT_GAP = 700;
+
+/** A milestone folded into the sheet: chapter complete, rank up, streak record. */
+interface Moment {
+  kind: 'chapter' | 'rank' | 'streak';
+  title: string;
+  detail: string;
+  /** What the badge shows: an icon, or the new rank number. */
+  badge: IconName | number;
+}
+
+function momentsOf(rw: Rewards | null): Moment[] {
+  if (!rw) return [];
+  const out: Moment[] = [];
+  if (rw.chapter) out.push({ kind: 'chapter', title: `Chapter ${rw.chapter.number} complete`, detail: `${rw.chapter.title} · +${rw.chapter.bonus} bonus chips`, badge: 'trophy' });
+  if (rw.rankUp) {
+    const unlocks = unlocksBetween(rw.rankUp.from, rw.rankUp.to);
+    out.push({
+      kind: 'rank',
+      title: `Rank ${rw.rankUp.to} · ${RANK_TITLES[rw.rankUp.to - 1]}`,
+      detail: unlocks.length ? `Unlocked: ${unlocks.join(', ')}` : 'Workshop rank up',
+      badge: rw.rankUp.to,
+    });
+  }
+  if (rw.streakMilestone) out.push({ kind: 'streak', title: `${rw.streakMilestone} in a row`, detail: 'A new best streak of three-star clears', badge: 'flame' });
+  return out;
+}
+
 
 /** Counts 0 → `to` with an ease-out; returns `to` immediately under reduced motion. */
 function useCountUp(to: number, delay: number, ms: number, reduced: boolean): number {
@@ -65,6 +93,7 @@ export function CompletionSheet({
   exit,
   onWatchReplay,
   onWatchSolution,
+  share,
 }: {
   level: LevelDef;
   levelLabel: string;
@@ -76,14 +105,19 @@ export function CompletionSheet({
   onWatchReplay?: () => void;
   /** Replay of the intended solution (shown when provided). */
   onWatchSolution?: () => void;
+  /** Share button (built by the game screen, which owns the engine). */
+  share?: ReactNode;
 }) {
   const r = info.result;
   const rw = info.rewards;
   const [reduced] = useState(prefersReducedMotion);
   const score = useCountUp(r.score, SCORE_AT, SCORE_MS, reduced);
   const chips = useCountUp(rw?.chips ?? 0, REWARDS_AT, REWARDS_MS, reduced);
-  const [shownAchievements, setShownAchievements] = useState(reduced ? (rw?.achievements.length ?? 0) : 0);
-  const unlocked = rw?.rankUp ? Object.values(TOOL_INFO).find((t) => t.rank === rw.rankUp!.to) : undefined;
+  const moments = useMemo(() => momentsOf(rw), [rw]);
+  // The chapter moment already says it; skip the matching "chapter complete" achievement row.
+  const achievements = useMemo(() => (rw?.achievements ?? []).filter((a) => a.id !== `chapter-${rw?.chapter?.id}`), [rw]);
+  const [shownAchievements, setShownAchievements] = useState(reduced ? achievements.length : 0);
+  const [heard, setHeard] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // Level is solved: there is nothing to "dismiss" back to, so Escape is deliberately ignored.
@@ -100,18 +134,20 @@ export function CompletionSheet({
       });
     }
     if (rw) {
-      let t = REWARDS_AT;
-      if (rw.chips > 0) at(t, () => audio.play('coin'));
-      if (rw.streak >= 2 && r.stars === 3) at(t, () => audio.play('streak'));
-      if (rw.rankUp) {
-        t += REWARDS_MS;
-        at(t, () => {
-          audio.play('rankup');
-          haptics.pattern('rankup');
+      const t = REWARDS_AT + REWARDS_MS;
+      if (rw.chips > 0) at(REWARDS_AT, () => audio.play('coin'));
+      if (rw.streak >= 2 && r.stars === 3 && !rw.streakMilestone) at(REWARDS_AT, () => audio.play('streak'));
+      moments.forEach((m, i) => {
+        at(t + i * MOMENT_GAP, () => {
+          if (m.kind === 'rank') audio.play('rankup');
+          else audio.play(m.kind === 'streak' ? 'streak' : 'achievement');
+          haptics.pattern(m.kind === 'rank' ? 'rankup' : m.kind === 'chapter' ? 'solve' : 'achievement');
         });
-      }
-      rw.achievements.forEach((_, i) =>
-        at(t + (i + 1) * ACHIEVEMENT_GAP, () => {
+        // Screen readers hear each moment as it lands (all at once under reduced motion).
+        at(reduced ? 0 : t + i * MOMENT_GAP, () => setHeard((n) => Math.max(n, i + 1)));
+      });
+      achievements.forEach((_, i) =>
+        at(t + moments.length * MOMENT_GAP + i * ACHIEVEMENT_GAP, () => {
           setShownAchievements((n) => Math.max(n, i + 1));
           audio.play('achievement');
           haptics.pattern('achievement');
@@ -119,7 +155,7 @@ export function CompletionSheet({
       );
     }
     return () => timers.forEach(window.clearTimeout);
-  }, [r.stars, rw]);
+  }, [r.stars, rw, moments, achievements, reduced]);
 
   const tap = (fn: () => void) => () => {
     audio.play('button');
@@ -175,15 +211,29 @@ export function CompletionSheet({
             )}
           </ul>
         )}
-        {rw?.rankUp && (
-          <p className="rank-up">
-            Workshop rank {rw.rankUp.to}
-            {unlocked && ` — ${unlocked.label} unlocked`}
-          </p>
+        {moments.length > 0 && (
+          <>
+            <ul className="moments" aria-label="Milestones">
+              {moments.map((m, i) => (
+                <li key={m.kind} className={`moment moment--${m.kind}`} style={{ '--at': `${REWARDS_AT + REWARDS_MS + i * MOMENT_GAP}ms` } as CSSProperties}>
+                  <span className="moment__badge tabular" aria-hidden="true">
+                    {typeof m.badge === 'number' ? m.badge : <Icon name={m.badge} size={22} />}
+                  </span>
+                  <span className="moment__text">
+                    <strong>{m.title}</strong>
+                    <span>{m.detail}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="sr-only" role="status">
+              {moments.slice(0, heard).map((m) => `${m.title}. ${m.detail}.`).join(' ')}
+            </p>
+          </>
         )}
-        {rw && rw.achievements.length > 0 && (
+        {achievements.length > 0 && (
           <div className="achievements" role="status">
-            {rw.achievements.slice(0, shownAchievements).map((a) => (
+            {achievements.slice(0, shownAchievements).map((a) => (
               <div key={a.id} className="achievement">
                 <Icon name="star" size={16} filled />
                 <div>
@@ -219,25 +269,28 @@ export function CompletionSheet({
         </div>
         <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
 
-        <div className="sheet__actions">
+        {(onWatchReplay || onWatchSolution || share) && (
+          <div className="sheet__row complete__extras">
+            {onWatchReplay && (
+              <button className="btn btn-ghost" onClick={tap(onWatchReplay)}>
+                <Icon name="play" size={16} /> My cuts
+              </button>
+            )}
+            {onWatchSolution && (
+              <button className="btn btn-ghost" onClick={tap(onWatchSolution)}>
+                <Icon name="play" size={16} /> Solution
+              </button>
+            )}
+            {share}
+          </div>
+        )}
+
+        {/* Pinned to the bottom of the sheet so "Next" stays in reach however many moments are above. */}
+        <div className="sheet__actions complete__actions">
           {next && (
             <button className="btn btn-primary btn-block" onClick={tap(next.run)} data-autofocus>
               {next.label}
             </button>
-          )}
-          {(onWatchReplay || onWatchSolution) && (
-            <div className="sheet__row">
-              {onWatchReplay && (
-                <button className="btn btn-ghost" onClick={tap(onWatchReplay)}>
-                  <Icon name="play" size={16} /> My cuts
-                </button>
-              )}
-              {onWatchSolution && (
-                <button className="btn btn-ghost" onClick={tap(onWatchSolution)}>
-                  <Icon name="play" size={16} /> Solution
-                </button>
-              )}
-            </div>
           )}
           <div className="sheet__row">
             <button className="btn btn-secondary" onClick={tap(onReplay)}>

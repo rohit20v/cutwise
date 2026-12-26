@@ -87,15 +87,12 @@ export function nextLevel(id: string): LevelDef | undefined {
   return undefined;
 }
 
-export function chapterOf(index0: number): Chapter {
-  const n = index0 + 1;
-  return CHAPTERS.find((c) => n >= c.from && n <= c.to) ?? CHAPTERS[CHAPTERS.length - 1];
+/** The chapter whose boss plank this level is, if any. */
+export function bossChapter(levelId: string): Chapter | undefined {
+  return CHAPTERS.find((c) => c.boss === levelId);
 }
 
-/** Chapters that actually contain levels, with their levels. */
+/** Chapters with their levels, in campaign order. */
 export function chapters(): { chapter: Chapter; levels: LevelDef[] }[] {
-  return CHAPTERS.map((chapter) => ({
-    chapter,
-    levels: LEVELS.filter((_, i) => chapterOf(i).id === chapter.id),
-  })).filter((c) => c.levels.length > 0);
+  return CHAPTERS.map((chapter) => ({ chapter, levels: LEVELS.slice(chapter.from - 1, chapter.to) }));
 }

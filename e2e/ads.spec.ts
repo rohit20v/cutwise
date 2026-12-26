@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { snap } from './shots';
 
 /** Ads with the DEV test provider (`?testads`): hints, rewarded modal, rentals and banner placement. */
 const KEY = 'cutwise.progress.v1';
-const SHOTS = '/tmp/ads';
-mkdirSync(SHOTS, { recursive: true });
 
 /** Seed once (reloads keep what the app saved). `hintsUsed` counts today's already spent free hints. */
 async function seed(page: Page, meta: { chips?: number; xp?: number; hintsUsed?: number } = {}) {
@@ -61,7 +59,7 @@ test.describe('hints', () => {
     const sheet = page.getByRole('dialog', { name: 'Need a hint?' });
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(700); // let the sheet animation settle
-    await page.screenshot({ path: `${SHOTS}/hint-sheet.png` });
+    await snap(page, 'ads-hint-sheet.png');
 
     await sheet.getByRole('button', { name: 'Watch a short ad for a hint' }).click();
     let modal = await watchTestAd(page);
@@ -72,7 +70,7 @@ test.describe('hints', () => {
     await sheet.getByRole('button', { name: 'Watch a short ad for a hint' }).click();
     modal = await watchTestAd(page);
     await page.waitForTimeout(700);
-    await page.screenshot({ path: `${SHOTS}/test-ad-modal.png` });
+    await snap(page, 'ads-test-ad-modal.png');
     await modal.getByRole('button', { name: 'Collect reward' }).click({ timeout: 8000 });
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.hint-card')).toBeVisible();
@@ -126,7 +124,7 @@ test.describe('banners', () => {
     expect(b!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height + 8);
     expect(board!.y + board!.height).toBeLessThanOrEqual(bar!.y);
     expect(b!.y + b!.height).toBeLessThanOrEqual(844);
-    await page.screenshot({ path: `${SHOTS}/mobile-game-banner.png` });
+    await snap(page, 'ads-mobile-game-banner.png');
 
     // Sheets hide the ad but keep the layout still.
     await page.getByRole('button', { name: 'Pause' }).click();
@@ -145,7 +143,7 @@ test.describe('banners', () => {
     expect(s!.x).toBeGreaterThanOrEqual(board!.x + board!.width + 8);
     expect(s!.x + s!.width).toBeLessThanOrEqual(1440);
     expect(s!.height).toBeLessThanOrEqual(600);
-    await page.screenshot({ path: `${SHOTS}/desktop-side-ad.png` });
+    await snap(page, 'ads-desktop-side-ad.png');
   });
 
   test('Settings: no banners; ads section with consent switch and disabled remove-ads', async ({ page }) => {
