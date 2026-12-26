@@ -91,6 +91,43 @@ async function renderTrack(sampleRate: number, track: MusicTrack): Promise<Stems
   return music.renderMusicLoop(sampleRate, track, dry);
 }
 
+/**
+ * iOS routes Web Audio through the "ambient" session, which the ring/silent switch mutes, so on a
+ * silenced iPhone the game is completely quiet. Ask for the media ("playback") session instead:
+ * Safari 17+ exposes `navigator.audioSession`; older iOS needs a looping silent <audio> element,
+ * started from a gesture, to move the page onto the media session. Called from `unlock()` only.
+ */
+let silentEl: HTMLAudioElement | null = null;
+function preferMediaSession() {
+  try {
+    const nav = globalThis.navigator as (Navigator & { audioSession?: { type: string } }) | undefined;
+    if (!nav) return;
+    if (nav.audioSession) {
+      if (nav.audioSession.type !== 'playback') nav.audioSession.type = 'playback';
+      return;
+    }
+    const iOS = /iP(hone|ad|od)/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+    if (!iOS || typeof Audio !== 'function') return;
+    if (!silentEl) {
+      // 0.1 s of 8 kHz 8-bit mono silence: a 44-byte WAV header + 800 samples at the midpoint (128).
+      const n = 800;
+      const b = new DataView(new ArrayBuffer(44 + n));
+      const str = (o: number, t: string) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+      str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt ');
+      b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+      b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true);
+      str(36, 'data'); b.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+      silentEl = new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' })));
+      silentEl.loop = true;
+      silentEl.setAttribute('x-webkit-airplay', 'deny');
+    }
+    if (silentEl.paused) void silentEl.play().catch(() => {});
+  } catch {
+    /* best effort */
+  }
+}
+
 const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick', 'coin', 'countdown']);
 
 export class AudioManager {
@@ -152,7 +189,10 @@ export class AudioManager {
 
   setEnabled(on: boolean) {
     this.enabled = on;
-    if (!on) this.sawStop();
+    if (!on) {
+      this.sawStop();
+      silentEl?.pause();
+    }
     this.syncMusic();
   }
 
@@ -185,6 +225,7 @@ export class AudioManager {
         const d = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       }
+      preferMediaSession();
       this.resume(true);
       this.syncMusic();
     } catch {
@@ -266,6 +307,7 @@ export class AudioManager {
 
   suspend() {
     this.sawStop();
+    silentEl?.pause();
     if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
   }
 
