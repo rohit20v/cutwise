@@ -4,6 +4,7 @@
  * and counts, and never throws.
  */
 import { normalizeDeg } from '../geometry/transforms';
+import { isRecord, loadJson, saveJson } from '../util/sanitize';
 import type { Point, Polygon } from '../geometry/types';
 import { BOARD, type SolutionStep } from '../levels/levelTypes';
 import { cleanName, MATERIALS, MAX_LEVELS, MAX_VERTICES, type CustomLevel, type CustomMaterial } from './model';
@@ -16,7 +17,6 @@ const MAX_STEPS = 80;
 /** Solution coordinates may leave the board a little (long saw strokes, pieces mid-move). */
 const REACH = 40;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
 function point(v: unknown, lo: [number, number], hi: [number, number]): Point | null {
@@ -39,7 +39,7 @@ function polygon(v: unknown): Polygon | null {
 }
 
 function step(v: unknown): SolutionStep | null {
-  if (!isObj(v)) return null;
+  if (!isRecord(v)) return null;
   const lo: [number, number] = [-REACH, -REACH];
   const hi: [number, number] = [REACH, REACH];
   if (v.type === 'cut') {
@@ -58,7 +58,7 @@ function step(v: unknown): SolutionStep | null {
 }
 
 function level(v: unknown): CustomLevel | null {
-  if (!isObj(v)) return null;
+  if (!isRecord(v)) return null;
   const id = typeof v.id === 'string' && /^[a-z0-9]{1,40}$/.test(v.id) ? v.id : null;
   const plank = polygon(v.plank);
   const target = polygon(v.target);
@@ -85,7 +85,7 @@ function level(v: unknown): CustomLevel | null {
 
 /** Rebuilds a clean level list from anything. */
 export function sanitizeLevels(raw: unknown): CustomLevel[] {
-  if (!isObj(raw) || raw.v !== VERSION || !Array.isArray(raw.levels)) return [];
+  if (!isRecord(raw) || raw.v !== VERSION || !Array.isArray(raw.levels)) return [];
   const seen = new Set<string>();
   const out: CustomLevel[] = [];
   for (const item of raw.levels.slice(0, MAX_LEVELS * 2)) {
@@ -99,20 +99,9 @@ export function sanitizeLevels(raw: unknown): CustomLevel[] {
 }
 
 export function loadLevels(): CustomLevel[] {
-  try {
-    const text = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!text || text.length > MAX_BYTES) return [];
-    return sanitizeLevels(JSON.parse(text));
-  } catch {
-    return [];
-  }
+  return sanitizeLevels(loadJson(STORAGE_KEY, MAX_BYTES));
 }
 
 export function persistLevels(levels: readonly CustomLevel[]): boolean {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify({ v: VERSION, levels }));
-    return true;
-  } catch {
-    return false;
-  }
+  return saveJson(STORAGE_KEY, { v: VERSION, levels }, MAX_BYTES);
 }

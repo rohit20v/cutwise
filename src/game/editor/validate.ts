@@ -7,8 +7,8 @@ import type { Point, Polygon } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
 import { MAX_VERTICES, type Layer } from './model';
 
-export const MIN_PLANK_AREA = 1;
-export const MIN_TARGET_AREA = 0.5;
+const MIN_PLANK_AREA = 1;
+const MIN_TARGET_AREA = 0.5;
 const MIN_EDGE = 0.5;
 
 export type LayerName = 'plank' | 'target';

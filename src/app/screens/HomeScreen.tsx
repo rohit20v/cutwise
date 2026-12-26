@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getLevel, levelLabel } from '../../game/levels/levelRegistry';
 import { progress } from '../../game/progression/ProgressManager';
-import { generateWoodCanvas } from '../../game/rendering/woodTextures';
 import { useProgress } from '../../hooks/useStores';
 import { audio } from '../../game/audio/AudioManager';
 import { IconButton, Wordmark } from '../components/Common';
@@ -28,14 +27,18 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
   const nextId = useMemo(() => progress.nextPlayable(), [data]);
   const next = getLevel(nextId)!;
   const started = progress.completedCount() > 0;
-  const wood = useMemo(() => {
-    try {
-      return generateWoodCanvas('oak', 512, 48).toDataURL('image/jpeg', 0.85);
-    } catch {
-      return '';
-    }
+  // The oak texture lives in a lazy chunk; the plain oak colour shows until it is ready.
+  const [wood, setWood] = useState('');
+  useEffect(() => {
+    let live = true;
+    import('../../game/rendering/woodTextures')
+      .then((m) => live && setWood(m.generateWoodCanvas('oak', 512, 48).toDataURL('image/jpeg', 0.85)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, []);
-  const plankStyle = wood ? { backgroundImage: `url(${wood})` } : { background: 'var(--oak)' };
+  const plankStyle = { backgroundColor: 'var(--oak)', ...(wood && { backgroundImage: `url(${wood})` }) };
 
   return (
     <main className="screen home">

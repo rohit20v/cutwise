@@ -3,6 +3,7 @@
  * the loader validates every field, clamps numbers and never throws.
  */
 import { useSyncExternalStore } from 'react';
+import { clampNum, isRecord, loadJson, saveJson } from '../util/sanitize';
 
 export const MODES_KEY = 'cutwise.modes.v1';
 export const BOARD_SIZE = 3;
@@ -20,8 +21,7 @@ export interface ModesData {
   rushBest: { solved: number; streak: number };
 }
 
-const clampInt = (v: unknown, lo: number, hi: number, fallback: number) =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : fallback;
+const floorInt = (v: unknown, lo: number, hi: number, fallback: number) => Math.floor(clampNum(v, lo, hi, fallback));
 
 /** Difficulty rises gently with completed commissions: 1.5 → 7. */
 export const commissionDifficulty = (done: number) => Math.min(7, 1.5 + Math.floor(done / 2) * 0.5);
@@ -37,41 +37,33 @@ export function defaultModes(): ModesData {
   return { relaxed: false, commissions: { done: 0, nextSeed, board }, timeAttackBest: 0, rushBest: { solved: 0, streak: 0 } };
 }
 
-export function sanitiseModes(raw: unknown): ModesData {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return defaultModes();
-  const r = raw as Record<string, unknown>;
-  const c = (typeof r.commissions === 'object' && r.commissions !== null ? r.commissions : {}) as Record<string, unknown>;
-  const rb = (typeof r.rushBest === 'object' && r.rushBest !== null ? r.rushBest : {}) as Record<string, unknown>;
-  const done = clampInt(c.done, 0, 1e6, 0);
+export function sanitizeModes(raw: unknown): ModesData {
+  if (!isRecord(raw)) return defaultModes();
+  const r = raw;
+  const c = isRecord(r.commissions) ? r.commissions : {};
+  const rb = isRecord(r.rushBest) ? r.rushBest : {};
+  const done = floorInt(c.done, 0, 1e6, 0);
   const board: OrderSeed[] = [];
   if (Array.isArray(c.board)) {
     for (const o of c.board.slice(0, 16)) {
       if (board.length >= BOARD_SIZE) break;
-      if (typeof o !== 'object' || o === null) continue;
-      const e = o as Record<string, unknown>;
+      if (!isRecord(o)) continue;
+      const e = o;
       const diff = typeof e.difficulty === 'number' && Number.isFinite(e.difficulty) ? Math.min(10, Math.max(1, Math.round(e.difficulty * 2) / 2)) : 0;
       if (!diff) continue;
-      board.push({ seed: clampInt(e.seed, 0, 0xffffffff, 0), difficulty: diff });
+      board.push({ seed: floorInt(e.seed, 0, 0xffffffff, 0), difficulty: diff });
     }
   }
-  const filled = fillBoard(board, done, clampInt(c.nextSeed, 1, 0xfffffff0, 1 + done + BOARD_SIZE));
+  const filled = fillBoard(board, done, floorInt(c.nextSeed, 1, 0xfffffff0, 1 + done + BOARD_SIZE));
   return {
     relaxed: r.relaxed === true,
     commissions: { done, ...filled },
-    timeAttackBest: clampInt(r.timeAttackBest, 0, 9999, 0),
-    rushBest: { solved: clampInt(rb.solved, 0, 9999, 0), streak: clampInt(rb.streak, 0, 9999, 0) },
+    timeAttackBest: floorInt(r.timeAttackBest, 0, 9999, 0),
+    rushBest: { solved: floorInt(rb.solved, 0, 9999, 0), streak: floorInt(rb.streak, 0, 9999, 0) },
   };
 }
 
-function load(): ModesData {
-  try {
-    const text = globalThis.localStorage?.getItem(MODES_KEY);
-    if (!text || text.length > 20_000) return defaultModes();
-    return sanitiseModes(JSON.parse(text));
-  } catch {
-    return defaultModes();
-  }
-}
+const load = (): ModesData => sanitizeModes(loadJson(MODES_KEY, 20_000));
 
 class ModesStore {
   private data = load();
@@ -84,12 +76,8 @@ class ModesStore {
   get = () => this.data;
 
   update(fn: (d: ModesData) => ModesData) {
-    this.data = sanitiseModes(fn(this.data));
-    try {
-      globalThis.localStorage?.setItem(MODES_KEY, JSON.stringify(this.data));
-    } catch {
-      /* storage unavailable: records live in memory */
-    }
+    this.data = sanitizeModes(fn(this.data));
+    saveJson(MODES_KEY, this.data); // storage unavailable: records live in memory
     for (const l of this.listeners) l();
   }
 

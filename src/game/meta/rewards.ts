@@ -13,7 +13,7 @@ import { rankForXp } from './rank';
 import type { MetaState } from './state';
 
 export const REPLAY_CHIPS = 3;
-export const REPLAY_XP = 5;
+const REPLAY_XP = 5;
 const KNOWN = new Set(ALL_LEVELS.map((l) => l.id));
 
 /** Chips: round(score / 50) plus bonuses (first clear +5, 3★ +3, under par +4, zero waste +3, +1 per perfect cut up to 5). */
@@ -30,7 +30,7 @@ export function baseChips(ctx: CompletionContext, first: boolean): number {
 }
 
 /** XP: round(score / 25), first clear +15, 3★ +10, under par +10. */
-export function baseXp(ctx: CompletionContext, first: boolean): number {
+function baseXp(ctx: CompletionContext, first: boolean): number {
   return Math.round(ctx.result.score / 25) + (first ? 15 : 0) + (ctx.result.stars === 3 ? 10 : 0) + (ctx.result.underPar ? 10 : 0);
 }
 

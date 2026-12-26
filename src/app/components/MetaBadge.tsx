@@ -1,6 +1,6 @@
 import { rankForXp } from '../../game/meta/rank';
 import { useProgress } from '../../hooks/useStores';
-import '../../styles/workshop.css';
+import '../../styles/meta-badge.css';
 import { Icon } from './Icon';
 
 /** Chips / rank / streak summary on the home screen; opens the workshop. */

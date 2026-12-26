@@ -5,9 +5,9 @@
  */
 import pc from 'polygon-clipping';
 import type { MultiPolygon as PCMulti, Polygon as PCPoly, Pair } from 'polygon-clipping';
-import { area, signedArea } from './area';
+import { area } from './area';
 import { cleanPolygon, roundPoint } from './polygon';
-import type { MultiPolygon, Point, Polygon } from './types';
+import type { Point, Polygon } from './types';
 
 /** A polygon with optional holes, as returned by boolean operations. */
 export interface Region {
@@ -91,15 +91,7 @@ export function unionAll(polys: readonly (readonly Point[])[]): Region[] {
   return fromPC(guard(() => pc.union(first, ...rest)));
 }
 
-export function xor(a: PCMulti | PCPoly, b: PCMulti | PCPoly): Region[] {
-  return fromPC(guard(() => pc.xor(a, b)));
-}
-
 export function difference(a: PCMulti | PCPoly, b: PCMulti | PCPoly): Region[] {
   return fromPC(guard(() => pc.difference(a, b)));
 }
 
-/** Area of a MultiPolygon (no holes) — convenience for simple inputs. */
-export function polysArea(polys: MultiPolygon): number {
-  return polys.reduce((s, p) => s + Math.abs(signedArea(p)), 0);
-}

@@ -6,7 +6,7 @@ import { GameRenderer } from '../../game/rendering/GameRenderer';
 
 declare global {
   interface Window {
-    /** Debug/E2E hook (dev builds or ?debug). */
+    /** Debug/E2E hook (dev builds only). */
     __cutwise?: { engine: GameEngine; renderer: GameRenderer };
   }
 }
@@ -33,7 +33,7 @@ export function GameCanvas({ engine }: { engine: GameEngine }) {
       setFailed(false);
       renderer.attach(engine);
       controller = new PointerController(engine, renderer, { snapping: () => progress.settings.cutSnapping });
-      if (import.meta.env.DEV || location.search.includes('debug')) window.__cutwise = { engine, renderer };
+      if (import.meta.env.DEV) window.__cutwise = { engine, renderer };
     }).catch((err: unknown) => {
       if (cancelled) return;
       if (!loggedInitError) {

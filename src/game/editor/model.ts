@@ -2,7 +2,7 @@
  * Pure editor model: a custom level, a drawing layer and the operations on it.
  * No DOM, no storage; everything here is unit-testable.
  */
-import { distToSegment, pointOnSegment, samePoint } from '../geometry/polygon';
+import { pointOnSegment, samePoint } from '../geometry/polygon';
 import type { Point, Polygon } from '../geometry/types';
 import { BOARD, type LevelDef, type Material, type SolutionStep } from '../levels/levelTypes';
 
@@ -104,11 +104,6 @@ export function rectLayer(a: Point, b: Point): Layer | null {
   };
 }
 
-/** Is p within `tol` of an edge of the closed layer? */
-export const nearEdge = (pts: readonly Point[], p: Point, tol: number): boolean =>
-  pts.some((a, i) => distToSegment(p, a, pts[(i + 1) % pts.length]) <= tol);
-
-export const closedPolygon = (l: Layer): Polygon | null => (l.closed && l.pts.length >= 3 ? l.pts : null);
 
 export const customLevelId = (): string => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 

@@ -1,6 +1,7 @@
 /** Persisted meta-progression state and its sanitiser (saved data is never trusted). */
 import { ALL_LEVELS } from '../levels/levelRegistry';
-import { ACHIEVEMENTS } from './achievements';
+import { clampInt, isRecord, own } from '../util/sanitize';
+import { ACHIEVEMENT_IDS } from './achievementIds';
 import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Slot } from './catalog';
 
 export interface MetaState {
@@ -44,9 +45,7 @@ export function emptyMeta(cleared: string[] = []): MetaState {
   };
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const own = (o: Record<string, unknown>, k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
-const int = (v: unknown, max = MAX): number => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(max, Math.max(0, v))) : 0);
+const int = (v: unknown, max = MAX): number => clampInt(v, 0, max, 0);
 
 /** Known ids only, deduplicated; non-arrays give []. */
 function idList(v: unknown, known: ReadonlySet<string>): string[] {
@@ -56,7 +55,7 @@ function idList(v: unknown, known: ReadonlySet<string>): string[] {
 
 const LEVEL_IDS: ReadonlySet<string> = new Set(ALL_LEVELS.map((l) => l.id));
 const PAID_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.price > 0).map((i) => i.id));
-const ACHIEVEMENT_IDS: ReadonlySet<string> = new Set(ACHIEVEMENTS.map((a) => a.id));
+const KNOWN_ACHIEVEMENTS: ReadonlySet<string> = new Set(ACHIEVEMENT_IDS);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -75,7 +74,7 @@ export function sanitizeMeta(raw: unknown, completed: string[]): MetaState {
   if (isRecord(rawAch)) {
     for (const id of Object.keys(rawAch)) {
       const d = rawAch[id];
-      if (ACHIEVEMENT_IDS.has(id) && typeof d === 'string' && DATE.test(d)) achievements[id] = d;
+      if (KNOWN_ACHIEVEMENTS.has(id) && typeof d === 'string' && DATE.test(d)) achievements[id] = d;
     }
   }
   const equipped = { ...DEFAULT_IDS };

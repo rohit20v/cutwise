@@ -8,6 +8,7 @@ import { ALL_LEVELS, LEVELS, LOG_LEVELS, workshopUnlocked } from '../levels/leve
 import { rankForXp } from '../meta/rank';
 import { LOG_TRACK } from '../levels/levelTypes';
 import { emptyMeta, sanitizeMeta, type MetaState } from '../meta/state';
+import { clampInt, clampNum, isRecord, own } from '../util/sanitize';
 
 export interface KeyValueStore {
   get(key: string): string | null;
@@ -116,15 +117,6 @@ const MAX_PAYLOAD = 256 * 1024;
 const MUSIC_TRACKS: readonly Settings['musicTrack'][] = ['sawdust', 'dusk'];
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-function own(o: Record<string, unknown>, k: string): unknown {
-  return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
-}
-function num(v: unknown, min: number, max: number, fallback: number): number {
-  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
-}
 function nullableNum(v: unknown, min: number, max: number, int: boolean): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
   const c = Math.min(max, Math.max(min, v));
@@ -138,11 +130,11 @@ function sanitizeLevel(v: unknown): LevelProgress | null {
   if (!isRecord(v)) return null;
   return {
     completed: bool(own(v, 'completed'), false),
-    stars: Math.round(num(own(v, 'stars'), 0, 3, 0)) as LevelProgress['stars'],
+    stars: clampInt(own(v, 'stars'), 0, 3, 0) as LevelProgress['stars'],
     bestCuts: nullableNum(own(v, 'bestCuts'), 0, 1e6, true),
-    bestScore: Math.round(num(own(v, 'bestScore'), 0, 1e9, 0)),
+    bestScore: clampInt(own(v, 'bestScore'), 0, 1e9, 0),
     bestWastePct: nullableNum(own(v, 'bestWastePct'), 0, 1, false),
-    plays: Math.round(num(own(v, 'plays'), 0, 1e9, 0)),
+    plays: clampInt(own(v, 'plays'), 0, 1e9, 0),
     underPar: own(v, 'underPar') === true,
   };
 }
@@ -155,11 +147,11 @@ function sanitizeSettings(v: unknown): Settings {
   s.haptics = bool(own(v, 'haptics'), d.haptics);
   s.cutSnapping = bool(own(v, 'cutSnapping'), d.cutSnapping);
   s.musicMuted = bool(own(v, 'musicMuted'), d.musicMuted);
-  s.masterVolume = num(own(v, 'masterVolume'), 0, 1, d.masterVolume);
-  s.sfxVolume = num(own(v, 'sfxVolume'), 0, 1, d.sfxVolume);
-  s.sawVolume = num(own(v, 'sawVolume'), 0, 1, d.sawVolume);
-  s.uiVolume = num(own(v, 'uiVolume'), 0, 1, d.uiVolume);
-  s.musicVolume = num(own(v, 'musicVolume'), 0, 1, d.musicVolume);
+  s.masterVolume = clampNum(own(v, 'masterVolume'), 0, 1, d.masterVolume);
+  s.sfxVolume = clampNum(own(v, 'sfxVolume'), 0, 1, d.sfxVolume);
+  s.sawVolume = clampNum(own(v, 'sawVolume'), 0, 1, d.sawVolume);
+  s.uiVolume = clampNum(own(v, 'uiVolume'), 0, 1, d.uiVolume);
+  s.musicVolume = clampNum(own(v, 'musicVolume'), 0, 1, d.musicVolume);
   const t = own(v, 'musicTrack');
   s.musicTrack = MUSIC_TRACKS.find((x) => x === t) ?? d.musicTrack;
   return s;

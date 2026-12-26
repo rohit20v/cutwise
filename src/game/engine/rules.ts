@@ -490,7 +490,7 @@ export function validateLevel(level: LevelDef, pieces: readonly Piece[]): Assemb
 // ---------------------------------------------------------------------------------------
 
 /** Points on a piece outline (plank frame) a cut can lock onto: vertices and 0.5-unit grid marks. */
-export function cutSnapCandidates(shape: Polygon, step = 0.5): { p: Point; vertex: boolean }[] {
+function cutSnapCandidates(shape: Polygon, step = 0.5): { p: Point; vertex: boolean }[] {
   const out: { p: Point; vertex: boolean }[] = shape.map((p) => ({ p, vertex: true }));
   const n = shape.length;
   for (let i = 0; i < n; i++) {

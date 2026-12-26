@@ -1,14 +1,15 @@
 /** Commission orders: fictional customers, constraints and fees, all derived from the order seed. */
-import { generatePuzzle, mulberry32, type Generated } from './generator';
+import { mulberry32 } from '../util/prng';
+import { generatePuzzle, type Generated } from './generator';
 import type { OrderSeed } from './store';
 
-export interface Customer {
+interface Customer {
   who: string;
   item: string;
   line: string;
 }
 
-export const CUSTOMERS: readonly Customer[] = [
+const CUSTOMERS: readonly Customer[] = [
   { who: 'Mrs. Hale', item: 'Shelf bracket', line: 'A shelf bracket for Mrs. Hale’s kitchen.' },
   { who: 'Mr. Okafor', item: 'Window sill', line: 'A new sill for Mr. Okafor’s bakery window.' },
   { who: 'The Lindqvists', item: 'Step stool', line: 'A little step for the Lindqvists’ youngest.' },
@@ -23,7 +24,7 @@ export const CUSTOMERS: readonly Customer[] = [
   { who: 'The Ferris twins', item: 'Toy ramp', line: 'A ramp for the Ferris twins’ toy cars.' },
 ];
 
-export type Constraint = 'none' | 'par' | 'zerowaste';
+type Constraint = 'none' | 'par' | 'zerowaste';
 
 export interface Order {
   seed: number;

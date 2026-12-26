@@ -96,7 +96,7 @@ export const fromSaved = (l: CustomLevel): Working => ({
 export const editorState: { draft: Working; view: 'draw' | 'levels' } = { draft: blankDraft(), view: 'draw' };
 
 /** The draft as a saved level (both shapes must be closed). Keeps the best score only if the shapes are unchanged. */
-export function draftToLevel(d: Working): CustomLevel | null {
+function draftToLevel(d: Working): CustomLevel | null {
   if (!d.plank.closed || !d.target.closed) return null;
   const old = findLevel(d.id);
   const same = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]) => JSON.stringify(a) === JSON.stringify(b);

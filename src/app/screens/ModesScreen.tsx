@@ -3,13 +3,12 @@ import { audio } from '../../game/audio/AudioManager';
 import { CONSTRAINT_TEXT, makeOrder, type Order } from '../../game/modes/commissions';
 import { modesStore, useModes } from '../../game/modes/store';
 import type { Nav } from '../App';
+import { plural } from '../format';
 import { DifficultyMeter, IconButton, Silhouette, Switch, TopBar } from '../components/Common';
 import { Icon } from '../components/Icon';
 import { startCommission } from '../components/modes/commissionSession';
 import { RUSH_BONUS_MS, RUSH_MS, startTimed, TIME_ATTACK_MS, type TimedKind } from '../components/modes/timedRun';
 import '../../styles/modes.css';
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
   const { level } = order.puzzle;

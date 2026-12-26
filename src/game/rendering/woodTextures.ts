@@ -5,6 +5,7 @@
  * Kept independent of PixiJS so the same canvases can be used by the React UI.
  */
 import type { Material } from '../levels/levelTypes';
+import { mulberry32 } from '../util/prng';
 
 export const TEXTURE_PX_PER_UNIT = 64;
 export const TEXTURE_SIZE = 1024; // covers 16 × 16 board units
@@ -53,17 +54,6 @@ export function woodEdgeColor(m: Material): number {
   const { light } = WOOD_PALETTES[m];
   const [r, g, b] = light.map((c) => Math.min(255, Math.round(c * 1.08 + 8)));
   return (r << 16) | (g << 8) | b;
-}
-
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function makeNoise(seed: number) {

@@ -7,7 +7,7 @@ import type { ComponentType } from 'react';
 import type { GameEngine } from '../game/engine/GameEngine';
 import { getLevel, levelLabel, nextLevel } from '../game/levels/levelRegistry';
 import type { LevelDef } from '../game/levels/levelTypes';
-import { onLevelComplete, type PlayMode } from '../game/meta/meta';
+import type { PlayMode, Rewards } from '../game/meta/meta';
 import { progress } from '../game/progression/ProgressManager';
 import type { CompletionInfo } from './components/CompletionSheet';
 
@@ -19,10 +19,12 @@ export interface SessionAction {
 export interface GameSession {
   mode: PlayMode;
   /** Called once when the level is solved: persist and reward, return what the sheet shows. */
-  complete: (engine: GameEngine) => CompletionInfo;
+  complete: (engine: GameEngine) => CompletionInfo | Promise<CompletionInfo>;
   next: SessionAction | null;
   replay: () => void;
   exit: SessionAction;
+  /** Called once when the game screen leaves this session (unmount), e.g. to stop a mode's clock. */
+  onEnd?: () => void;
   /** Extra status chips beside Cuts/Pieces (timers, round counters…). */
   Hud?: ComponentType<{ engine: GameEngine }>;
   /** Extra layer inside the board (mode overlays such as "time's up"). */
@@ -39,10 +41,27 @@ export interface GameStart {
   session: GameSession;
 }
 
-/** Rewards + persistence shared by modes that grant chips/XP. */
-export function rewardCompletion(engine: GameEngine, mode: PlayMode, levelId = engine.level.id) {
+type MetaModule = typeof import('../game/meta/meta');
+let metaModule: MetaModule | null = null;
+const loadMeta = () => import('../game/meta/meta').then((m) => (metaModule = m));
+
+/** Start loading the reward module (kept out of the initial bundle); GameScreen calls this on mount. */
+export function preloadMeta() {
+  void loadMeta().catch(() => {});
+}
+
+/** Apply `fn` to a value that may still be loading, staying synchronous when it is not. */
+export function after<T, R>(v: T | Promise<T>, fn: (v: T) => R): R | Promise<R> {
+  return v instanceof Promise ? v.then(fn) : fn(v);
+}
+
+/**
+ * Rewards + persistence shared by modes that grant chips/XP. Synchronous once `preloadMeta` has
+ * finished (a level takes seconds); otherwise waits for the module. Null if it fails to load.
+ */
+export function rewardCompletion(engine: GameEngine, mode: PlayMode, levelId = engine.level.id): Rewards | null | Promise<Rewards | null> {
   const result = engine.result!;
-  return onLevelComplete({
+  const ctx = {
     levelId,
     mode,
     result,
@@ -50,7 +69,8 @@ export function rewardCompletion(engine: GameEngine, mode: PlayMode, levelId = e
     perfectCuts: engine.stats.perfectCuts,
     maxCombo: engine.stats.maxCombo,
     seconds: (Date.now() - engine.stats.startedAt) / 1000,
-  });
+  };
+  return metaModule ? metaModule.onLevelComplete(ctx) : loadMeta().then((m) => m.onLevelComplete(ctx), () => null);
 }
 
 /** Campaign / round-log levels: progress is saved, rewards granted, next level offered. */
@@ -67,7 +87,7 @@ export function campaignStart(levelId: string, nav: { play: (id: string) => void
         const result = engine.result!;
         const previousBest = progress.level(level.id).bestScore;
         const { newBest } = progress.recordResult(level.id, result);
-        return { result, newBest, previousBest, rewards: rewardCompletion(engine, 'campaign') };
+        return after(rewardCompletion(engine, 'campaign'), (rewards) => ({ result, newBest, previousBest, rewards }));
       },
       next: next ? { label: 'Next level', run: () => nav.play(next.id) } : null,
       replay: () => nav.play(level.id),

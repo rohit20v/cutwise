@@ -56,9 +56,6 @@ export class Effects {
   private palette: Equipped = DEFAULT_EQUIPPED;
   private bladeSpin = 0;
   private lastCut: { a: Point; b: Point; locked: Point[] } | null = null;
-  private lastA: Point | null = null;
-  private lastB: Point | null = null;
-  private lastLocked: Point[] | null = null;
   private dustDirty = false;
   reducedMotion = false;
 
@@ -108,19 +105,15 @@ export class Effects {
       if (this.lastCut) {
         g.clear();
         this.lastCut = null;
-        this.lastA = this.lastB = null;
-        this.lastLocked = null;
       }
       this.blade.visible = false;
       return;
     }
     const [a, b] = [cut.a, cut.b];
-    // Redraw the guide only when the stroke changed (the controller creates a new object per move).
-    if (cut !== this.lastCut || a !== this.lastA || b !== this.lastB || cut.locked !== this.lastLocked) {
+    // Redraw only when the guide object changed: PointerController builds a fresh one on every move
+    // (jigsaw included, even though its `path` array grows in place), so identity covers a/b/locked/path.
+    if (cut !== this.lastCut) {
       this.lastCut = cut;
-      this.lastA = a;
-      this.lastB = b;
-      this.lastLocked = cut.locked;
       this.drawGuide(g, cut, a, b);
     }
     const at = pointer ?? b;

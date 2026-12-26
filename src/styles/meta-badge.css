@@ -1,0 +1,45 @@
+/* Chips / rank / streak badge on the home screen (see MetaBadge). */
+
+.meta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border-radius: 999px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text-2);
+  transition: background-color 160ms, transform 120ms var(--ease-out);
+}
+
+.meta-badge:active {
+  transform: scale(0.97);
+  background: var(--bg-3);
+}
+
+.meta-badge__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.meta-badge b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.meta-badge__streak {
+  color: var(--accent-text);
+}
+
+.meta-badge__streak b {
+  color: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meta-badge {
+    transition: none;
+  }
+}

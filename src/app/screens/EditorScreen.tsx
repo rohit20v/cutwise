@@ -85,7 +85,7 @@ export function EditorScreen({ nav }: { nav: Nav }) {
       <LiveRegion message={message} />
       <div className="seg editor__views" role="group" aria-label="Section">
         <button type="button" className="seg__btn" aria-pressed={view === 'draw'} onClick={tap(() => setView('draw'))}>
-          <Icon name="pencil" size={18} /> Workshop
+          <Icon name="pencil" size={18} /> Design
         </button>
         <button type="button" className="seg__btn" aria-pressed={view === 'levels'} onClick={tap(() => setView('levels'))}>
           <Icon name="book" size={18} /> My levels

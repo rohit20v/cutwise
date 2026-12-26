@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { makeOrder, constraintMet } from '../../src/game/modes/commissions';
-import { BOARD_SIZE, commissionDifficulty, defaultModes, sanitiseModes } from '../../src/game/modes/store';
+import { BOARD_SIZE, commissionDifficulty, defaultModes, sanitizeModes } from '../../src/game/modes/store';
 import { runSolution } from '../../src/game/engine/solutionRunner';
 
 describe('modes store sanitiser', () => {
   it('falls back to defaults for junk', () => {
     for (const junk of [null, 5, 'x', [], undefined, { commissions: 7 }]) {
-      const d = sanitiseModes(junk);
+      const d = sanitizeModes(junk);
       expect(d.commissions.board).toHaveLength(BOARD_SIZE);
       expect(d.relaxed).toBe(false);
     }
   });
 
   it('clamps numbers, drops bad orders, refills the board and ignores prototype pollution', () => {
-    const d = sanitiseModes(
+    const d = sanitizeModes(
       JSON.parse(
         '{"relaxed":"yes","timeAttackBest":1e99,"rushBest":{"solved":-4,"streak":"3"},"__proto__":{"polluted":1},' +
           '"commissions":{"done":-1,"nextSeed":"a","board":[{"seed":7,"difficulty":99},{"seed":"x","difficulty":"y"},null,{"seed":1.9,"difficulty":2.2}]}}',

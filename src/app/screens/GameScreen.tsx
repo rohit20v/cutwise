@@ -1,11 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
 import { haptics } from '../../game/platform/haptics';
 import { availableTools, TOOL_INFO } from '../../game/engine/tools';
-import { useEngineSummary, useProgress } from '../../hooks/useStores';
-import { currentStreak } from '../../game/meta/meta';
+import { progress } from '../../game/progression/ProgressManager';
+import { useEngineSummary } from '../../hooks/useStores';
 import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
 import { CompletionSheet, type CompletionInfo } from '../components/CompletionSheet';
 import { GameCanvas } from '../components/GameCanvas';
@@ -15,7 +15,8 @@ import { SettingsSheet } from '../components/SettingsSheet';
 import { PERFECT_EVENT, type PerfectDetail } from '../../game/rendering/GameRenderer';
 import '../../styles/juice.css';
 import '../../styles/replay.css';
-import type { GameStart } from '../session';
+import { plural } from '../format';
+import { preloadMeta, type GameStart } from '../session';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -34,13 +35,11 @@ function rewardsAnnouncement(r: CompletionInfo['rewards']): string {
   return earned && `Earned ${earned}`;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 export function GameScreen({ start }: { start: GameStart }) {
   const { level, label, session } = start;
-  // Current streak of consecutive 3-star completions (re-read when progress changes).
-  useProgress();
-  const streak = session.mode === 'custom' ? 0 : currentStreak();
+  // Current streak of consecutive 3-star completions.
+  const metaStreak = useSyncExternalStore(progress.subscribe, () => progress.meta.streak);
+  const streak = session.mode === 'custom' ? 0 : metaStreak;
   const hintsAllowed = session.hints !== false;
   const tools = useMemo(() => availableTools(level), [level]);
   const [engine] = useState(() => new GameEngine(level));
@@ -58,9 +57,25 @@ export function GameScreen({ start }: { start: GameStart }) {
   const assisted = useAssistedCutting();
   const helpId = useId();
 
+  // Reward code is a separate chunk: start loading it now so completion can stay synchronous.
+  useEffect(() => {
+    preloadMeta();
+  }, []);
+
+  // Tell the session when the player leaves it. Deferred so StrictMode's simulated unmount/remount
+  // (which re-runs the effect body) cancels it.
+  const endTimer = useRef(0);
+  useEffect(() => {
+    window.clearTimeout(endTimer.current);
+    return () => {
+      endTimer.current = window.setTimeout(() => session.onEnd?.(), 0);
+    };
+  }, [session]);
+
   // Engine events → sound, haptics, progress.
   useEffect(() => {
     let completeTimer = 0;
+    let cancelled = false;
     const off = engine.onEvent((e) => {
       if (e.type === 'cut') {
         if (e.perfect) {
@@ -91,14 +106,20 @@ export function GameScreen({ start }: { start: GameStart }) {
         announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
         audio.play('solve');
         haptics.pattern('solve');
+        const showSheet = (info: CompletionInfo) => {
+          if (cancelled) return;
+          const earned = rewardsAnnouncement(info.rewards);
+          if (earned) announce(earned, 'rewards');
+          completeTimer = window.setTimeout(() => setCompletion(info), 1100);
+        };
         const info = session.complete(engine);
-        const earned = rewardsAnnouncement(info.rewards);
-        if (earned) announce(earned, 'rewards');
-        completeTimer = window.setTimeout(() => setCompletion(info), 1100);
+        if (info instanceof Promise) void info.then(showSheet);
+        else showSheet(info);
       }
     });
     return () => {
       off();
+      cancelled = true;
       clearTimeout(completeTimer);
     };
   }, [engine, level.parCuts, session, announce]);

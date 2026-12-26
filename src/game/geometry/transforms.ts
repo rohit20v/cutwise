@@ -39,11 +39,6 @@ export function cosSinDeg(deg: number): [number, number] {
   return [Math.cos(r), Math.sin(r)];
 }
 
-export function rotateVec(v: Point, deg: number): Point {
-  const [c, s] = cosSinDeg(deg);
-  return [v[0] * c - v[1] * s, v[0] * s + v[1] * c];
-}
-
 export function applyTransform(t: Transform, p: Point): Point {
   const [c, s] = cosSinDeg(t.rot);
   const x = t.flip ? -p[0] : p[0];

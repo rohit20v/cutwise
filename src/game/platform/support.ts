@@ -28,7 +28,6 @@ export function hasVibrate(scope?: unknown): boolean {
 export function hasWorker(scope?: unknown): boolean {
   return typeof g(scope).Worker === 'function';
 }
-export const hasModuleWorker = hasWorker;
 
 /** Can we create a WebGL context at all? (Result is cached for the real global.) */
 export function hasWebGL(doc?: { createElement(tag: string): unknown }): boolean {

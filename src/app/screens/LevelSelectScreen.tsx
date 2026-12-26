@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { audio } from '../../game/audio/AudioManager';
-import { currentRank } from '../../game/meta/meta';
+import { rankForXp } from '../../game/meta/rank';
 import { chapters, LEVELS, LOG_LEVELS, levelIndex, requiredRank, WORKSHOP_LEVELS, workshopUnlocked } from '../../game/levels/levelRegistry';
 import { LOG_TRACK, WORKSHOP_TRACK, type LevelDef } from '../../game/levels/levelTypes';
 import { progress } from '../../game/progression/ProgressManager';
@@ -15,7 +15,7 @@ export function LevelSelectScreen({ onBack, onPlay }: { onBack: () => void; onPl
   const groups = useMemo(() => chapters(), []);
   const difficulties = useMemo(() => LEVELS.map((l) => l.difficulty), []);
   const done = useMemo(() => progress.completedCount(), [data]);
-  const rank = useMemo(() => currentRank(), [data]);
+  const rank = rankForXp(data.meta.xp);
   const completed = (id: string) => progress.level(id).completed;
 
   /** `label` is "12" (campaign) or "L3" (round logs); shown zero-padded for campaign levels. */

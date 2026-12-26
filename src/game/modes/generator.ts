@@ -14,10 +14,11 @@ import { bounds, cleanPolygon, dist, rect } from '../geometry/polygon';
 import { applyTransform, transformPolygon, type Transform } from '../geometry/transforms';
 import type { Point, Polygon } from '../geometry/types';
 import type { LevelDef, Material, SolutionStep } from '../levels/levelTypes';
+import { mulberry32 } from '../util/prng';
 
-export type Recipe = 'cutout' | 'rearrange';
+type Recipe = 'cutout' | 'rearrange';
 
-export interface GenOptions {
+interface GenOptions {
   /** Force a recipe (default: by difficulty). */
   recipe?: Recipe;
   /** Exactly one cut (Rush). Implies the cut-out recipe. */
@@ -33,18 +34,6 @@ export interface Generated {
   recipe: Recipe;
   /** Every piece is used: no offcuts. */
   zeroWaste: boolean;
-}
-
-/** Small, fast, well-distributed PRNG. */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 type Rng = () => number;

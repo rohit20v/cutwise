@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { loadJson, saveJson } from '../../game/util/sanitize';
 
 /** Visually hidden polite live region. Re-announces identical text by alternating a trailing NBSP. */
 export function LiveRegion({ message }: { message: { id: number; text: string } | null }) {
@@ -46,20 +47,10 @@ export function useAnnouncer(delay = 350) {
 const ASSIST_KEY = 'cutwise.a11y.assistedCutting';
 const listeners = new Set<() => void>();
 
-const readAssist = (): boolean => {
-  try {
-    return localStorage.getItem(ASSIST_KEY) === '1';
-  } catch {
-    return false;
-  }
-};
+const readAssist = (): boolean => loadJson(ASSIST_KEY, 8) === 1;
 
 export function setAssistedCutting(on: boolean) {
-  try {
-    localStorage.setItem(ASSIST_KEY, on ? '1' : '0');
-  } catch {
-    /* storage unavailable: preference lasts only until reload via no-op */
-  }
+  saveJson(ASSIST_KEY, on ? 1 : 0); // stored as "1"/"0" (unchanged format); no-op if storage is unavailable
   for (const l of listeners) l();
 }
 

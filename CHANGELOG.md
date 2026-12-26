@@ -8,7 +8,47 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.4.0 (polish: security, compatibility, accessibility)
+## [Unreleased] — 0.5.0
+
+### Juice
+- **Perfect cuts and combos:** a cut that lies on a line of the level's intended solution is perfect. Consecutive perfect cuts build a combo (rising pitch, a "Perfect ×N" label, haptics that strengthen up to 5).
+- **Solve finish:** slow-motion moment, score and wood chips count up, stars land one by one, an under-par stamp, a rewards row, achievement toasts and a rank-up banner.
+- **Streak chip** for consecutive 3-star solves; **haptic patterns** per moment (cut, perfect, solve, rank-up, achievement, fail).
+- Reduced motion: count-ups show final values at once, achievements appear without staggering, and particle and blade effects are reduced.
+
+### Progression
+- **Wood chips** are the currency. Each new clear pays `round(score / 50)`, plus +5 first clear, +3 for 3 stars, +4 under par, +3 zero waste and +1 per perfect cut (max +5). A 3-star streak adds its length (capped at 10) from the second run on.
+- **Anti-farming:** a campaign replay pays a flat 3 chips and 5 XP and leaves the streak alone. Editor levels pay nothing. Commissions, Time attack and Rush pay full rewards.
+- **Workshop rank 1–20** from XP (`round(score / 25)`, plus first clear +15, 3 stars +10, under par +10). Titles run from Sweeper to Grand master; rank 2 needs 50 XP, rank 5 460, rank 10 1,680, rank 15 3,410 and rank 20 5,560.
+- **23 achievements:** clears, under-par and zero-waste counts, perfect cuts, combos, a fast 3-star, chapter completions, Round Logs, streaks, ranks, collections, commissions and chip totals.
+- **Shop** (Workshop screen): 6 wood species (Cherry, Maple, Ash, Padauk, Zebrawood, Ebony), 4 extra saw blade finishes, 4 extra bench mats and 4 extra sawdust colours, each gated by rank 1–8.
+- **Wood library:** a card per species (9 in all). Level woods are "met" once a level using them is cleared; shop woods show owned, equipped or locked.
+
+### Modes
+- **Commissions:** a board of 3 orders from fictional customers. Every puzzle is generated from a seed and verified by replaying it through the real rules at exactly par. Some orders add a constraint (no more cuts than par, or zero waste). Difficulty rises from 1.5 to 7 as orders are completed.
+- **Time attack:** 3 minutes, solve as many puzzles as you can; skip costs 10 s.
+- **Rush:** 60 seconds of one-cut puzzles; each solve adds 5 s and skip costs 5 s.
+- **Relaxed timing** (Modes screen): no time limit, the clock counts up, and relaxed runs don't set records.
+
+### Workshop mechanics
+- **Tools:** Jigsaw (rank 3) for curved cuts, Chisel (rank 5) for notches, Glue (rank 7) for joins.
+- **Materials and rules:** grain direction, knots, two-sided pieces you can flip (F), and levels with several planks.
+- **Workshop Rules track:** 13 levels (W1–W13: Wave, Floorboards, Coat Hook, Knotty Pine, Two Offcuts, Mirror Image, Puzzle Piece, Burl, Gable End, Tenon, Battlements, Long Board, Glue-up), unlocked at workshop rank 3 and played in order.
+
+### Audio
+- **Layered music:** the track gains layers as the outline fills.
+- **Ducking:** the music steps down while the saw runs and on big moments.
+- **New sound effects** for perfect cuts, stars, chips, streaks, achievements, rank-ups, the last-10-seconds countdown, time-up, and the Jigsaw, Chisel and Glue tools.
+
+### Level editor
+- **Client-side editor** (Editor screen): draw the plank and target with the pointer or the keyboard, with live shape checks.
+- **Playtest to verify:** solve the drawn level once. The solution and par are recorded from your play, and the level then appears in **My levels** (up to 50).
+- **Sharing:** coming soon (see Planned).
+
+### Levels
+- 63 authored levels: 40 campaign, 10 Round Logs and 13 Workshop Rules. Time attack, Rush and Commissions generate endless puzzles.
+
+## [0.4.0] — polish: security, compatibility, accessibility
 
 ### Security
 - Strict Content-Security-Policy (no `unsafe-eval`, no inline scripts; PixiJS switched to its CSP-safe `pixi.js/unsafe-eval` shim) — verified with zero violations on the production build incl. music worker.

@@ -4,7 +4,7 @@ import { constraintMet, makeOrder, type Order } from '../../../game/modes/commis
 import { modesStore } from '../../../game/modes/store';
 import { useEngineSummary } from '../../../hooks/useStores';
 import type { Nav } from '../../App';
-import { rewardCompletion, type GameStart } from '../../session';
+import { after, rewardCompletion, type GameStart } from '../../session';
 
 function orderHud(order: Order): ComponentType<{ engine: GameEngine }> {
   return function CommissionHud({ engine }) {
@@ -35,12 +35,9 @@ export function startCommission(order: Order, nav: Nav) {
       complete: (engine) => {
         const result = engine.result!;
         const met = constraintMet(order, result.cuts, result.wasteArea);
-        let rewards = null;
-        if (met) {
-          modesStore.completeOrder(order.seed);
-          rewards = rewardCompletion(engine, 'commission', level.id);
-        }
-        return { result, newBest: false, previousBest: 0, rewards };
+        if (!met) return { result, newBest: false, previousBest: 0, rewards: null };
+        modesStore.completeOrder(order.seed);
+        return after(rewardCompletion(engine, 'commission', level.id), (rewards) => ({ result, newBest: false, previousBest: 0, rewards }));
       },
       // Unmet constraint keeps the order open: the sheet's main action retries it.
       get next() {

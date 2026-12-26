@@ -45,10 +45,6 @@ export function getLevel(id: string): LevelDef | undefined {
   return ALL_LEVELS.find((l) => l.id === id);
 }
 
-export function isLogLevel(id: string): boolean {
-  return LOG_LEVELS.some((l) => l.id === id);
-}
-
 /** Workshop rank a level needs: the track's rank, or more for the tools it uses. */
 export function requiredRank(level: LevelDef): number {
   if (!WORKSHOP_LEVELS.includes(level)) return 1;

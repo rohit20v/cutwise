@@ -1,6 +1,7 @@
 /**
  * A timed run (Time attack or Rush). One run spans many GameScreen mounts, so its clock and
- * counters live here, outside React. The clock only advances while the page is visible, no
+ * counters live here, outside React (GameSession.onEnd stops the clock when the player leaves).
+ * The clock only advances while the page is visible, no
  * dialog (pause menu, completion sheet) is open and the player has not just solved a puzzle.
  * "Relaxed timing" removes the limit entirely (WCAG 2.2.1): the clock counts up instead.
  */
@@ -10,7 +11,7 @@ import { generatePuzzle } from '../../../game/modes/generator';
 import { modesStore } from '../../../game/modes/store';
 import type { LevelDef } from '../../../game/levels/levelTypes';
 import type { Nav } from '../../App';
-import { rewardCompletion, type GameSession } from '../../session';
+import { after, rewardCompletion, type GameSession } from '../../session';
 import { formatClock, Hud, Overlay } from './TimedUi';
 
 export type TimedKind = 'timeattack' | 'rush';
@@ -44,7 +45,8 @@ export class TimedRun {
   private timer = 0;
   private last = 0;
   private paused = true;
-  private roundStarted = 0;
+  private prepTimer = 0;
+  private current: GameSession | null = null;
   private lastSecond = -1;
   private upcoming: { round: number; level: LevelDef } | null = null;
   private counted = new Set<string>();
@@ -91,7 +93,6 @@ export class TimedRun {
     this.set({ round });
     this.paused = false;
     this.last = performance.now();
-    this.roundStarted = this.last;
     if (!this.timer) this.timer = window.setInterval(this.tick, 200);
     const session: GameSession = {
       mode: this.kind,
@@ -100,12 +101,18 @@ export class TimedRun {
       next: { label: this.kind === 'rush' ? 'Next cut' : 'Next puzzle', run: () => this.startRound() },
       replay: () => this.startRound(lvl),
       exit: { label: 'Commissions', run: () => this.exit() },
+      // Rounds remount the game screen: only the latest session's end (leaving the mode) stops the run.
+      onEnd: () => {
+        if (this.current === session) this.dispose();
+      },
       Hud: this.Hud,
       Overlay: this.Overlay,
     };
+    this.current = session;
     this.nav.startGame({ level: lvl, label: `Round ${round}`, session });
     // Build the following puzzle off the critical path, while the player plays this one.
-    window.setTimeout(() => {
+    window.clearTimeout(this.prepTimer);
+    this.prepTimer = window.setTimeout(() => {
       if (!this.state.over && !this.upcoming) this.upcoming = { round: round + 1, level: this.levelFor(round + 1) };
     }, 600);
   }
@@ -127,7 +134,7 @@ export class TimedRun {
       this.set(patch);
       this.saveBest();
     }
-    return { result, newBest: false, previousBest: 0, rewards: rewardCompletion(engine, this.kind, level.id) };
+    return after(rewardCompletion(engine, this.kind, level.id), (rewards) => ({ result, newBest: false, previousBest: 0, rewards }));
   }
 
   private saveBest() {
@@ -160,7 +167,6 @@ export class TimedRun {
     const now = performance.now();
     const dt = Math.min(1000, now - this.last);
     this.last = now;
-    if (now - this.roundStarted > 8000 && !document.querySelector('main.game')) return this.dispose();
     if (this.blocked() || this.state.over) return;
     const s = this.state;
     const ms = s.relaxed ? s.ms + dt : s.ms - dt;
@@ -182,9 +188,10 @@ export class TimedRun {
     this.set({ ms: 0, over: true, announcement: `Time's up. You solved ${this.state.solved}.` });
   }
 
-  /** Stops the clock (does not change screens). */
+  /** Stops the clock and pending work (does not change screens). */
   dispose() {
     window.clearInterval(this.timer);
+    window.clearTimeout(this.prepTimer);
     this.timer = 0;
   }
 
