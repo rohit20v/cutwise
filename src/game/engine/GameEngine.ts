@@ -7,7 +7,7 @@
  * - Transient drag transforms live in `preview` and only enter history on commit.
  */
 import { area } from '../geometry/area';
-import { intersect, multiToPC, regionsArea } from '../geometry/boolean';
+import { intersect, multiToPC, regionsArea, unionAll } from '../geometry/boolean';
 import { bounds } from '../geometry/polygon';
 import { rotateAbout, type Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
@@ -26,6 +26,7 @@ import {
   type CutOutcome,
   type Piece,
 } from './rules';
+import { solutionCutChords } from './solutionRunner';
 import { scoreLevel, type LevelResult } from './scoring';
 
 const HISTORY_LIMIT = 100;
@@ -45,6 +46,10 @@ export class GameEngine {
   solved = false;
   result: LevelResult | null = null;
   hintStep = 0;
+  /** Per-attempt stats (for rewards and achievements). */
+  stats = { perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, startedAt: Date.now() };
+  fitProgress = 0;
+  private solutionLines: [Point, Point][] | null = null;
   fitted = new Set<string>();
   /** Transient transforms while dragging. */
   readonly preview = new Map<string, Transform>();
@@ -68,11 +73,13 @@ export class GameEngine {
   private eventListeners = new Set<(e: EngineEvent) => void>();
   private readonly targetPC;
   readonly plankArea: number;
+  private readonly targetArea: number;
 
   constructor(level: LevelDef) {
     this.level = level;
     this.pieces = createInitialPieces(level);
     this.targetPC = multiToPC(level.target);
+    this.targetArea = Math.max(1e-9, regionsArea(unionAll(level.target)));
     this.plankArea = plankArea(level);
     this.summary = this.buildSummary();
   }
@@ -114,6 +121,7 @@ export class GameEngine {
       maxHintStep: this.maxHintStep,
       message: this.message,
       fittedCount: this.fitted.size,
+      fitProgress: this.fitProgress,
       hasMoved: this.hasMoved,
     };
   }
@@ -195,6 +203,8 @@ export class GameEngine {
     this.cutPreview = null;
     this.tool = 'saw';
     this.fitted.clear();
+    this.fitProgress = 0;
+    this.stats = { perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, startedAt: Date.now() };
     this.hasMoved = false;
     this.message = null;
     this.emit({ type: 'reset' });
@@ -295,7 +305,11 @@ export class GameEngine {
     if (this.selectedId && res.splitPieceIds.includes(this.selectedId)) this.selectedId = null;
     this.message = null;
     this.refreshFitted();
-    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts });
+    const perfect = this.isPerfect(res.sourceChords);
+    this.stats.combo = perfect ? this.stats.combo + 1 : 0;
+    if (perfect) this.stats.perfectCuts++;
+    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
+    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts, perfect, combo: this.stats.combo });
     this.checkSolved();
     return res;
   }
@@ -361,19 +375,36 @@ export class GameEngine {
 
   // ------------------------------------------------------------------ validation
 
+  /** A cut is perfect when every sawn chord lies on a line of the level's intended solution. */
+  private isPerfect(chords: [Point, Point][]): boolean {
+    this.solutionLines ??= solutionCutChords(this.level).flat();
+    if (!chords.length || !this.solutionLines.length) return false;
+    const onLine = (p: Point, [a, b]: [Point, Point]) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      return Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / len < 0.03;
+    };
+    return chords.every((c) => this.solutionLines!.some((s) => onLine(c[0], s) && onLine(c[1], s)));
+  }
+
   private refreshFitted() {
     const next = new Set<string>();
+    let fittedArea = 0;
     for (const p of this.pieces) {
       const w = worldPolygon(p);
       const a = area(w);
       try {
         const inside = regionsArea(intersect(multiToPC([w]), this.targetPC));
-        if (inside >= a * 0.985) next.add(p.id);
+        if (inside >= a * 0.985) {
+          next.add(p.id);
+          fittedArea += a;
+        }
       } catch {
         /* treat as not fitted */
       }
     }
     this.fitted = next;
+    this.fitProgress = Math.min(1, fittedArea / this.targetArea);
   }
 
   validate(): AssemblyReport {
@@ -421,6 +452,7 @@ export class GameEngine {
 
   nextHint() {
     if (this.hintStep < this.maxHintStep) this.hintStep++;
+    this.stats.hintsUsed = Math.max(this.stats.hintsUsed, this.hintStep);
     this.emit();
   }
 }

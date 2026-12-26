@@ -2,6 +2,7 @@
  * Draws wood pieces. Each piece is drawn ONCE in its plank-frame coordinates; moving and
  * rotating only changes the container transform, so the grain travels with the piece.
  */
+import { textureKeyFor } from '../meta/cosmetics';
 import { Container, Graphics, Matrix, Texture } from 'pixi.js';
 import { centroid } from '../geometry/area';
 import { linePolygonChords } from '../geometry/intersections';
@@ -81,7 +82,7 @@ export class PieceView {
       .translate(origin[0], origin[1]);
     this.body
       .poly(pts, true)
-      .fill({ texture: woodTexture(material), matrix: texMatrix, textureSpace: 'global' })
+      .fill({ texture: woodTexture(textureKeyFor(material)), matrix: texMatrix, textureSpace: 'global' })
       .poly(pts, true)
       .stroke({ width: 0.07, color: woodEdgeColor(material), alpha: 0.55, alignment: 1, join: 'round' })
       .poly(pts, true)

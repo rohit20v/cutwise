@@ -1,5 +1,7 @@
 import { useId, useRef } from 'react';
 import { audio } from '../../game/audio/AudioManager';
+import type { Rewards } from '../../game/meta/meta';
+import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
 import { useDialog } from '../../hooks/useDialog';
@@ -10,6 +12,8 @@ export interface CompletionInfo {
   result: LevelResult;
   newBest: boolean;
   previousBest: number;
+  /** Chips/XP/streak/achievements granted for this completion (meta). */
+  rewards: Rewards | null;
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -19,20 +23,18 @@ export function CompletionSheet({
   level,
   levelLabel,
   info,
-  hasNext,
-  onNext,
+  next,
   onReplay,
-  onLevels,
+  exit,
   onWatchReplay,
   onWatchSolution,
 }: {
   level: LevelDef;
   levelLabel: string;
   info: CompletionInfo;
-  hasNext: boolean;
-  onNext: () => void;
+  next: SessionAction | null;
   onReplay: () => void;
-  onLevels: () => void;
+  exit: SessionAction;
   /** Ghost replay of the player's own solution (shown when provided). */
   onWatchReplay?: () => void;
   /** Replay of the intended solution (shown when provided). */
@@ -102,9 +104,9 @@ export function CompletionSheet({
         <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
 
         <div className="sheet__actions">
-          {hasNext && (
-            <button className="btn btn-primary btn-block" onClick={tap(onNext)} data-autofocus>
-              Next level
+          {next && (
+            <button className="btn btn-primary btn-block" onClick={tap(next.run)} data-autofocus>
+              {next.label}
             </button>
           )}
           {(onWatchReplay || onWatchSolution) && (
@@ -125,8 +127,8 @@ export function CompletionSheet({
             <button className="btn btn-secondary" onClick={tap(onReplay)}>
               Replay
             </button>
-            <button className="btn btn-secondary" onClick={tap(onLevels)}>
-              All levels
+            <button className="btn btn-secondary" onClick={tap(exit.run)}>
+              {exit.label}
             </button>
           </div>
         </div>

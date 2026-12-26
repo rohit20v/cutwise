@@ -5,8 +5,25 @@ import { generateWoodCanvas } from '../../game/rendering/woodTextures';
 import { useProgress } from '../../hooks/useStores';
 import { audio } from '../../game/audio/AudioManager';
 import { IconButton, Wordmark } from '../components/Common';
+import { Icon } from '../components/Icon';
+import { MetaBadge } from '../components/MetaBadge';
 
-export function HomeScreen({ onPlay, onLevels, onSettings }: { onPlay: (id: string) => void; onLevels: () => void; onSettings: () => void }) {
+interface HomeProps {
+  onPlay: (id: string) => void;
+  onLevels: () => void;
+  onSettings: () => void;
+  onWorkshop: () => void;
+  onModes: () => void;
+  onEditor: () => void;
+}
+
+const tap = (fn: () => void) => () => {
+  audio.unlock();
+  audio.play('button');
+  fn();
+};
+
+export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, onEditor }: HomeProps) {
   const data = useProgress();
   const nextId = useMemo(() => progress.nextPlayable(), [data]);
   const next = getLevel(nextId)!;
@@ -23,6 +40,7 @@ export function HomeScreen({ onPlay, onLevels, onSettings }: { onPlay: (id: stri
   return (
     <main className="screen home">
       <div className="home__top">
+        <MetaBadge onOpen={onWorkshop} />
         <IconButton icon="settings" label="Settings" onClick={onSettings} />
       </div>
 
@@ -59,16 +77,23 @@ export function HomeScreen({ onPlay, onLevels, onSettings }: { onPlay: (id: stri
             Level {levelLabel(nextId)} · {next.name}
           </small>
         </button>
-        <button
-          className="btn btn-secondary btn-block"
-          onClick={() => {
-            audio.unlock();
-            audio.play('button');
-            onLevels();
-          }}
-        >
+        <button className="btn btn-secondary btn-block" onClick={tap(onLevels)}>
           All levels
         </button>
+        <nav className="home__more" aria-label="More ways to play">
+          <button className="home__tile" onClick={tap(onModes)}>
+            <Icon name="clipboard" />
+            Commissions
+          </button>
+          <button className="home__tile" onClick={tap(onWorkshop)}>
+            <Icon name="bag" />
+            Workshop
+          </button>
+          <button className="home__tile" onClick={tap(onEditor)}>
+            <Icon name="pencil" />
+            Create
+          </button>
+        </nav>
       </div>
     </main>
   );

@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { audio } from '../game/audio/AudioManager';
-import { getLevel } from '../game/levels/levelRegistry';
 import { haptics } from '../game/platform/haptics';
 import { progress } from '../game/progression/ProgressManager';
 import { useProgress } from '../hooks/useStores';
@@ -8,15 +7,31 @@ import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { MusicToggle } from './components/MusicToggle';
+import { campaignStart, type GameStart } from './session';
 
 // PixiJS lives in the game chunk; keep it out of the initial bundle.
 const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ default: m.GameScreen })));
 
+// Feature hubs are lazy too: they only load when opened.
+const WorkshopScreen = lazy(() => import('./screens/WorkshopScreen').then((m) => ({ default: m.WorkshopScreen })));
+const ModesScreen = lazy(() => import('./screens/ModesScreen').then((m) => ({ default: m.ModesScreen })));
+const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ default: m.EditorScreen })));
+
 export type Route =
   | { name: 'home' }
   | { name: 'levels' }
-  | { name: 'game'; levelId: string; run: number }
-  | { name: 'settings'; from: Route };
+  | { name: 'game'; start: GameStart; run: number }
+  | { name: 'settings'; from: Route }
+  | { name: 'workshop' }
+  | { name: 'modes' }
+  | { name: 'editor' };
+
+/** Navigation handed to feature screens. */
+export interface Nav {
+  home: () => void;
+  /** Start any level with a session (modes, editor playtests). */
+  startGame: (start: GameStart) => void;
+}
 
 export function App() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -59,29 +74,36 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  const startGame = (start: GameStart) => setRoute({ name: 'game', start, run: Date.now() });
   const play = (levelId: string) => {
-    if (!getLevel(levelId) || !progress.isUnlocked(levelId)) return;
-    setRoute({ name: 'game', levelId, run: Date.now() });
+    if (!progress.isUnlocked(levelId)) return;
+    const start = campaignStart(levelId, { play, levels: () => setRoute({ name: 'levels' }) });
+    if (start) startGame(start);
   };
+  const nav: Nav = { home: () => setRoute({ name: 'home' }), startGame };
+  const fallback = <div className="screen" aria-busy="true" />;
 
   return (
     <div className="app">
       <MusicToggle />
       {route.name === 'home' && (
-        <HomeScreen onPlay={play} onLevels={() => setRoute({ name: 'levels' })} onSettings={() => setRoute({ name: 'settings', from: route })} />
+        <HomeScreen
+          onPlay={play}
+          onLevels={() => setRoute({ name: 'levels' })}
+          onSettings={() => setRoute({ name: 'settings', from: route })}
+          onWorkshop={() => setRoute({ name: 'workshop' })}
+          onModes={() => setRoute({ name: 'modes' })}
+          onEditor={() => setRoute({ name: 'editor' })}
+        />
       )}
       {route.name === 'levels' && <LevelSelectScreen onBack={() => setRoute({ name: 'home' })} onPlay={play} />}
       {route.name === 'settings' && <SettingsScreen onBack={() => setRoute(route.from)} />}
-      {route.name === 'game' && (
-        <Suspense fallback={<div className="screen" aria-busy="true" />}>
-          <GameScreen
-            key={`${route.levelId}:${route.run}`}
-            levelId={route.levelId}
-            onExit={() => setRoute({ name: 'levels' })}
-            onPlay={play}
-          />
-        </Suspense>
-      )}
+      <Suspense fallback={fallback}>
+        {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} />}
+        {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
+        {route.name === 'modes' && <ModesScreen nav={nav} />}
+        {route.name === 'editor' && <EditorScreen nav={nav} />}
+      </Suspense>
     </div>
   );
 }

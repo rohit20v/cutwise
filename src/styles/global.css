@@ -285,7 +285,8 @@ button:disabled {
 
 .home__top {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   padding-right: var(--touch);
 }
 
@@ -744,15 +745,17 @@ button:disabled {
 }
 
 .tool-switch {
+  --tools: 2;
+  --tool-index: 0;
   align-self: center;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(var(--tools), minmax(0, 1fr));
   padding: 4px;
   border-radius: 999px;
   background: var(--bg-2);
   border: 1px solid var(--line);
   position: relative;
-  width: min(280px, 80%);
+  width: min(calc(var(--tools) * 140px), 100%);
 }
 
 .tool-switch__thumb {
@@ -760,14 +763,11 @@ button:disabled {
   top: 4px;
   bottom: 4px;
   left: 4px;
-  width: calc(50% - 4px);
+  width: calc((100% - 8px) / var(--tools));
   border-radius: 999px;
   background: var(--text);
+  transform: translateX(calc(var(--tool-index) * 100%));
   transition: transform 260ms var(--ease-out);
-}
-
-.tool-switch[data-tool='move'] .tool-switch__thumb {
-  transform: translateX(100%);
 }
 
 .tool-switch button {
@@ -1195,4 +1195,37 @@ button:disabled {
   display: flex;
   justify-content: center;
   margin-top: 2px;
+}
+
+/* Home: secondary destinations */
+.home__more {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.home__tile {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-1);
+  min-height: 72px;
+  padding: var(--sp-3) var(--sp-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition:
+    background-color 160ms,
+    transform 120ms var(--ease-out);
+}
+
+.home__tile svg {
+  color: var(--text);
+}
+
+.home__tile:active {
+  transform: scale(0.97);
+  background: var(--bg-3);
 }

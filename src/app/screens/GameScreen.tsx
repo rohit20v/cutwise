@@ -1,10 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
-import { getLevel, levelLabel, nextLevel } from '../../game/levels/levelRegistry';
 import { haptics } from '../../game/platform/haptics';
-import { progress } from '../../game/progression/ProgressManager';
+import { availableTools, TOOL_INFO } from '../../game/engine/tools';
 import { useEngineSummary } from '../../hooks/useStores';
 import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
 import { CompletionSheet, type CompletionInfo } from '../components/CompletionSheet';
@@ -13,6 +12,7 @@ import { LiveRegion, useAnnouncer, useAssistedCutting } from '../components/Live
 import { Icon, type IconName } from '../components/Icon';
 import { SettingsSheet } from '../components/SettingsSheet';
 import '../../styles/replay.css';
+import type { GameStart } from '../session';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -23,8 +23,10 @@ const NUDGE_SNAP_FINE = 0.05;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExit: () => void; onPlay: (id: string) => void }) {
-  const level = getLevel(levelId)!;
+export function GameScreen({ start }: { start: GameStart }) {
+  const { level, label, session } = start;
+  const hintsAllowed = session.hints !== false;
+  const tools = useMemo(() => availableTools(level), [level]);
   const [engine] = useState(() => new GameEngine(level));
   const s = useEngineSummary(engine);
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
@@ -37,14 +39,13 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
   const { message: liveMessage, announce } = useAnnouncer();
   const assisted = useAssistedCutting();
   const helpId = useId();
-  const label = levelLabel(levelId);
-  const next = nextLevel(levelId);
 
   // Engine events → sound, haptics, progress.
   useEffect(() => {
     let completeTimer = 0;
     const off = engine.onEvent((e) => {
       if (e.type === 'cut') {
+        if (e.perfect) announce(e.combo > 1 ? `Perfect cut, combo ${e.combo}` : 'Perfect cut', 'perfect');
         announce(`Cut ${engine.cuts} of par ${level.parCuts}, ${plural(engine.pieces.length, 'piece')}`, 'cut');
       } else if (e.type === 'placed') {
         announce(
@@ -66,16 +67,19 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
         audio.play('solve');
         haptics.notify('success');
-        const prev = progress.level(level.id).bestScore;
-        const { newBest } = progress.recordResult(level.id, e.result);
-        completeTimer = window.setTimeout(() => setCompletion({ result: e.result, newBest, previousBest: prev }), 1100);
+        const info = session.complete(engine);
+        completeTimer = window.setTimeout(() => setCompletion(info), 1100);
       }
     });
     return () => {
       off();
       clearTimeout(completeTimer);
     };
-  }, [engine, level.id, level.parCuts, announce]);
+  }, [engine, level.parCuts, session, announce]);
+
+  // Music builds as the outline fills up.
+  useEffect(() => audio.setMusicIntensity(s.fitProgress), [s.fitProgress]);
+  useEffect(() => () => audio.setMusicIntensity(0), []);
 
   // Announce the level once on entry.
   useEffect(() => {
@@ -166,6 +170,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
       else if (e.metaKey || e.ctrlKey) return;
       else if (k === 's') engine.setTool('saw');
       else if (k === 'm' || k === 'v') engine.setTool('move');
+      else if (k >= '1' && k <= '9' && tools[Number(k) - 1]) engine.setTool(tools[Number(k) - 1]);
       else if (k === 'q' && sel) engine.rotatePiece(sel, -step, ROTATE_SNAP);
       else if (k === 'e' && sel) engine.rotatePiece(sel, step, ROTATE_SNAP);
       else if (k === '[' || k === ']') {
@@ -185,7 +190,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion, replay, announce]);
+  }, [engine, menuOpen, completion, replay, announce, tools]);
 
   // Assisted cutting: saw along the most recently revealed hint line (no pointer needed).
   const sawAlongHint = () => {
@@ -228,7 +233,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
   return (
     <main className="screen game">
       <TopBar
-        left={<IconButton icon="back" label="All levels" onClick={onExit} />}
+        left={<IconButton icon="back" label={session.exit.label} onClick={session.exit.run} />}
         title={
           <>
             <div className="eyebrow tabular">Level {label}</div>
@@ -248,6 +253,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         <span className="chip">
           Pieces <strong>{s.pieceCount}</strong>
         </span>
+        {session.Hud && <session.Hud engine={engine} />}
         {s.solved && <span className="chip chip--good">Solved</span>}
       </div>
 
@@ -259,6 +265,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
       </div>
       <div className="board" role="group" aria-label="Cutting board" aria-describedby={helpId} tabIndex={0}>
         <GameCanvas engine={replay ? replay.engine : engine} />
+        {session.Overlay && !replay && <session.Overlay engine={engine} />}
         {replay && (
           <button className="replay-overlay" autoFocus onClick={() => { replay.skip(); setReplay(null); }}>
             <span className="replay-overlay__banner">
@@ -303,14 +310,18 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         )}
       </div>
 
-      <div className="tool-switch" data-tool={s.tool} role="group" aria-label="Tool">
+      <div
+        className="tool-switch"
+        role="group"
+        aria-label="Tool"
+        style={{ '--tools': tools.length, '--tool-index': Math.max(0, tools.indexOf(s.tool)) } as CSSProperties}
+      >
         <span className="tool-switch__thumb" />
-        <button aria-pressed={s.tool === 'saw'} onClick={tb(() => engine.setTool('saw'))} disabled={s.solved || !!replay}>
-          <Icon name="saw" size={19} /> Saw
-        </button>
-        <button aria-pressed={s.tool === 'move'} onClick={tb(() => engine.setTool('move'))} disabled={s.solved || !!replay}>
-          <Icon name="hand" size={19} /> Move
-        </button>
+        {tools.map((t) => (
+          <button key={t} aria-pressed={s.tool === t} onClick={tb(() => engine.setTool(t))} disabled={s.solved || !!replay}>
+            <Icon name={TOOL_INFO[t].icon} size={19} /> {TOOL_INFO[t].label}
+          </button>
+        ))}
       </div>
 
       <nav className="toolbar" aria-label="Actions">
@@ -328,6 +339,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         </button>
         <button
           className="toolbar__btn"
+          hidden={!hintsAllowed}
           onClick={tb(() => {
             if (hintOpen && s.hintStep >= s.maxHintStep) startReplay('solution');
             else if (!hintOpen) {
@@ -353,7 +365,7 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           onClose={() => setMenuOpen(false)}
           inGame={{
             onRestart: restart,
-            onQuit: onExit,
+            onQuit: session.exit.run,
           }}
         />
       )}
@@ -362,12 +374,11 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           level={level}
           levelLabel={label}
           info={completion}
-          hasNext={!!next}
-          onNext={() => next && onPlay(next.id)}
-          onReplay={() => onPlay(level.id)}
-          onLevels={onExit}
+          next={session.next}
+          onReplay={session.replay}
+          exit={session.exit}
           onWatchReplay={() => startReplay('mine')}
-          onWatchSolution={() => startReplay('solution')}
+          onWatchSolution={hintsAllowed ? () => startReplay('solution') : undefined}
         />
       )}
     </main>

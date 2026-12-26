@@ -2,7 +2,27 @@
  * Procedurally synthesised sound effects (Web Audio). No audio files, no licensing issues,
  * nothing to download. Fails silently when audio is unavailable.
  */
-export type SoundName = 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 'tick' | 'reject' | 'pickup';
+export type SoundName =
+  | 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 'tick' | 'reject' | 'pickup'
+  // Contract for the juice/meta/modes/mechanics features (implemented by the audio pass):
+  | 'perfect' // perfect cut; `step` = combo count → rising pitch
+  | 'star' // a star landing on the completion sheet; `step` = 0..2
+  | 'coin' // wood chips counted
+  | 'streak' | 'achievement' | 'rankup'
+  | 'countdown' // timer warning tick
+  | 'fail' // time ran out
+  | 'jigsaw' | 'chisel' | 'glue';
+
+export interface PlayOptions {
+  /** Pitch/variation step (combo count, star index…). */
+  step?: number;
+}
+
+/** Until the audio pass lands, new sounds fall back to the nearest existing one. */
+const FALLBACK: Partial<Record<SoundName, SoundName>> = {
+  perfect: 'fit', star: 'snap', coin: 'tick', streak: 'fit', achievement: 'solve', rankup: 'solve',
+  countdown: 'tick', fail: 'reject', jigsaw: 'cut', chisel: 'cut', glue: 'place',
+};
 
 import { hasOfflineAudio, hasWorker } from '../platform/support';
 
@@ -279,7 +299,12 @@ export class AudioManager {
     this.tone(ctx, out, t, freq * 4, 0.12, vol * 0.25, 'sine');
   }
 
-  play(name: SoundName) {
+  /** Music intensity 0..1 (e.g. how much of the outline is filled). Contract — layered music uses it. */
+  setMusicIntensity(_v: number) {}
+
+  play(name: SoundName, _opts: PlayOptions = {}) {
+    const fb = FALLBACK[name];
+    if (fb) name = fb;
     const r = this.ready(UI_SOUNDS.has(name) ? 'ui' : 'sfx');
     if (!r) return;
     const { ctx, out } = r;

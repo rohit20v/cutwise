@@ -103,6 +103,8 @@ export type CutOutcome =
       newPieceIds: string[];
       /** World-space chords along which material was cut (for effects). */
       chords: [Point, Point][];
+      /** The same chords in ORIGINAL PLANK coordinates (for comparing against solutions). */
+      sourceChords: [Point, Point][];
     }
   | { ok: false; reason: CutRejection };
 
@@ -152,6 +154,7 @@ export function cutPieces(
   const out: Piece[] = [];
   const splitPieceIds: string[] = [];
   const newPieceIds: string[] = [];
+  const sourceChords: [Point, Point][] = [];
   const chords: [Point, Point][] = [];
   let firstFailure: CutRejection | null = null;
   let anyTouched = false;
@@ -172,6 +175,7 @@ export function cutPieces(
     splitPieceIds.push(piece.id);
     for (const c of res.chords) {
       chords.push([applyTransform(piece.transform, c.p0), applyTransform(piece.transform, c.p1)]);
+      sourceChords.push([c.p0, c.p1]);
     }
     for (const shape of res.pieces) {
       const id = nextId();
@@ -183,7 +187,7 @@ export function cutPieces(
   if (splitPieceIds.length === 0) {
     return { ok: false, reason: firstFailure ?? (anyTouched ? 'not-across' : 'missed') };
   }
-  return { ok: true, pieces: out, cuts: splitPieceIds.length, splitPieceIds, newPieceIds, chords };
+  return { ok: true, pieces: out, cuts: splitPieceIds.length, splitPieceIds, newPieceIds, chords, sourceChords };
 }
 
 export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
