@@ -2,6 +2,7 @@ import { useId, useRef, type CSSProperties } from 'react';
 import { audio, type Bus } from '../../game/audio/AudioManager';
 import { progress } from '../../game/progression/ProgressManager';
 import { useDialog } from '../../hooks/useDialog';
+import { useExit } from '../../hooks/useExit';
 import { useProgress } from '../../hooks/useStores';
 import '../../styles/settings.css';
 import { IconButton, Switch } from './Common';
@@ -54,7 +55,8 @@ export function VolumeSlider({
   );
 }
 
-export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame: InGameActions }) {
+export function SettingsSheet({ onClose: onClosed, inGame }: { onClose: () => void; inGame: InGameActions }) {
+  const { ref: scrim, close: onClose } = useExit(onClosed);
   const { settings } = useProgress();
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -66,7 +68,7 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
   };
 
   return (
-    <div className="scrim" onClick={onClose}>
+    <div ref={scrim} className="scrim" onClick={onClose}>
       <div ref={ref} className="sheet dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <div className="sheet__head">
           <h2 id={titleId}>Paused</h2>

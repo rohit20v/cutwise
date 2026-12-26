@@ -1,7 +1,7 @@
 .medal { display: inline-block; flex: none; vertical-align: middle; }
 .medal--sm { width: 16px; height: 16px; }
 .medal--lg { width: 64px; height: 64px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35)); }
-.medal--animate { animation: medal-in 320ms var(--ease-out) both; }
+.medal--animate { animation: medal-in var(--dur-3) var(--ease-out) both; }
 @keyframes medal-in {
   0% { opacity: 0; transform: scale(0.85); }
   100% { opacity: 1; transform: none; }

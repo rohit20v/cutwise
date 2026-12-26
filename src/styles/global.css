@@ -44,7 +44,6 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
 
@@ -151,7 +150,17 @@ button:disabled {
   min-height: 0;
   padding: calc(var(--safe-top) + var(--sp-3)) calc(var(--safe-right) + var(--sp-4)) calc(var(--safe-bottom) + var(--sp-4))
     calc(var(--safe-left) + var(--sp-4));
-  animation: screen-in 380ms var(--ease-out);
+  animation: screen-in var(--dur-2) var(--ease-out);
+}
+
+/* Suspense placeholder while a lazy screen loads: no entrance, the real screen animates in. */
+.screen[aria-busy='true'] {
+  animation: none;
+}
+
+/* Route changes move focus to the new screen's heading (App.tsx); it is not a control, so no ring. */
+h1[tabindex='-1']:focus {
+  outline: none;
 }
 
 @keyframes screen-in {
@@ -183,9 +192,9 @@ button:disabled {
   justify-content: center;
   gap: var(--sp-2);
   transition:
-    transform 120ms var(--ease-out),
-    background 160ms,
-    opacity 160ms;
+    transform var(--dur-1) var(--ease-out),
+    background var(--dur-1),
+    opacity var(--dur-1);
 }
 
 .btn:active:not(:disabled) {
@@ -228,8 +237,8 @@ button:disabled {
   place-items: center;
   color: var(--text);
   transition:
-    background 160ms,
-    transform 120ms var(--ease-out);
+    background var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .icon-btn:active:not(:disabled) {
@@ -309,9 +318,9 @@ button:disabled {
   place-items: center;
   color: var(--text);
   transition:
-    background-color 160ms,
-    color 160ms,
-    transform 120ms var(--ease-out);
+    background-color var(--dur-1),
+    color var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .music-toggle[data-on='false'] {
@@ -515,8 +524,8 @@ button:disabled {
   justify-content: space-between;
   text-align: center;
   transition:
-    transform 140ms var(--ease-out),
-    border-color 160ms;
+    transform var(--dur-1) var(--ease-out),
+    border-color var(--dur-1);
 }
 
 .level-tile:active:not(:disabled) {
@@ -645,8 +654,8 @@ button:disabled {
   text-align: center;
   pointer-events: none;
   transition:
-    opacity 400ms,
-    transform 400ms var(--ease-out);
+    opacity var(--dur-3),
+    transform var(--dur-3) var(--ease-out);
 }
 
 .board__objective--hidden {
@@ -668,7 +677,7 @@ button:disabled {
   font-size: 14px;
   text-align: center;
   pointer-events: none;
-  animation: toast-in 260ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
 }
 
 .toast--warn {
@@ -699,7 +708,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
-  animation: toast-in 260ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
   box-shadow: 0 10px 30px var(--shadow);
 }
 
@@ -720,7 +729,7 @@ button:disabled {
   background: color-mix(in srgb, var(--bg) 94%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   font-size: 14px;
-  animation: toast-in 260ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
 }
 
 .hint-card p {
@@ -742,7 +751,7 @@ button:disabled {
   bottom: var(--sp-3);
   display: flex;
   gap: var(--sp-2);
-  animation: toast-in 200ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
 }
 
 .rotate-dock .icon-btn {
@@ -788,7 +797,7 @@ button:disabled {
   font-weight: 600;
   font-size: 15px;
   color: var(--text-2);
-  transition: color 200ms;
+  transition: color var(--dur-2);
 }
 
 .tool-switch button[aria-pressed='true'] {
@@ -826,9 +835,9 @@ button:disabled {
   font-weight: 500;
   color: var(--text-2);
   transition:
-    background 160ms,
-    color 160ms,
-    transform 120ms var(--ease-out);
+    background var(--dur-1),
+    color var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .toolbar__btn:active:not(:disabled) {
@@ -866,7 +875,7 @@ button:disabled {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: fade-in 240ms ease-out;
+  animation: fade-in var(--dur-2) var(--ease-out);
 }
 
 @keyframes fade-in {
@@ -887,7 +896,7 @@ button:disabled {
   border-bottom: 0;
   padding: var(--sp-5) calc(var(--safe-right) + var(--sp-5)) calc(var(--safe-bottom) + var(--sp-5))
     calc(var(--safe-left) + var(--sp-5));
-  animation: sheet-in 420ms var(--ease-out);
+  animation: sheet-in var(--dur-3) var(--ease-out);
 }
 
 @keyframes sheet-in {
@@ -950,7 +959,7 @@ button:disabled {
 }
 
 .complete__stars .on:nth-child(2) {
-  animation-delay: 140ms;
+  animation-delay: var(--dur-1);
 }
 
 .complete__stars .on:nth-child(3) {
@@ -1049,7 +1058,7 @@ button:disabled {
   background: var(--bg-3);
   border: 2px solid var(--ui-edge);
   position: relative;
-  transition: background 200ms;
+  transition: background var(--dur-2);
 }
 
 .switch::before {
@@ -1067,7 +1076,7 @@ button:disabled {
   height: 26px;
   border-radius: 50%;
   background: var(--text);
-  transition: transform 220ms var(--ease-out);
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .switch[aria-checked='true'] {
@@ -1240,8 +1249,8 @@ button:disabled {
   font-weight: 500;
   color: var(--text-2);
   transition:
-    background-color 160ms,
-    transform 120ms var(--ease-out);
+    background-color var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .home__tile svg {

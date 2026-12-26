@@ -142,26 +142,28 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </p>
         </section>
 
-        <section className="settings-section" aria-labelledby="set-ads">
-          <h2 className="settings-section__title" id="set-ads">
-            Ads
-          </h2>
-          <p className="setting__desc">
-            Ads are optional: you can watch one to get extra hints or try some themes. {adsActive ? '' : 'No ads are active in this version.'}
-          </p>
-          <div className="setting">
-            <div>
-              <div className="setting__label">Personalised ads</div>
-              <div className="setting__desc">Allow ads tailored to your interests. Off by default; without it you see non-personalised ads.</div>
+        {adsActive && (
+          <section className="settings-section" aria-labelledby="set-ads">
+            <h2 className="settings-section__title" id="set-ads">
+              Ads
+            </h2>
+            <p className="setting__desc">
+              Ads are optional: you can watch one to get extra hints or try some themes.
+            </p>
+            <div className="setting">
+              <div>
+                <div className="setting__label">Personalised ads</div>
+                <div className="setting__desc">Allow ads tailored to your interests. Off by default; without it you see non-personalised ads.</div>
+              </div>
+              <Switch label="Personalised ads" checked={meta.adsConsent} onChange={setAdsConsent} />
             </div>
-            <Switch label="Personalised ads" checked={meta.adsConsent} onChange={setAdsConsent} />
-          </div>
-          <div className="sheet__actions" style={{ marginTop: 'var(--sp-3)' }}>
-            <button className="btn btn-secondary btn-block" disabled>
-              Remove ads — coming soon
-            </button>
-          </div>
-        </section>
+            <div className="sheet__actions" style={{ marginTop: 'var(--sp-3)' }}>
+              <button className="btn btn-secondary btn-block" disabled>
+                Remove ads — coming soon
+              </button>
+            </div>
+          </section>
+        )}
 
         <section className="settings-section" aria-labelledby="set-data">
           <h2 className="settings-section__title" id="set-data">

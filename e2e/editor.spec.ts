@@ -60,6 +60,8 @@ test('draw with the keyboard, playtest, verify, then play from My levels', async
 
   // Target layer: cursor starts at (6,5). Corners (4.5,3) and (7.5,5).
   await page.getByRole('button', { name: 'Target', exact: true }).click();
+  // The cursor resets in an effect after the layer switch; keys sent before that would move the old cursor.
+  await expect(board).toHaveAttribute('aria-label', /target layer.*Cursor at 6, 5/);
   await board.focus();
   await press(page, 'ArrowLeft', 3);
   await press(page, 'ArrowUp', 4);

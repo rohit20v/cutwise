@@ -297,3 +297,13 @@
   font-size: 20px;
   font-weight: 600;
 }
+
+/* Why a purchase was refused: visible for sighted players on a muted phone. */
+.ws-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warn);
+  animation: fade-in 160ms ease-out;
+}

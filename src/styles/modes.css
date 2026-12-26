@@ -57,8 +57,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   transition:
-    transform 120ms var(--ease-out),
-    background 160ms;
+    transform var(--dur-1) var(--ease-out),
+    background var(--dur-1);
 }
 
 .order:active {
@@ -159,7 +159,7 @@
   display: grid;
   padding: var(--sp-4);
   background: rgba(10, 10, 9, 0.7);
-  animation: fade-in 240ms ease-out;
+  animation: fade-in var(--dur-2) var(--ease-out);
 }
 
 .modes-over__panel {

@@ -66,7 +66,7 @@ export function WorkshopScreen({ nav }: { nav: Nav }) {
           </button>
         ))}
       </div>
-      <div className="ws-scroll" role="tabpanel" id="ws-panel" aria-labelledby={`ws-tab-${tab}`} tabIndex={0}>
+      <div key={tab} className="ws-scroll pane-in" role="tabpanel" id="ws-panel" aria-labelledby={`ws-tab-${tab}`} tabIndex={0}>
         {tab === 'shop' && <ShopTab meta={meta} announce={announce} />}
         {tab === 'library' && <LibraryTab meta={meta} />}
         {tab === 'achievements' && <AchievementsTab meta={meta} />}

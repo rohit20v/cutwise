@@ -93,8 +93,12 @@ test.describe('hints', () => {
     await startLevel(page);
     await page.getByRole('button', { name: /^Hint/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Need a hint?' });
-    await expect(sheet).toContainText('costs 25 wood chips');
-    await expect(sheet.getByRole('button', { name: 'Use 25 wood chips' })).toHaveCount(0);
+    const pay = sheet.getByRole('button', { name: 'Use 25 wood chips' });
+    await expect(pay).toHaveAttribute('aria-disabled', 'true');
+    await expect(pay).toHaveAccessibleDescription('A hint costs 25 wood chips (you have 5).');
+    await pay.click({ force: true });
+    await expect(sheet.getByRole('status')).toHaveText('Need 20 more chips');
+    await expect(sheet.getByRole('status')).toHaveText('', { timeout: 4000 });
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Hint/ })).toBeFocused();
@@ -169,6 +173,9 @@ test('shop: a rental theme unlocks after one test ad and shows its timer', async
   await card.getByRole('button', { name: /Watch an ad · 24 h/ }).click();
   const modal = await watchTestAd(page);
   await modal.getByRole('button', { name: 'Collect reward' }).click({ timeout: 8000 });
+  const reveal = page.getByRole('dialog', { name: 'Ink & halftone' });
+  await expect(reveal).toContainText('Now in use for 24 h');
+  await reveal.getByRole('button', { name: 'Nice!' }).click();
   await expect(card).toContainText(/Rented · Ends in (23|24) h/);
   await expect(card.getByRole('button', { name: /Ink & halftone: In use/ })).toHaveAttribute('aria-pressed', 'true');
   const m = await saved(page);
@@ -178,4 +185,23 @@ test('shop: a rental theme unlocks after one test ad and shows its timer', async
   // An "ads" theme shows its progress and counts watches.
   const kyoto = page.getByRole('listitem').filter({ hasText: 'Kyoto ink' });
   await expect(kyoto).toContainText('0 of 3 ads');
+});
+
+test('no provider: no ad UI in the shop, hint sheet or settings', async ({ page }) => {
+  await seed(page, { hintsUsed: 2, chips: 40 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Workshop/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Kyoto ink' })).toBeVisible();
+  await expect(page.getByText(/ads?\b/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Watch an ad|Renew/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Back/ }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Ads' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: /^Start/ }).click();
+  await page.getByRole('button', { name: /^Hint/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Need a hint?' });
+  await expect(sheet.getByRole('button', { name: 'Use 25 wood chips' })).toBeFocused();
+  await expect(sheet).not.toContainText(/\bads?\b/i);
 });

@@ -97,6 +97,7 @@ test('home renders wordmark and Start; level select shows every level, only leve
   await expect(page.getByRole('button', { name: /^Start/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'All levels' }).click();
+  await expect(page.getByRole('heading', { name: 'Levels', level: 1 })).toBeVisible(); // route changes are not instant
   const tiles = page.getByRole('button', { name: /^Level \d+, / });
   const total = await tiles.count();
   expect(total).toBeGreaterThanOrEqual(18);

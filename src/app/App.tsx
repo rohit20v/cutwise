@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
 import { progress } from '../game/progression/ProgressManager';
 import { useProgress } from '../hooks/useStores';
+import { prefersReducedMotion } from '../hooks/motion';
 import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -50,8 +52,52 @@ export interface Nav {
   startGame: (start: GameStart) => void;
 }
 
+/** How deep a route sits: home < hubs < game. Decides the slide direction of a route change. */
+const depth = (r: Route): number => (r.name === 'home' ? 0 : r.name === 'game' ? 2 : 1);
+
+/** Moves focus to the new screen's heading once it is rendered (lazy screens arrive later). */
+function focusHeading() {
+  const root = document.querySelector('.app');
+  if (!root) return;
+  const focus = () => {
+    const h1 = root.querySelector<HTMLElement>('h1');
+    if (!h1) return false;
+    h1.tabIndex = -1;
+    h1.focus({ preventScroll: true });
+    return true;
+  };
+  if (focus()) return;
+  const watch = new MutationObserver(() => focus() && watch.disconnect());
+  watch.observe(root, { childList: true, subtree: true });
+  window.setTimeout(() => watch.disconnect(), 3000);
+}
+
 export function App() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
+  const current = useRef(route);
+  const latest = useRef<ViewTransition | null>(null);
+  current.current = route;
+
+  // Route changes slide/fade via the View Transitions API where it exists (and motion is allowed).
+  // The new route renders synchronously, so a still-loading lazy screen shows its placeholder instead of
+  // freezing the old screen inside the transition.
+  const navigate = useCallback((to: Route) => {
+    const from = current.current;
+    if (!document.startViewTransition || prefersReducedMotion() || document.hidden || to.name === from.name) return setRoute(to);
+    const html = document.documentElement;
+    html.dataset.vt = depth(to) > depth(from) ? 'forward' : depth(to) < depth(from) ? 'back' : 'fade';
+    const t = document.startViewTransition(() => flushSync(() => setRoute(to)));
+    latest.current = t;
+    const done = () => latest.current === t && delete html.dataset.vt; // a newer transition owns the flag
+    t.finished.then(done, done);
+  }, []);
+
+  // A new screen takes focus at its heading, so keyboard and screen-reader users land at its start.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else focusHeading();
+  }, [route.name]);
   const data = useProgress();
 
   // Apply settings to platform services.
@@ -106,16 +152,16 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
-  const startGame = (start: GameStart) => setRoute({ name: 'game', start, run: Date.now() });
+  const startGame = (start: GameStart) => navigate({ name: 'game', start, run: Date.now() });
   const play = (levelId: string) => {
     if (!progress.isUnlocked(levelId)) return;
-    const start = campaignStart(levelId, { play, levels: () => setRoute({ name: 'levels' }) });
+    const start = campaignStart(levelId, { play, levels: () => navigate({ name: 'levels' }) });
     if (start) startGame(start);
   };
   const nav: Nav = {
-    home: () => setRoute({ name: 'home' }),
-    editor: () => setRoute({ name: 'editor' }),
-    modes: () => setRoute({ name: 'modes' }),
+    home: () => navigate({ name: 'home' }),
+    editor: () => navigate({ name: 'editor' }),
+    modes: () => navigate({ name: 'modes' }),
     startGame,
   };
   const fallback = <div className="screen" aria-busy="true" />;
@@ -131,15 +177,15 @@ export function App() {
       {route.name === 'home' && (
         <HomeScreen
           onPlay={play}
-          onLevels={() => setRoute({ name: 'levels' })}
-          onSettings={() => setRoute({ name: 'settings', from: route })}
-          onWorkshop={() => setRoute({ name: 'workshop' })}
-          onModes={() => setRoute({ name: 'modes' })}
-          onEditor={() => setRoute({ name: 'editor' })}
+          onLevels={() => navigate({ name: 'levels' })}
+          onSettings={() => navigate({ name: 'settings', from: route })}
+          onWorkshop={() => navigate({ name: 'workshop' })}
+          onModes={() => navigate({ name: 'modes' })}
+          onEditor={() => navigate({ name: 'editor' })}
         />
       )}
-      {route.name === 'levels' && <LevelSelectScreen onBack={() => setRoute({ name: 'home' })} onPlay={play} />}
-      {route.name === 'settings' && <SettingsScreen onBack={() => setRoute(route.from)} />}
+      {route.name === 'levels' && <LevelSelectScreen onBack={() => navigate({ name: 'home' })} onPlay={play} />}
+      {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
       <Suspense fallback={fallback}>
         {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} />}
         {route.name === 'workshop' && <WorkshopScreen nav={nav} />}

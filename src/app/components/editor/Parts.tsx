@@ -2,6 +2,7 @@ import { useId, useRef } from 'react';
 import type { CustomLevel } from '../../../game/editor/model';
 import { BOARD } from '../../../game/levels/levelTypes';
 import { useDialog } from '../../../hooks/useDialog';
+import { useExit } from '../../../hooks/useExit';
 import { Icon } from '../Icon';
 
 /** Sharing is not part of this release: present, announced, and inert (focusable, aria-disabled). */
@@ -35,14 +36,15 @@ export function Confirm({ title, body, action, onYes, onNo }: { title: string; b
   const ref = useRef<HTMLDivElement>(null);
   const tid = useId();
   const bid = useId();
-  useDialog(ref, { onEscape: onNo, initialFocus: '[data-autofocus]' });
+  const { ref: scrim, close: dismiss } = useExit(onNo);
+  useDialog(ref, { onEscape: dismiss, initialFocus: '[data-autofocus]' });
   return (
-    <div className="scrim">
+    <div ref={scrim} className="scrim">
       <div ref={ref} className="sheet" role="alertdialog" aria-modal="true" aria-labelledby={tid} aria-describedby={bid} tabIndex={-1}>
         <h2 id={tid}>{title}</h2>
         <p id={bid}>{body}</p>
         <div className="sheet__actions">
-          <button type="button" className="btn btn-secondary" data-autofocus onClick={onNo}>
+          <button type="button" className="btn btn-secondary" data-autofocus onClick={dismiss}>
             Keep it
           </button>
           <button type="button" className="btn btn-danger" onClick={onYes}>

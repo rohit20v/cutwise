@@ -44,6 +44,7 @@ test('buy and equip a species, and it persists across reload', async ({ page }) 
   await dialog.getByRole('button', { name: 'Buy' }).click();
 
   await expect(page.getByTestId('live-region')).toContainText('Bought and equipped Cherry');
+  await page.getByRole('dialog', { name: 'Cherry' }).getByRole('button', { name: 'Nice!' }).click();
   await expect(page.getByRole('button', { name: /^Cherry: (In use|Use)$/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('img', { name: '140 wood chips' })).toBeVisible();
 

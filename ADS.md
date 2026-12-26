@@ -2,6 +2,8 @@
 
 CUTWISE ships **with no ads active**. The code for ads exists and is tested, but nothing is shown, no space is reserved and no third-party code is loaded until you add real IDs in `src/game/ads/config.ts` (see [Step by step](#step-by-step-once-you-have-accounts)). Ads here are *optional*: the player can watch one for an extra hint or to try a theme. Nobody is forced to watch anything.
 
+**Ad UI stays hidden until a provider is configured**: with no active provider the shop shows chip prices only, the hint sheet offers chips only and Settings has no Ads section.
+
 ## How ad money works (plain words)
 
 - An **impression** is one ad shown. Networks pay per 1,000 impressions (**eCPM**, "effective cost per thousand"). A **click** can pay extra on some ad types, but you only get paid for what the ad's buyer agreed to pay for.

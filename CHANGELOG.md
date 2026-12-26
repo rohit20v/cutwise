@@ -8,7 +8,22 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.6.0 (themes & optional ads)
+## [Unreleased] — 0.7.0 (polish)
+
+### Fixed
+- **No sound on iPhone:** iOS put Web Audio on the "ambient" session, which the silent switch mutes. The game now asks for the media session (`navigator.audioSession`, or a looping silent `<audio>` on older iOS). Side effect: like any media, it pauses other apps' music while CUTWISE plays sound.
+
+### Added
+- **Unlock reveal:** buying (or ad-unlocking) an item opens a short celebration with the item, a wood-shaving burst, the chips counting down, and achievements earned. Accessible dialog; reduced motion shows no movement.
+- **Visible "can't buy" feedback:** a refused Buy shakes and shows "Need N more chips" / "Unlocks at rank N" on the card (also in the hint sheet), plus a warning haptic.
+- **Motion system:** shared easing/duration tokens (`motion.css`); direction-aware screen transitions (View Transitions API, skipped when unsupported or under reduced motion); exit animations for the pause menu, hint sheet and editor confirm; Workshop tab fade.
+- **Focus on route change:** focus moves to the new screen's heading (WCAG 2.4.3).
+- `npm run dev:lan` / `npm run preview:lan` for testing on devices on the same network; `dev`/`preview` are now localhost-only.
+
+### Changed
+- **Ads on standby:** with no provider configured (the default) no ad UI appears anywhere — no ad buttons or ad text in the shop, chips-only hints, no Ads section in Settings. The ads layer is unchanged and comes back once a provider is configured.
+
+## 0.6.0 (themes & optional ads)
 
 ### Added
 - **Themes** (shop slot "Themes"; UI via CSS tokens on `data-theme`, board colours via `boardTheme()`, theme-aware desktop backdrop): Workshop (default), Kyoto (washi paper, sumi ink, indigo, vermilion seal, shoji grid), Inkpop (original comic-book style: ink outlines, halftone, yellow/teal/magenta on night navy), Nordic (light birch, sage), Arcade (retro synth night, perspective-grid horizon), Forest (cabin at dusk, lantern amber). Every theme is unit-tested for WCAG AA contrast; light themes keep a dark board so the wood pops.

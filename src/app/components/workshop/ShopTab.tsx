@@ -1,49 +1,21 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { CATALOG, SLOTS, type Item } from '../../../game/meta/catalog';
-import { ThemeSwatch } from '../themes/ThemeSwatch';
 import { getProvider, subscribeAds } from '../../../game/ads/ads';
 import { watchForItem } from '../../../game/ads/flows';
 import { buyItem, equipItem, refreshRentals } from '../../../game/meta/meta';
 import { rankForXp } from '../../../game/meta/rank';
 import { isOwned, isRented } from '../../../game/meta/shop';
-import { swatch } from '../../../game/meta/library';
 import type { MetaState } from '../../../game/meta/state';
 import { useDialog } from '../../../hooks/useDialog';
 import { audio } from '../../../game/audio/AudioManager';
 import { Icon } from '../Icon';
+import { rejectFeedback } from '../ads/reject';
+import { Preview, UnlockReveal, type Reveal } from './UnlockReveal';
 import '../../../styles/ads.css';
 
 /** "23 h" / "40 min": coarse on purpose; recomputed on render, never on a timer. */
 export function formatLeft(ms: number): string {
   return ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.max(1, Math.ceil(ms / 60_000))} min`;
-}
-
-const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
-
-function Preview({ item }: { item: Item }) {
-  if (item.slot === 'wood') return <img className="ws-preview ws-preview--wood" src={swatch(item.species ?? 'oak')} alt="" width={56} height={56} />;
-  if (item.slot === 'blade')
-    return (
-      <svg className="ws-preview" viewBox="0 0 56 56" aria-hidden="true">
-        <circle cx="28" cy="28" r="22" fill={hex(item.look.body)} stroke={hex(item.look.rim)} strokeWidth="3" strokeDasharray="3 2.4" />
-        <circle cx="28" cy="28" r="5" fill={hex(item.look.hub)} />
-      </svg>
-    );
-  if (item.slot === 'bench')
-    return (
-      <span
-        className="ws-preview ws-preview--bench"
-        style={{ background: `linear-gradient(${hex(item.look.grid)}33 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(90deg, ${hex(item.look.grid)}33 1px, transparent 1px) 0 0 / 14px 14px, ${hex(item.look.surface)}` }}
-      />
-    );
-  if (item.slot === 'theme') return <ThemeSwatch theme={item.theme} />;
-  return (
-    <svg className="ws-preview" viewBox="0 0 56 56" aria-hidden="true">
-      {item.look.map((c, i) => (
-        <circle key={i} cx={[18, 36, 26, 40][i]} cy={[20, 24, 38, 40][i]} r={[7, 5, 6, 4][i]} fill={hex(c)} />
-      ))}
-    </svg>
-  );
 }
 
 function Confirm({ item, onCancel, onConfirm }: { item: Item; onCancel: () => void; onConfirm: () => void }) {
@@ -70,22 +42,37 @@ function Confirm({ item, onCancel, onConfirm }: { item: Item; onCancel: () => vo
 export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: string) => void }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [watching, setWatching] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [note, setNote] = useState<{ id: string; text: string; k: number } | null>(null);
   const provider = useSyncExternalStore(subscribeAds, getProvider);
+  // No provider (the shipped default): the shop shows chip prices only, no ad UI at all.
+  const adsOn = provider.name !== 'none';
   const now = Date.now();
   // Expire finished rentals whenever the shop opens.
   useEffect(refreshRentals, []);
   const rank = rankForXp(meta.xp);
-  const refuse = (text: string) => {
-    announce(text);
-    audio.play('reject');
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2500);
+    return () => clearTimeout(t);
+  }, [note]);
+  const refuse = (el: HTMLElement, id: string, text: string, spoken = text) => {
+    announce(spoken);
+    rejectFeedback(el);
+    setNote((n) => ({ id, text, k: (n?.k ?? 0) + 1 }));
+  };
+  const closeReveal = (id: string) => {
+    setReveal(null);
+    requestAnimationFrame(() => document.getElementById(`use-${id}`)?.focus({ preventScroll: true }));
   };
 
   const confirmBuy = (item: Item) => {
     setConfirming(null);
     const r = buyItem(item.id);
     if (!r.ok) return announce('Purchase failed');
-    audio.play('coin');
-    announce([`Bought and equipped ${item.name}`, ...r.achievements.map((a) => `Achievement unlocked: ${a.title}`)].join('. '));
+    const titles = r.achievements.map((a) => a.title);
+    announce([`Bought and equipped ${item.name}`, ...titles.map((t) => `Achievement unlocked: ${t}`)].join('. '));
+    setReveal({ item, chips: [r.meta.chips + item.price, r.meta.chips], equipped: true, achievements: titles });
   };
 
   const watch = async (item: Item) => {
@@ -95,10 +82,16 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
     setWatching(null);
     if (r.outcome === 'dismissed') return announce('The ad was closed early, so nothing was unlocked');
     if (r.outcome !== 'rewarded') return announce('No ad is available right now');
-    audio.play('coin');
-    if (r.rented) announce(`${item.name} unlocked for ${item.unlock?.kind === 'rental' ? item.unlock.hours : 0} hours and equipped`);
-    else if (r.owned) announce(`${item.name} unlocked for good`);
-    else announce(`${item.name}: ${r.watched} of ${r.total} ads watched`);
+    if (r.rented) {
+      announce(`${item.name} unlocked for ${item.unlock?.kind === 'rental' ? item.unlock.hours : 0} hours and equipped`);
+      setReveal({ item, rented: true, equipped: true, achievements: [] });
+    } else if (r.owned) {
+      announce(`${item.name} unlocked for good`);
+      setReveal({ item, equipped: false, achievements: [] });
+    } else {
+      audio.play('coin');
+      announce(`${item.name}: ${r.watched} of ${r.total} ads watched`);
+    }
   };
 
   return (
@@ -115,7 +108,7 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
               const owned = isOwned(meta, item.id, now);
               const active = meta.equipped[slot] === item.id;
               const short = item.price - meta.chips;
-              const u = item.unlock;
+              const u = adsOn ? item.unlock : undefined;
               const watched = meta.adWatches[item.id] ?? 0;
               const adReady = provider.rewardedReady();
               const lowRank = rank < item.rank;
@@ -151,7 +144,7 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
                   </div>
                   <div className="ws-card__actions">
                     {owned && (
-                      <button type="button" className="btn btn-secondary ws-btn" aria-pressed={active} onClick={() => {
+                      <button type="button" id={`use-${item.id}`} className="btn btn-secondary ws-btn" aria-pressed={active} onClick={() => {
                           audio.play('button');
                           equipItem(item.id);
                         }}>
@@ -167,9 +160,9 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
                         aria-label={`${rented ? 'Extend with an ad' : adLabel}: ${item.name}`}
                         aria-disabled={adBlocked || undefined}
                         aria-describedby={adBlocked ? `why-ad-${item.id}` : undefined}
-                        onClick={() => {
-                          if (lowRank) refuse(`${item.name} needs rank ${item.rank}`);
-                          else if (!adReady) refuse('Ads aren’t available right now');
+                        onClick={(e) => {
+                          if (lowRank) refuse(e.currentTarget, item.id, `Unlocks at rank ${item.rank}`, `${item.name} needs rank ${item.rank}`);
+                          else if (!adReady) refuse(e.currentTarget, item.id, 'Ads aren’t available right now');
                           else if (watching === null) void watch(item);
                         }}
                       >
@@ -184,9 +177,9 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
                         aria-label={u ? `Buy ${item.name} for ${item.price} chips (forever)` : `Buy ${item.name}`}
                         aria-disabled={lowRank || short > 0 || undefined}
                         aria-describedby={lowRank || short > 0 ? `why-${item.id}` : undefined}
-                        onClick={() => {
-                          if (lowRank) refuse(`${item.name} needs rank ${item.rank}`);
-                          else if (short > 0) refuse(`Not enough chips for ${item.name}: ${short} more needed`);
+                        onClick={(e) => {
+                          if (lowRank) refuse(e.currentTarget, item.id, `Unlocks at rank ${item.rank}`, `${item.name} needs rank ${item.rank}`);
+                          else if (short > 0) refuse(e.currentTarget, item.id, `Need ${short} more chips`, `Not enough chips for ${item.name}: ${short} more needed`);
                           else setConfirming(item.id);
                         }}
                       >
@@ -204,6 +197,11 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
                       {lowRank ? `Requires rank ${item.rank}` : !adReady ? 'Ads are not available right now' : 'An ad is already playing'}
                     </span>
                   )}
+                  {note?.id === item.id && (
+                    <p key={note.k} className="ws-note" aria-hidden="true">
+                      {note.text}
+                    </p>
+                  )}
                   {confirming === item.id && <Confirm item={item} onCancel={() => setConfirming(null)} onConfirm={() => confirmBuy(item)} />}
                 </li>
               );
@@ -211,6 +209,17 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
           </ul>
         </section>
       ))}
+      {reveal && (
+        <UnlockReveal
+          reveal={reveal}
+          onUse={() => {
+            audio.play('button');
+            equipItem(reveal.item.id);
+            closeReveal(reveal.item.id);
+          }}
+          onClose={() => closeReveal(reveal.item.id)}
+        />
+      )}
     </>
   );
 }

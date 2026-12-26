@@ -7,6 +7,7 @@ import type { LevelDef } from '../../game/levels/levelTypes';
 import { TOOL_INFO } from '../../game/engine/tools';
 import { haptics } from '../../game/platform/haptics';
 import { useDialog } from '../../hooks/useDialog';
+import { prefersReducedMotion } from '../../hooks/motion';
 import { Icon } from './Icon';
 import { Medal } from './Medal';
 import '../../styles/juice.css';
@@ -27,8 +28,6 @@ const STAR_GAP = 250;
 const REWARDS_AT = 1300;
 const REWARDS_MS = 700;
 const ACHIEVEMENT_GAP = 700;
-
-const prefersReducedMotion = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /** Counts 0 → `to` with an ease-out; returns `to` immediately under reduced motion. */
 function useCountUp(to: number, delay: number, ms: number, reduced: boolean): number {
