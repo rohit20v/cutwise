@@ -210,6 +210,7 @@ export function GameScreen({ start }: { start: GameStart }) {
     audio.play('tick');
     haptics.impact('light');
     engine.flipPiece(s.selectedId, ROTATE_SNAP);
+    announce('Piece flipped', 'rotated');
   };
 
   const rotate = (deg: number) => {
@@ -246,7 +247,10 @@ export function GameScreen({ start }: { start: GameStart }) {
       else if (k === 's') engine.setTool('saw');
       else if (k === 'm' || k === 'v') engine.setTool('move');
       else if (k >= '1' && k <= '9' && tools[Number(k) - 1]) engine.setTool(tools[Number(k) - 1]);
-      else if (k === 'f' && sel && level.flippable) engine.flipPiece(sel, ROTATE_SNAP);
+      else if (k === 'f' && sel && level.flippable) {
+        engine.flipPiece(sel, ROTATE_SNAP);
+        announce('Piece flipped', 'rotated');
+      }
       else if (k === 'q' && sel) engine.rotatePiece(sel, -step, ROTATE_SNAP);
       else if (k === 'e' && sel) engine.rotatePiece(sel, step, ROTATE_SNAP);
       else if (k === '[' || k === ']') {
@@ -330,8 +334,9 @@ export function GameScreen({ start }: { start: GameStart }) {
           Pieces <strong>{s.pieceCount}</strong>
         </span>
         {streak >= 2 && (
-          <span className="chip chip--streak" aria-label={`Streak ${streak}`}>
+          <span className="chip chip--streak">
             <Icon name="flame" size={14} />
+            <span className="sr-only">Streak </span>
             <strong>{streak}</strong>
           </span>
         )}
@@ -399,7 +404,7 @@ export function GameScreen({ start }: { start: GameStart }) {
       </div>
 
       <div
-        className="tool-switch"
+        className={`tool-switch ${tools.length >= 4 ? 'tool-switch--many' : ''}`}
         role="group"
         aria-label="Tool"
         style={{ '--tools': tools.length, '--tool-index': Math.max(0, tools.indexOf(s.tool)) } as CSSProperties}
@@ -407,7 +412,7 @@ export function GameScreen({ start }: { start: GameStart }) {
         <span className="tool-switch__thumb" />
         {tools.map((t) => (
           <button key={t} aria-pressed={s.tool === t} onClick={tb(() => engine.setTool(t))} disabled={s.solved || !!replay}>
-            <Icon name={TOOL_INFO[t].icon} size={19} /> {TOOL_INFO[t].label}
+            <Icon name={TOOL_INFO[t].icon} size={19} /> <span className="tool-switch__label">{TOOL_INFO[t].label}</span>
           </button>
         ))}
       </div>

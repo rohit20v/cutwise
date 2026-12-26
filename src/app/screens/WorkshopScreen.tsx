@@ -57,7 +57,7 @@ export function WorkshopScreen({ nav }: { nav: Nav }) {
             role="tab"
             id={`ws-tab-${t.id}`}
             aria-selected={tab === t.id}
-            aria-controls={`ws-panel-${t.id}`}
+            aria-controls={tab === t.id ? 'ws-panel' : undefined}
             tabIndex={tab === t.id ? 0 : -1}
             onClick={() => setTab(t.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
@@ -66,7 +66,7 @@ export function WorkshopScreen({ nav }: { nav: Nav }) {
           </button>
         ))}
       </div>
-      <div className="ws-scroll" role="tabpanel" id={`ws-panel-${tab}`} aria-labelledby={`ws-tab-${tab}`} tabIndex={0}>
+      <div className="ws-scroll" role="tabpanel" id="ws-panel" aria-labelledby={`ws-tab-${tab}`} tabIndex={0}>
         {tab === 'shop' && <ShopTab meta={meta} announce={announce} />}
         {tab === 'library' && <LibraryTab meta={meta} />}
         {tab === 'achievements' && <AchievementsTab meta={meta} />}

@@ -26,8 +26,9 @@ function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
             <DifficultyMeter value={level.difficulty} label={false} />
             <span>{order.puzzle.recipe === 'cutout' ? 'Cut-out' : 'Rebuild'}</span>
             {constraint && (
-              <span className="order__tag" title={CONSTRAINT_TEXT[order.constraint]}>
+              <span className="order__tag">
                 {constraint}
+                <span className="sr-only">. {CONSTRAINT_TEXT[order.constraint]}</span>
               </span>
             )}
           </span>

@@ -15,7 +15,7 @@ import { LiveRegion, useAnnouncer } from '../components/LiveRegion';
 import '../../styles/editor.css';
 
 const HELP =
-  'Arrow keys move the cursor by half a unit, Shift with an arrow by two. Enter places a corner; Enter on corner 1 closes the shape; Enter on a corner picks it up, arrows move it, Enter drops it. Delete removes a corner. Square brackets jump between corners. Tap or click works too: tap a corner to drag it, or tap an edge of a closed shape to add a corner.';
+  'Arrow keys move the cursor by half a unit, Shift with an arrow by two. Enter places a corner; Enter on corner 1 closes the shape; Enter on a corner picks it up, arrows move it, Enter drops it. Delete removes a corner. Square brackets jump between corners. Pointer works too: drag a corner to move it, or tap a corner to pick it up and tap again where it should go. Tap an edge of a closed shape to add a corner.';
 
 const fmt = (v: number) => (Math.abs(v - Math.round(v)) < 0.01 ? String(Math.round(v)) : v.toFixed(1));
 
@@ -37,6 +37,7 @@ export function EditorScreen({ nav }: { nav: Nav }) {
 
   const issues = validateDraft(draft.plank, draft.target);
   const ready = issues.length === 0;
+  const closed = draft.plank.closed && draft.target.closed;
   const tap = (fn: () => void) => () => {
     audio.play('button');
     fn();
@@ -52,7 +53,7 @@ export function EditorScreen({ nav }: { nav: Nav }) {
   };
 
   const save = () => {
-    if (!draft.plank.closed || !draft.target.closed) return announce('Close both shapes before saving', 'save');
+    if (!closed) return announce('Close both shapes before saving', 'save');
     const copy = { ...draft };
     const saved = saveDraft(copy);
     if (!saved) return announce('Could not save: the library is full or storage is unavailable', 'save');
@@ -157,7 +158,7 @@ export function EditorScreen({ nav }: { nav: Nav }) {
                 {ready ? (
                   <p className="checks__ok"><Icon name="check" size={16} /> Ready: plank area {fmt(pA)}, target area {fmt(tA)}</p>
                 ) : (
-                  <ul>
+                  <ul id="checks-list">
                     {issues.map((i) => (
                       <li key={i.text}>{i.text}</li>
                     ))}
@@ -176,13 +177,13 @@ export function EditorScreen({ nav }: { nav: Nav }) {
               </section>
 
               <div className="editor__actions">
-                <button type="button" className="btn btn-primary" aria-disabled={!ready} onClick={tap(startPlaytest)}>
+                <button type="button" className="btn btn-primary" aria-disabled={!ready} aria-describedby={ready ? undefined : 'checks-list'} onClick={tap(startPlaytest)}>
                   <Icon name="play" size={18} /> Playtest
                 </button>
-                <button type="button" className="btn btn-secondary" aria-disabled={!draft.plank.closed || !draft.target.closed} onClick={tap(save)}>
+                <button type="button" className="btn btn-secondary" aria-disabled={!closed} aria-describedby={closed ? undefined : 'checks-list'} onClick={tap(save)}>
                   Save
                 </button>
-                <ShareButton />
+                <ShareButton name={draft.name.trim() || 'this level'} />
               </div>
             </div>
           </div>

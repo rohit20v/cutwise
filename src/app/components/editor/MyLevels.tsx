@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MAX_LEVELS, type CustomLevel } from '../../../game/editor/model';
 import { deleteLevel, duplicateLevel, getLevels, subscribe } from '../../../game/editor/store';
 import { audio } from '../../../game/audio/AudioManager';
@@ -15,16 +15,29 @@ interface Props {
 export function MyLevels({ onPlay, onEdit, onNew, announce }: Props) {
   const levels = useSyncExternalStore(subscribe, getLevels);
   const [doomed, setDoomed] = useState<CustomLevel | null>(null);
+  const root = useRef<HTMLElement>(null);
+  /** Where focus goes once the list has changed: the list position the acted-on item had, or its own Duplicate button. */
+  const refocus = useRef<{ index: number; id?: string } | null>(null);
   const tap = (fn: () => void) => () => {
     audio.play('button');
     fn();
   };
 
+  useEffect(() => {
+    const r = refocus.current;
+    if (!r || !root.current) return;
+    refocus.current = null;
+    const items = [...root.current.querySelectorAll<HTMLElement>('.lvl')];
+    const same = r.id ? root.current.querySelector<HTMLElement>(`[data-level="${r.id}"] [data-act="duplicate"]`) : null;
+    const el = same ?? (items[r.index] ?? items[r.index - 1])?.querySelector<HTMLElement>('button') ?? root.current.querySelector<HTMLElement>('[data-new]');
+    el?.focus();
+  }, [levels]);
+
   return (
-    <section className="mylevels" aria-labelledby="mylevels-h">
+    <section ref={root} className="mylevels" aria-labelledby="mylevels-h">
       <div className="mylevels__head">
         <h2 id="mylevels-h">My levels <span className="tabular">{levels.length}/{MAX_LEVELS}</span></h2>
-        <button type="button" className="btn btn-secondary" onClick={tap(onNew)}>
+        <button type="button" className="btn btn-secondary" data-new onClick={tap(onNew)}>
           <Icon name="plus" size={18} /> New level
         </button>
       </div>
@@ -32,8 +45,8 @@ export function MyLevels({ onPlay, onEdit, onNew, announce }: Props) {
         <p className="editor__empty">Nothing here yet. Draw a plank and a target, solve it once to verify it, and it lands here.</p>
       ) : (
         <ul className="mylevels__list">
-          {levels.map((l) => (
-            <li key={l.id} className="lvl" aria-label={l.name}>
+          {levels.map((l, index) => (
+            <li key={l.id} className="lvl" aria-label={l.name} data-level={l.id}>
               <MiniPreview level={l} />
               <div className="lvl__body">
                 <h3>{l.name}</h3>
@@ -59,14 +72,21 @@ export function MyLevels({ onPlay, onEdit, onNew, announce }: Props) {
                     type="button"
                     className="btn btn-secondary"
                     aria-label={`Duplicate ${l.name}`}
-                    onClick={tap(() => announce(duplicateLevel(l.id) ? `${l.name} duplicated` : `Could not duplicate: the library holds at most ${MAX_LEVELS} levels`))}
+                    data-act="duplicate"
+                    onClick={tap(() => {
+                      refocus.current = { index, id: l.id };
+                      announce(duplicateLevel(l.id) ? `${l.name} duplicated` : `Could not duplicate: the library holds at most ${MAX_LEVELS} levels`);
+                    })}
                   >
                     Duplicate
                   </button>
-                  <button type="button" className="btn btn-ghost" aria-label={`Delete ${l.name}`} onClick={tap(() => setDoomed(l))}>
+                  <button type="button" className="btn btn-ghost" aria-label={`Delete ${l.name}`} onClick={tap(() => {
+                    refocus.current = { index };
+                    setDoomed(l);
+                  })}>
                     <Icon name="trash" size={18} /> Delete
                   </button>
-                  <ShareButton />
+                  <ShareButton name={l.name} />
                 </div>
               </div>
             </li>
@@ -78,7 +98,10 @@ export function MyLevels({ onPlay, onEdit, onNew, announce }: Props) {
           title={`Delete “${doomed.name}”?`}
           body="This removes the level and its best score from this device. It cannot be undone."
           action="Delete"
-          onNo={() => setDoomed(null)}
+          onNo={() => {
+            refocus.current = null;
+            setDoomed(null);
+          }}
           onYes={() => {
             deleteLevel(doomed.id);
             announce(`${doomed.name} deleted`);

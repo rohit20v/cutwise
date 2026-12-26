@@ -122,7 +122,7 @@
   flex: 1;
 }
 
-.btn[aria-disabled='true'] {
+.editor .btn[aria-disabled='true']:not(.share-btn) {
   opacity: 0.55;
 }
 

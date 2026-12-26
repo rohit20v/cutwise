@@ -22,6 +22,11 @@ export function Hud(run: TimedRun): ComponentType<EngineProps> {
         <span className={`chip tabular modes-clock ${low ? 'chip--over' : ''}`} role="timer" aria-live="off" aria-label={s.relaxed ? 'Time played' : 'Time left'} data-testid="clock">
           <strong>{formatClock(s.relaxed ? s.ms + 999 : s.ms)}</strong>
         </span>
+        {low && (
+          <span className="chip chip--over">
+            <strong>Hurry</strong>
+          </span>
+        )}
         <span className="chip tabular" data-testid="run-count">
           {s.kind === 'rush' ? (
             <>

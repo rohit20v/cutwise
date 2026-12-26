@@ -37,39 +37,39 @@ test('buy and equip a species, and it persists across reload', async ({ page }) 
   await seed(page);
   await openWorkshop(page);
 
-  await page.getByRole('button', { name: 'Buy', exact: true }).first().click(); // Cherry
-  const dialog = page.getByRole('alertdialog', { name: 'Buy Cherry' });
+  await page.getByRole('button', { name: 'Buy Cherry', exact: true }).click(); // Cherry
+  const dialog = page.getByRole('group', { name: 'Buy Cherry' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Buy' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Buy' }).click();
 
   await expect(page.getByTestId('live-region')).toContainText('Bought and equipped Cherry');
-  await expect(page.getByRole('button', { name: 'Use Cherry' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Cherry: (In use|Use)$/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('img', { name: '140 wood chips' })).toBeVisible();
 
   await page.reload();
   await page.getByRole('button', { name: /^Workshop: 140 wood chips/ }).click();
-  await expect(page.getByRole('button', { name: 'Use Cherry' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /^Cherry: (In use|Use)$/ })).toHaveAttribute('aria-pressed', 'true');
   const stored = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).meta, KEY);
   expect(stored).toMatchObject({ chips: 140, owned: ['cherry'], equipped: { wood: 'cherry' } });
 
-  await page.getByRole('button', { name: 'Use Level’s own wood' }).click();
-  await expect(page.getByRole('button', { name: 'Use Cherry' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: /^Level’s own wood: Use$/ }).click();
+  await expect(page.getByRole('button', { name: /^Cherry: (In use|Use)$/ })).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('insufficient chips and locked ranks explain themselves and escape cancels the confirm', async ({ page }) => {
   await seed(page);
   await openWorkshop(page);
-  const ebony = page.getByRole('button', { name: 'Buy', exact: true }).nth(5);
+  const ebony = page.getByRole('button', { name: 'Buy Ebony' });
   await expect(ebony).toHaveAttribute('aria-disabled', 'true');
   await ebony.click({ force: true });
   await expect(page.getByTestId('live-region')).toContainText('Ebony needs rank 8');
 
-  const maple = page.getByRole('button', { name: 'Buy', exact: true }).nth(1);
+  const maple = page.getByRole('button', { name: 'Buy Maple', exact: true });
   await maple.click();
-  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Buy Maple' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Buy Maple' })).toHaveCount(0);
   await expect(maple).toBeFocused();
 });
 

@@ -45,7 +45,7 @@ The editor board (`src/app/components/editor/Board.tsx`) is a focusable SVG on a
 | `[` / `]` | Jump to the previous / next corner, announcing its number and coordinates |
 | `Escape` | Cancel a corner move (restores its position) or a pending rectangle corner |
 
-Pointer drawing is unchanged. Playtest is blocked until the shape is valid, and the reason is announced.
+Pointer drawing: drag a corner to move it, or tap it (no movement) to keep it picked up and tap again where it should go (single-pointer alternative to dragging, 2.5.7). Playtest is blocked until the shape is valid, and the reason is announced.
 
 ### Workshop tabs
 
@@ -73,6 +73,7 @@ Shop, Library, Achievements and Rank form a `tablist` with `aria-selected`, rovi
 ## Known limitations
 
 - Free-form sawing and dragging are inherently spatial and pointer-driven. Without a pointer you can only cut along the solution lines the hint system reveals, so levels are not completable by keyboard where the intended solution needs several moves of pieces whose lines were already invalidated, or where you want a cut other than the designer's. (“Latest revealed line” is used; earlier lines are not re-cut.)
+- Jigsaw, Chisel and Glue have no keyboard path yet; only the (assisted) saw can be driven without a pointer, so Workshop levels that need those tools are pointer-only.
 - The canvas itself exposes no per-piece DOM; the board is described through the instructions and live announcements, not a navigable tree. Piece descriptions give number, size and fit state, not exact coordinates.
 - The difficulty meter's unfilled segments are low contrast; the same information is available as text (“Difficulty 4 of 10, medium”).
 - Locked level tiles are dimmed (disabled controls are exempt from contrast requirements).

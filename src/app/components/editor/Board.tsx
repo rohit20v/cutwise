@@ -35,6 +35,7 @@ export function Board({ plank, target, material, active, tool, onLayer, announce
   const [rectA, setRectA] = useState<Point | null>(null);
   const pointerDrag = useRef(false);
   const rectDrag = useRef(false);
+  const dragged = useRef(false);
 
   // Changing layer or tool starts fresh from a sensible spot.
   useEffect(() => {
@@ -160,6 +161,9 @@ export function Board({ plank, target, material, active, tool, onLayer, announce
     svg.current?.focus({ preventScroll: true });
     const { snapped, hit } = toBoard(e);
     setCursor(snapped);
+    dragged.current = false;
+    // A tap while a corner is held (picked up by an earlier tap) puts it down right here.
+    if (grab && tool === 'poly' && (hit < 0 || hit === grab.i)) set(movePoint(layerOf, grab.i, snapped));
     svg.current?.setPointerCapture(e.pointerId);
     if (tool === 'rect' && !rectA) rectDrag.current = true;
     pointerDrag.current = act(snapped, hit) && tool === 'poly';
@@ -168,13 +172,17 @@ export function Board({ plank, target, material, active, tool, onLayer, announce
     const { snapped } = toBoard(e);
     if (snapped[0] === cursor[0] && snapped[1] === cursor[1]) return;
     setCursor(snapped);
+    if (pointerDrag.current) dragged.current = true;
     if (pointerDrag.current && grab) set(movePoint(layerOf, grab.i, snapped));
   };
   const up = (e: PointerEvent) => {
     if (pointerDrag.current) {
       pointerDrag.current = false;
-      if (grab) announce(`${nth(grab.i)} placed at ${cursor[0]}, ${cursor[1]}`, 'act');
-      setGrab(null);
+      if (grab && !dragged.current) announce(`${nth(grab.i)} picked up. Tap again to put it down, or use the arrow keys`, 'act');
+      else {
+        if (grab) announce(`${nth(grab.i)} placed at ${cursor[0]}, ${cursor[1]}`, 'act');
+        setGrab(null);
+      }
     }
     if (rectDrag.current) {
       rectDrag.current = false;

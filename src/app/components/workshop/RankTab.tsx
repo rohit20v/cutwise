@@ -10,9 +10,9 @@ export function RankTab({ meta }: { meta: MetaState }) {
   return (
     <>
       <div className="ws-rank">
-        <p className="ws-rank__title">
+        <h2 className="ws-rank__title">
           Rank {p.rank} <span>{p.title}</span>
-        </p>
+        </h2>
         {p.span ? (
           <>
             <div

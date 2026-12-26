@@ -789,6 +789,18 @@ button:disabled {
   color: var(--bg);
 }
 
+/* Narrow screens, 4+ tools: icons only; the text stays for screen readers */
+@media (max-width: 359px) {
+  .tool-switch--many .tool-switch__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .toolbar {
   display: grid;
   grid-template-columns: repeat(5, 1fr);

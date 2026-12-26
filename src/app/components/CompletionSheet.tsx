@@ -113,7 +113,7 @@ export function CompletionSheet({
       }
       rw.achievements.forEach((_, i) =>
         at(t + (i + 1) * ACHIEVEMENT_GAP, () => {
-          setShownAchievements(i + 1);
+          setShownAchievements((n) => Math.max(n, i + 1));
           audio.play('achievement');
           haptics.pattern('achievement');
         }),
@@ -153,16 +153,19 @@ export function CompletionSheet({
             </p>
           </div>
         )}
-        <div className="complete__score tabular" data-testid="score" data-final={r.score}>
+        <div className="complete__score tabular" data-testid="score" data-final={r.score} aria-hidden="true">
           {score}
         </div>
+        <p className="sr-only">Score {r.score}</p>
         {info.newBest && info.previousBest > 0 && <div className="complete__best">New best</div>}
 
         {rw && (rw.chips > 0 || rw.xp > 0 || rw.streak >= 2) && (
           <ul className="rewards" aria-label="Rewards">
             {rw.chips > 0 && (
               <li className="reward tabular">
-                <Icon name="chips" size={16} /> +{chips} chips
+                <Icon name="chips" size={16} />
+                <span className="sr-only">+{rw.chips} chips</span>
+                <span aria-hidden="true">+{chips} chips</span>
               </li>
             )}
             {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP</li>}

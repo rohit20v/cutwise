@@ -8,6 +8,7 @@ export function LibraryTab({ meta }: { meta: MetaState }) {
   const found = states.filter((s) => s !== 'locked').length;
   return (
     <>
+      <h2 className="sr-only">Wood library</h2>
       <p className="ws-lede">
         {found} of {SPECIES.length} species found. Clear levels to meet the everyday woods, buy the rest in the shop.
       </p>

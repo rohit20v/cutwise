@@ -4,20 +4,16 @@ import { BOARD } from '../../../game/levels/levelTypes';
 import { useDialog } from '../../../hooks/useDialog';
 import { Icon } from '../Icon';
 
-/** Sharing is not part of this release: present, announced, and inert. */
-export function ShareButton({ className = '' }: { className?: string }) {
-  const id = useId();
+/** Sharing is not part of this release: present, announced, and inert (focusable, aria-disabled). */
+export function ShareButton({ name }: { name: string }) {
   return (
-    <>
-      <button type="button" className={`btn btn-ghost share-btn ${className}`} aria-disabled="true" aria-describedby={id} onClick={(e) => e.preventDefault()}>
-        <Icon name="share" size={18} />
-        <span>Share</span>
-        <small>Coming soon</small>
-      </button>
-      <span id={id} className="sr-only">
-        Sharing levels is coming soon.
+    <button type="button" className="btn btn-ghost share-btn" aria-disabled="true" onClick={(e) => e.preventDefault()}>
+      <Icon name="share" size={18} />
+      <span>
+        Share<span className="sr-only"> {name},</span>
       </span>
-    </>
+      <small>Coming soon</small>
+    </button>
   );
 }
 

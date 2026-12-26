@@ -48,6 +48,10 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 ### Levels
 - 63 authored levels: 40 campaign, 10 Round Logs and 13 Workshop Rules. Time attack, Rush and Commissions generate endless puzzles.
 
+### Quality pass
+- Lean code: shared `prng`/`sanitize`/`format` utils replace duplicated helpers; unused exports removed; meta rewards and wood textures load lazily (initial JS 102.9 → 98.8 kB gzip, feature screens 4–9 kB lazy chunks); streak uses a narrow store subscription; timed runs dispose explicitly; the `window.__cutwise` debug hook exists only in dev builds.
+- WCAG 2.2 AA fixes for the new screens: zoom-safe "Time's up" sheet, named streak chip, focus kept after deleting/duplicating custom levels, no flicker under reduced motion, tap-to-move corners in the editor (2.5.7), label-in-name on shop buttons, readable "Share — coming soon", non-colour low-time cue ("Hurry"), proper headings/tab panels, linked reasons for disabled editor actions, screen-reader-stable completion numbers, icon-only tool switch on very narrow screens. Known limitation: jigsaw/chisel/glue have no keyboard path yet.
+
 ## [0.4.0] — polish: security, compatibility, accessibility
 
 ### Security

@@ -96,11 +96,14 @@ test('draw with the keyboard, playtest, verify, then play from My levels', async
   expect(stored.levels[0]).toMatchObject({ name: 'E2E level', verified: true, parCuts: 1 });
 
   // Duplicate, then delete the copy with a confirmation.
-  await page.getByRole('button', { name: 'Duplicate E2E level' }).click();
+  await page.getByRole('button', { name: 'Duplicate E2E level', exact: true }).click();
   await expect(page.getByRole('listitem', { name: 'E2E level copy' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Duplicate E2E level', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Delete E2E level copy' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('listitem', { name: 'E2E level copy' })).toHaveCount(0);
+  // Focus lands on the neighbouring item, not on <body>.
+  await expect(page.getByRole('listitem', { name: 'E2E level' }).getByRole('button').first()).toBeFocused();
 });
 
 test('invalid shapes are reported live and block the playtest', async ({ page, errors }) => {

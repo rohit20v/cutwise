@@ -41,7 +41,7 @@ function Confirm({ item, onCancel, onConfirm }: { item: Item; onCancel: () => vo
   const textId = useId();
   useDialog(ref, { onEscape: onCancel, modal: false, initialFocus: '[data-autofocus]' });
   return (
-    <div ref={ref} className="ws-confirm dialog" role="alertdialog" aria-label={`Buy ${item.name}`} aria-describedby={textId} tabIndex={-1}>
+    <div ref={ref} className="ws-confirm dialog" role="group" aria-label={`Buy ${item.name}`} aria-describedby={textId} tabIndex={-1}>
       <p id={textId}>
         Buy {item.name} for {item.price} chips?
       </p>
@@ -100,10 +100,11 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
                     </p>
                   </div>
                   {owned ? (
-                    <button type="button" className="btn btn-secondary ws-btn" aria-pressed={active} aria-label={`Use ${item.name}`} onClick={() => {
+                    <button type="button" className="btn btn-secondary ws-btn" aria-pressed={active} onClick={() => {
                         audio.play('button');
                         equipItem(item.id);
                       }}>
+                      <span className="sr-only">{item.name}: </span>
                       {active ? <><Icon name="check" size={16} /> In use</> : 'Use'}
                     </button>
                   ) : (
@@ -111,6 +112,7 @@ export function ShopTab({ meta, announce }: { meta: MetaState; announce: (text: 
                       type="button"
                       id={`buy-${item.id}`}
                       className="btn btn-primary ws-btn"
+                      aria-label={`Buy ${item.name}`}
                       aria-disabled={rank < item.rank || short > 0 || undefined}
                       aria-describedby={rank < item.rank || short > 0 ? `why-${item.id}` : undefined}
                       onClick={() => {

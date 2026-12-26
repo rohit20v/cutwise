@@ -8,6 +8,7 @@ export function AchievementsTab({ meta }: { meta: MetaState }) {
   const done = ACHIEVEMENTS.filter((a) => a.id in meta.achievements).length;
   return (
     <>
+      <h2 className="sr-only">Achievements</h2>
       <p className="ws-lede">
         {done} of {ACHIEVEMENTS.length} unlocked
       </p>
