@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { CATALOG, SLOTS, type Item } from '../../../game/meta/catalog';
+import { ThemeSwatch } from '../themes/ThemeSwatch';
 import { buyItem, equipItem } from '../../../game/meta/meta';
 import { rankForXp } from '../../../game/meta/rank';
 import { isOwned } from '../../../game/meta/shop';
@@ -27,6 +28,7 @@ function Preview({ item }: { item: Item }) {
         style={{ background: `linear-gradient(${hex(item.look.grid)}33 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(90deg, ${hex(item.look.grid)}33 1px, transparent 1px) 0 0 / 14px 14px, ${hex(item.look.surface)}` }}
       />
     );
+  if (item.slot === 'theme') return <ThemeSwatch theme={item.theme} />;
   return (
     <svg className="ws-preview" viewBox="0 0 56 56" aria-hidden="true">
       {item.look.map((c, i) => (

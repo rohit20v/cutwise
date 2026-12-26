@@ -54,7 +54,7 @@ describe('meta persistence', () => {
     expect(m.unaided).toEqual([id]);
     expect(Object.keys(m.achievements)).toEqual(['first-cut']);
     expect(m.owned).toEqual(['cherry', 'ebony']);
-    expect(m.equipped).toEqual({ wood: 'level', blade: 'steel', bench: 'charcoal', dust: 'sawdust' });
+    expect(m.equipped).toEqual({ wood: 'level', blade: 'steel', bench: 'charcoal', dust: 'sawdust', theme: 'workshop' });
     expect(m).not.toHaveProperty('extra');
   });
 

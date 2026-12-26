@@ -1,8 +1,16 @@
 /** Shop catalogue as data: wood species, saw blades, bench mats and sawdust palettes. */
 import type { Equipped } from './cosmetics';
 import type { WoodSpecies } from '../rendering/woodTextures';
+import { THEME_ITEMS } from '../themes/items';
 
-export type Slot = 'wood' | 'blade' | 'bench' | 'dust';
+export type Slot = 'wood' | 'blade' | 'bench' | 'dust' | 'theme';
+
+/**
+ * How a non-chip item unlocks (contract — the ads pass implements it):
+ * - 'ads': owned forever after watching `watches` rewarded ads (progress is kept).
+ * - 'rental': one rewarded ad unlocks it for `hours`, then it expires.
+ */
+export type Unlock = { kind: 'ads'; watches: number } | { kind: 'rental'; hours: number };
 
 interface Base {
   id: string;
@@ -11,6 +19,8 @@ interface Base {
   price: number;
   /** Workshop rank needed to buy. */
   rank: number;
+  /** Ad-based unlock instead of (or in addition to) chips. */
+  unlock?: Unlock;
 }
 
 export type Item = Base &
@@ -19,6 +29,7 @@ export type Item = Base &
     | { slot: 'blade'; look: Equipped['blade'] }
     | { slot: 'bench'; look: Equipped['bench'] }
     | { slot: 'dust'; look: number[] }
+    | { slot: 'theme'; theme: string }
   );
 
 export const SLOTS: readonly { slot: Slot; title: string }[] = [
@@ -26,6 +37,7 @@ export const SLOTS: readonly { slot: Slot; title: string }[] = [
   { slot: 'blade', title: 'Saw blades' },
   { slot: 'bench', title: 'Bench mats' },
   { slot: 'dust', title: 'Sawdust' },
+  { slot: 'theme', title: 'Themes' },
 ];
 
 export const CATALOG: readonly Item[] = [
@@ -54,10 +66,12 @@ export const CATALOG: readonly Item[] = [
   { id: 'rose', slot: 'dust', name: 'Cherry rose', price: 40, rank: 2, look: [0xd9967a, 0xc07858, 0xeab79f, 0xa8604a] },
   { id: 'ember', slot: 'dust', name: 'Padauk ember', price: 60, rank: 4, look: [0xe0703c, 0xc2542a, 0xf0a070, 0xa8421f] },
   { id: 'greyash', slot: 'dust', name: 'Ash grey', price: 40, rank: 3, look: [0xc4c2bb, 0xa9a79f, 0xdedcd4, 0x8f8d86] },
+
+  ...THEME_ITEMS,
 ];
 
 /** Default (always owned) item id per slot. */
-export const DEFAULT_IDS: Record<Slot, string> = { wood: 'level', blade: 'steel', bench: 'charcoal', dust: 'sawdust' };
+export const DEFAULT_IDS: Record<Slot, string> = { wood: 'level', blade: 'steel', bench: 'charcoal', dust: 'sawdust', theme: 'workshop' };
 
 const byId = new Map(CATALOG.map((i) => [i.id, i]));
 export const itemById = (id: string): Item | undefined => byId.get(id);

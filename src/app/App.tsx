@@ -8,6 +8,13 @@ import { LevelSelectScreen } from './screens/LevelSelectScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { MusicToggle } from './components/MusicToggle';
 import { campaignStart, type GameStart } from './session';
+import { applyTheme } from '../game/themes/themes';
+import { itemById } from '../game/meta/catalog';
+
+const itemThemeId = (id: string): string => {
+  const item = itemById(id);
+  return item?.slot === 'theme' ? item.theme : 'workshop';
+};
 
 // PixiJS lives in the game chunk; keep it out of the initial bundle.
 const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ default: m.GameScreen })));
@@ -58,6 +65,9 @@ export function App() {
   }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume, data.settings.musicMuted]);
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
+
+  // Visual theme (shop item, slot 'theme').
+  useEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
 
   // Browsers only allow audio after a user gesture. iOS only honours some gesture types
   // (touchend/click, not pointerdown), so listen to all of them; the handlers stay attached
