@@ -1,0 +1,149 @@
+/* Ads: banner slots, hint badge, hint sheet extras and the DEV test-ad modal. Slots exist only when a provider is active. */
+
+/* Bottom banner: below the toolbar, in the normal flow of the game column (which already adds the safe-area padding). */
+.ad-slot--bottom {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 50px;
+  margin-top: var(--sp-2); /* plus the column gap: >= 16px from the toolbar */
+}
+
+.ad-slot__host {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.ad-slot--bottom .ad-slot__host {
+  max-width: 320px;
+}
+
+.ad-slot[data-suspended] {
+  visibility: hidden; /* keep the space so the board does not jump while a sheet is open */
+}
+
+/* Side banner: right gutter of wide screens only (the left gutter keeps the cutting-plans backdrop). */
+.ad-slot--side {
+  position: fixed;
+  z-index: 2;
+  top: 50%;
+  left: calc(50% + 280px + var(--sp-5)); /* .app is 560px wide and centred */
+  width: 160px;
+  height: 600px;
+  max-height: calc(100dvh - 2 * var(--sp-5));
+  transform: translateY(-50%);
+}
+
+@media (min-width: 1280px) {
+  .ad-slot--side {
+    width: 300px;
+  }
+}
+
+/* Placeholder boxes from the test provider. */
+.ad-test {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px dashed var(--ui-edge);
+  border-radius: var(--radius-s);
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: center;
+}
+
+.ad-test strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Hint button: remaining count badge. */
+.toolbar__btn--hint {
+  position: relative;
+}
+
+.hint-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 26px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.ad-sheet__text {
+  margin: 0 0 var(--sp-3);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.ad-sheet__status {
+  min-height: 1.4em;
+  margin: var(--sp-3) 0 0;
+  color: var(--warn);
+  font-size: 14px;
+}
+
+.ad-sheet .btn[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
+/* Test ad modal (DEV only), centred. */
+.scrim--center {
+  align-items: center;
+  padding: var(--sp-4);
+  z-index: 30;
+}
+
+.ad-modal {
+  width: 100%;
+  max-width: 420px;
+  padding: var(--sp-5);
+  border-radius: var(--radius-l);
+  background: var(--bg-2);
+  border: 1px solid var(--line-strong);
+  text-align: center;
+}
+
+.ad-modal h2 {
+  margin: 0 0 var(--sp-3);
+  font-size: 20px;
+}
+
+.ad-modal__screen {
+  display: grid;
+  place-items: center;
+  height: 140px;
+  margin-bottom: var(--sp-4);
+  border-radius: var(--radius);
+  border: 1px dashed var(--ui-edge);
+  background: var(--bg);
+  font-size: 32px;
+  font-weight: 600;
+}
+
+/* Shop: ad/rental actions. */
+.ws-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  align-items: stretch;
+}

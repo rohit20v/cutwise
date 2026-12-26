@@ -5,6 +5,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { Point } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
 import { DEFAULT_EQUIPPED, type Equipped } from '../meta/cosmetics';
+import { boardTheme } from '../themes/themes';
 import { dashed } from './WoodRenderer';
 
 interface Particle {
@@ -42,7 +43,6 @@ interface CutGuide {
   path?: Point[];
 }
 
-const ACCENT = 0xd98245;
 
 export class Effects {
   readonly layer = new Container();
@@ -54,6 +54,7 @@ export class Effects {
   private particles: Particle[] = [];
   private sweepList: Sweep[] = [];
   private palette: Equipped = DEFAULT_EQUIPPED;
+  private accent = boardTheme().accent;
   private bladeSpin = 0;
   private lastCut: { a: Point; b: Point; locked: Point[] } | null = null;
   private dustDirty = false;
@@ -69,6 +70,7 @@ export class Effects {
   /** Apply equipped cosmetics (blade colours, dust palette). */
   applyCosmetics(eq: Equipped) {
     this.palette = eq;
+    this.accent = boardTheme().accent;
     this.bladeG.clear();
     this.drawBlade();
   }
@@ -135,11 +137,11 @@ export class Effects {
       const [p0, ...rest] = cut.path;
       g.moveTo(p0[0], p0[1]);
       for (const p of rest) g.lineTo(p[0], p[1]);
-      g.stroke({ width: 0.2, color: ACCENT, alpha: 0.18, cap: 'round', join: 'round' });
+      g.stroke({ width: 0.2, color: this.accent, alpha: 0.18, cap: 'round', join: 'round' });
       g.moveTo(p0[0], p0[1]);
       for (const p of rest) g.lineTo(p[0], p[1]);
-      g.stroke({ width: 0.05, color: ACCENT, alpha: 1, cap: 'round', join: 'round' });
-      g.circle(p0[0], p0[1], 0.07).fill({ color: ACCENT });
+      g.stroke({ width: 0.05, color: this.accent, alpha: 1, cap: 'round', join: 'round' });
+      g.circle(p0[0], p0[1], 0.07).fill({ color: this.accent });
       return;
     }
     const dx = b[0] - a[0];
@@ -153,10 +155,10 @@ export class Effects {
       dashed(g, [a[0] - ux * far, a[1] - uy * far], [b[0] + ux * far, b[1] + uy * far], 0.2, 0.16);
       g.stroke({ width: 0.025, color: 0xf3efe6, alpha: 0.22 });
       // Glow + main line.
-      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.2, color: ACCENT, alpha: 0.18, cap: 'round' });
-      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.05, color: ACCENT, alpha: 1, cap: 'round' });
+      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.2, color: this.accent, alpha: 0.18, cap: 'round' });
+      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.05, color: this.accent, alpha: 1, cap: 'round' });
     }
-    g.circle(a[0], a[1], 0.07).fill({ color: ACCENT });
+    g.circle(a[0], a[1], 0.07).fill({ color: this.accent });
     for (const p of cut.locked) {
       g.circle(p[0], p[1], 0.13).stroke({ width: 0.035, color: 0xf3efe6, alpha: 0.95 });
       g.circle(p[0], p[1], 0.04).fill({ color: 0xf3efe6 });

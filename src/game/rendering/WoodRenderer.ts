@@ -4,6 +4,7 @@
  * piece (a flipped piece shows its mirrored grain under a back-face tint).
  */
 import { textureKeyFor } from '../meta/cosmetics';
+import { boardTheme } from '../themes/themes';
 import { Container, Graphics, Matrix, Texture } from 'pixi.js';
 import { centroid } from '../geometry/area';
 import { linePolygonChords } from '../geometry/intersections';
@@ -271,7 +272,7 @@ export class PieceView {
         dashed(g, ch.p0, ch.p1, 0.18, 0.12);
       }
     }
-    if (vs.hintLines.length) g.stroke({ width: 0.05, color: 0xd98245, alpha: 0.95, cap: 'round' });
+    if (vs.hintLines.length) g.stroke({ width: 0.05, color: boardTheme().accent, alpha: 0.95, cap: 'round' });
     if (vs.solved && vs.fitted) {
       g.poly(pts, true).fill({ color: 0x8fbf7f, alpha: 0.12 });
       g.poly(pts, true).stroke({ width: 0.05, color: 0xb8e0a5, alpha: 0.7, alignment: 1 });
@@ -279,7 +280,7 @@ export class PieceView {
       g.poly(pts, true).stroke({ width: 0.05, color: 0xa9d394, alpha: 0.75, alignment: 1 });
     }
     if (vs.selected) {
-      g.poly(pts, true).stroke({ width: 0.06, color: 0xf0a46a, alpha: 1, alignment: 0, join: 'round' });
+      g.poly(pts, true).stroke({ width: 0.06, color: boardTheme().select, alpha: 1, alignment: 0, join: 'round' });
     }
     return true;
   }

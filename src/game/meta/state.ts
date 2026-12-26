@@ -2,7 +2,7 @@
 import { ALL_LEVELS } from '../levels/levelRegistry';
 import { clampInt, isRecord, own } from '../util/sanitize';
 import { ACHIEVEMENT_IDS } from './achievementIds';
-import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Slot } from './catalog';
+import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Item, type Slot } from './catalog';
 
 export interface MetaState {
   v: 1;
@@ -24,7 +24,18 @@ export interface MetaState {
   /** Purchased item ids (defaults are always owned and not listed). */
   owned: string[];
   equipped: Record<Slot, string>;
+  /** Free-hint allowance for one local calendar day: `used` of (2 + `extra`) hint unlocks. */
+  hints: { day: string; used: number; extra: number };
+  /** Rewarded ads watched towards a permanent `unlock: {kind:'ads'}` item. */
+  adWatches: Record<string, number>;
+  /** Rented item id → expiry (epoch ms). Only unexpired entries are kept. */
+  rentals: Record<string, number>;
+  /** Personalised-ads preference (default off; a real consent form belongs to a CMP/UMP). */
+  adsConsent: boolean;
 }
+
+/** Rentals never outlast this, whatever the saved data says (guards clock edits / corrupt data). */
+export const MAX_RENTAL_MS = 48 * 3_600_000;
 
 const MAX = 1e9;
 
@@ -42,6 +53,10 @@ export function emptyMeta(cleared: string[] = []): MetaState {
     achievements: {},
     owned: [],
     equipped: { ...DEFAULT_IDS },
+    hints: { day: '', used: 0, extra: 0 },
+    adWatches: {},
+    rentals: {},
+    adsConsent: false,
   };
 }
 
@@ -54,7 +69,10 @@ function idList(v: unknown, known: ReadonlySet<string>): string[] {
 }
 
 const LEVEL_IDS: ReadonlySet<string> = new Set(ALL_LEVELS.map((l) => l.id));
-const PAID_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.price > 0).map((i) => i.id));
+/** Items that can be owned permanently: bought with chips or earned by watching ads. */
+const OWNABLE_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.price > 0 || i.unlock?.kind === 'ads').map((i) => i.id));
+const AD_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'ads').map((i) => i.id));
+const RENTAL_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'rental').map((i) => i.id));
 const KNOWN_ACHIEVEMENTS: ReadonlySet<string> = new Set(ACHIEVEMENT_IDS);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -63,10 +81,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
  * another version) start with defaults, treating already completed levels as paid out so
  * existing players get no one-off windfall for old clears.
  */
-export function sanitizeMeta(raw: unknown, completed: string[]): MetaState {
+export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()): MetaState {
   if (!isRecord(raw) || own(raw, 'v') !== 1) return emptyMeta(completed);
   const cleared = idList(own(raw, 'cleared'), LEVEL_IDS);
-  const owned = idList(own(raw, 'owned'), PAID_IDS);
+  const owned = idList(own(raw, 'owned'), OWNABLE_IDS);
   const stats = own(raw, 'stats');
   const st = isRecord(stats) ? stats : {};
   const achievements: Record<string, string> = Object.create(null);
@@ -77,13 +95,32 @@ export function sanitizeMeta(raw: unknown, completed: string[]): MetaState {
       if (KNOWN_ACHIEVEMENTS.has(id) && typeof d === 'string' && DATE.test(d)) achievements[id] = d;
     }
   }
+  const rentals: Record<string, number> = Object.create(null);
+  const rawRent = own(raw, 'rentals');
+  if (isRecord(rawRent)) {
+    for (const id of Object.keys(rawRent)) {
+      const t = rawRent[id];
+      if (RENTAL_IDS.has(id) && typeof t === 'number' && Number.isFinite(t) && t > now) rentals[id] = Math.min(t, now + MAX_RENTAL_MS);
+    }
+  }
+  const adWatches: Record<string, number> = Object.create(null);
+  const rawWatch = own(raw, 'adWatches');
+  if (isRecord(rawWatch)) {
+    for (const id of Object.keys(rawWatch)) {
+      const n = int(rawWatch[id], 99);
+      if (AD_IDS.has(id) && n > 0) adWatches[id] = n;
+    }
+  }
+  const rawHints = own(raw, 'hints');
+  const h = isRecord(rawHints) ? rawHints : {};
+  const day = own(h, 'day');
   const equipped = { ...DEFAULT_IDS };
   const rawEq = own(raw, 'equipped');
   if (isRecord(rawEq)) {
     for (const { slot } of SLOTS) {
       const id = own(rawEq, slot);
       const item = typeof id === 'string' ? itemById(id) : undefined;
-      if (item && item.slot === slot && (item.price === 0 || owned.includes(item.id))) equipped[slot] = item.id;
+      if (item && item.slot === slot && (isDefault(item) || owned.includes(item.id) || item.id in rentals)) equipped[slot] = item.id;
     }
   }
   const streak = int(own(raw, 'streak'), 1e6);
@@ -100,5 +137,12 @@ export function sanitizeMeta(raw: unknown, completed: string[]): MetaState {
     achievements,
     owned,
     equipped,
+    hints: { day: typeof day === 'string' && DATE.test(day) ? day : '', used: int(own(h, 'used'), 1000), extra: int(own(h, 'extra'), 1000) },
+    adWatches,
+    rentals,
+    adsConsent: own(raw, 'adsConsent') === true,
   };
 }
+
+/** Always-owned items: free and not behind an ad/rental unlock. */
+export const isDefault = (item: Item): boolean => item.price === 0 && !item.unlock;

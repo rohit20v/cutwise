@@ -7,7 +7,8 @@ import type { LevelResult } from '../engine/scoring';
 import { progress } from '../progression/ProgressManager';
 import { rankForXp } from './rank';
 import { applyCompletion } from './rewards';
-import { buy, equip, type BuyResult } from './shop';
+import { addHintUnlock, hintsLeft, payChipsForHint, spendHint } from './hints';
+import { buy, equip, rentItem, watchForItem, type BuyResult } from './shop';
 
 export type PlayMode = 'campaign' | 'commission' | 'timeattack' | 'rush' | 'custom';
 
@@ -75,6 +76,48 @@ export function buyItem(id: string): BuyResult {
 
 /** Equip an owned item. */
 export function equipItem(id: string): void {
-  const next = equip(progress.meta, id);
+  const next = equip(progress.meta, id, Date.now());
   if (next !== progress.meta) progress.setMeta(next);
 }
+
+/** Hint unlocks left today (2 free, plus any earned from ads or bought). */
+export const hintsRemaining = (): number => hintsLeft(progress.meta, today());
+
+/** Spend a free hint unlock; false when none are left. */
+export function spendFreeHint(): boolean {
+  const next = spendHint(progress.meta, today());
+  if (next) progress.setMeta(next);
+  return !!next;
+}
+
+/** A rewarded ad was watched: grant and spend one hint unlock. */
+export function grantAdHint(): void {
+  const t = today();
+  progress.setMeta(spendHint(addHintUnlock(progress.meta, t), t) ?? progress.meta);
+}
+
+/** Pay wood chips for one hint unlock; false when short of chips. */
+export function payChipsHint(): boolean {
+  const next = payChipsForHint(progress.meta, today());
+  if (next) progress.setMeta(next);
+  return !!next;
+}
+
+/** A rewarded ad was watched for an `ads` item: counts towards permanent ownership. */
+export function recordItemAd(id: string): { watched: number; total: number; owned: boolean } | null {
+  const r = watchForItem(progress.meta, id);
+  if (!r) return null;
+  progress.setMeta(r.meta);
+  return { watched: r.watched, total: r.total, owned: r.owned };
+}
+
+/** A rewarded ad was watched for a rental item: unlock it for its `hours` and equip it. */
+export function rentFromAd(id: string): boolean {
+  const next = rentItem(progress.meta, id, Date.now());
+  if (!next) return false;
+  progress.setMeta(equip(next, id, Date.now()));
+  return true;
+}
+
+/** Drop expired rentals and revert equipped rented items to the slot default. Cheap; call on start, resume and Workshop open. */
+export { refreshRentals, setAdsConsent } from './account';

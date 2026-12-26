@@ -54,7 +54,7 @@
 
 /* The outline the plan aims for: faint, dashed, already there. */
 .bd-target {
-  stroke: rgba(243, 239, 230, 0.12);
+  stroke: color-mix(in srgb, var(--text) 14%, transparent);
   stroke-width: calc(var(--u) * 1px);
   stroke-dasharray: calc(var(--u) * 4px) calc(var(--u) * 4px);
   animation: bd-fade 0.8s var(--ease-out) var(--d0) both;
@@ -62,7 +62,7 @@
 
 /* The board, ruled in pencil. */
 .bd-plank {
-  stroke: rgba(243, 239, 230, 0.26);
+  stroke: color-mix(in srgb, var(--text) 28%, transparent);
   stroke-width: calc(var(--u) * 1.25px);
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
@@ -71,7 +71,7 @@
 
 /* Each solution cut, sawn in the kerf colour. */
 .bd-kerf {
-  stroke: rgba(217, 130, 69, 0.75);
+  stroke: color-mix(in srgb, var(--accent) 78%, transparent);
   stroke-width: calc(var(--u) * 1.5px);
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
@@ -120,4 +120,100 @@
   animation: none !important;
   stroke-dashoffset: 0 !important;
   opacity: 1 !important;
+}
+
+/*
+ * Theme treatments. Decorations are static CSS/SVG pseudo-elements under the plans, masked to the two
+ * gutters so nothing draws behind the 560px app column. Workshop and Nordic keep the plain plans.
+ */
+:root:is([data-theme='kyoto'], [data-theme='inkpop'], [data-theme='arcade'], [data-theme='forest']) .backdrop {
+  --gutters: linear-gradient(90deg, #000 calc(50% - 300px), transparent calc(50% - 270px), transparent calc(50% + 270px), #000 calc(50% + 300px));
+  -webkit-mask-image: var(--gutters);
+  mask-image: var(--gutters);
+}
+
+.backdrop::before,
+.backdrop::after {
+  position: absolute;
+  z-index: -1;
+}
+
+/* kyoto: plans in brush ink, faint shoji lattice. */
+:root[data-theme='kyoto'] .bd-plank {
+  stroke: color-mix(in srgb, var(--text) 62%, transparent);
+  stroke-width: calc(var(--u) * 2.6px);
+}
+
+:root[data-theme='kyoto'] .bd-kerf {
+  stroke-width: calc(var(--u) * 3.2px);
+}
+
+:root[data-theme='kyoto'] .backdrop::before {
+  content: '';
+  inset: 0;
+  background:
+    linear-gradient(color-mix(in srgb, var(--text) 6%, transparent) 1.5px, transparent 1.5px) 0 0 / 100% 96px,
+    linear-gradient(90deg, color-mix(in srgb, var(--text) 6%, transparent) 1.5px, transparent 1.5px) 0 0 / 64px 100%;
+}
+
+/* inkpop: halftone city skyline at dusk. */
+:root[data-theme='inkpop'] .backdrop::before {
+  content: '';
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24vh;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 200' preserveAspectRatio='none'><path fill='%231f2d6e' d='M0 200V121h56V200zM56 200V134h40V200zM96 200V72h34V200zM130 200V94h34V200zM164 200V133h70V200zM234 200V113h70V200zM304 200V129h34V200zM338 200V87h40V200zM378 200V110h34V200zM412 200V70h34V200zM446 200V133h40V200zM486 200V125h70V200zM556 200V133h44V200zM600 200V90h70V200zM670 200V112h34V200zM704 200V123h34V200z'/><path fill='%23080d26' stroke='%2303050d' stroke-width='2' d='M0 200V134h38V200zM18 134v-11h2v19zM38 200V120h52V200zM63 120v-11h2v18zM90 200V133h52V200zM142 200V116h60V200zM202 200V129h52V200zM254 200V112h60V200zM283 112v-17h2v16zM314 200V124h52V200zM366 200V123h72V200zM438 200V130h38V200zM476 200V119h38V200zM514 200V138h72V200zM549 138v-11h2v17zM586 200V113h60V200zM615 113v-16h2v17zM646 200V125h72V200zM681 125v-12h2v16zM718 200V151h60V200zM747 151v-12h2v13z'/><path fill='%23ffd23f' fill-opacity='.7' d='M23 153h5v6h-5zM9 179h5v6h-5zM48 164h5v6h-5zM47 167h5v6h-5zM57 159h5v6h-5zM125 164h5v6h-5zM115 156h5v6h-5zM184 143h5v6h-5zM236 155h5v6h-5zM212 144h5v6h-5zM240 163h5v6h-5zM302 129h5v6h-5zM341 176h5v6h-5zM342 170h5v6h-5zM425 136h5v6h-5zM445 184h5v6h-5zM496 145h5v6h-5zM494 183h5v6h-5zM493 128h5v6h-5zM533 164h5v6h-5zM602 178h5v6h-5zM669 178h5v6h-5zM678 155h5v6h-5zM695 157h5v6h-5zM738 159h5v6h-5zM755 177h5v6h-5zM735 167h5v6h-5z'/></svg>") 0 100% / 720px 100% repeat-x;
+}
+
+:root[data-theme='inkpop'] .backdrop::after {
+  content: '';
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46vh;
+  background: radial-gradient(circle, rgba(255, 79, 163, 0.4) 1.6px, transparent 2.1px) 0 0 / 9px 9px;
+  -webkit-mask-image: linear-gradient(to top, #000, transparent);
+  mask-image: linear-gradient(to top, #000, transparent);
+}
+
+/* arcade: a flat perspective grid running to the horizon. */
+:root[data-theme='arcade'] .backdrop::before {
+  content: '';
+  left: -50%;
+  right: -50%;
+  bottom: 0;
+  height: 30vh;
+  background:
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--success) 38%, transparent) 0 2px, transparent 2px 72px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--success) 38%, transparent) 0 2px, transparent 2px 56px);
+  transform: perspective(240px) rotateX(58deg);
+  transform-origin: 50% 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 60%);
+  mask-image: linear-gradient(to bottom, transparent, #000 60%);
+}
+
+:root[data-theme='arcade'] .backdrop::after {
+  content: '';
+  left: 0;
+  right: 0;
+  bottom: calc(30vh - 1px);
+  height: 2px;
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+/* forest: bark grain. */
+:root[data-theme='forest'] .backdrop::before {
+  content: '';
+  inset: 0;
+  background:
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--text) 3%, transparent) 0 2px, transparent 2px 29px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, #000 14%, transparent) 0 1px, transparent 1px 47px);
+}
+
+@media (prefers-contrast: more) {
+  .backdrop::before,
+  .backdrop::after {
+    display: none;
+  }
 }

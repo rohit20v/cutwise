@@ -18,6 +18,12 @@
   --success: #8fbf7f;
   --success-soft: rgba(143, 191, 127, 0.14);
   --warn: #e3b26a;
+  --on-accent: #1d130b; /* text on --accent: 6.7:1 */
+  --danger-text: #f0a597;
+  --danger-soft: rgba(214, 96, 80, 0.14);
+  --shadow: rgba(0, 0, 0, 0.4);
+  --scrim: rgba(10, 10, 9, 0.62);
+  --plank-edge: #5b3c24;
   --oak: #c8a274;
   --walnut: #6e4a31;
 
@@ -188,7 +194,7 @@ button:disabled {
 
 .btn-primary {
   background: var(--accent);
-  color: #1d130b;
+  color: var(--on-accent);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -206,8 +212,8 @@ button:disabled {
 }
 
 .btn-danger {
-  background: rgba(214, 96, 80, 0.14);
-  color: #f0a597;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .btn-block {
@@ -353,8 +359,8 @@ button:disabled {
   border-radius: 3px;
   background-size: 360px auto;
   box-shadow:
-    0 2px 0 #5b3c24,
-    0 14px 24px rgba(0, 0, 0, 0.45);
+    0 2px 0 var(--plank-edge),
+    0 14px 24px var(--shadow);
 }
 
 .home__plank-piece--a {
@@ -518,7 +524,7 @@ button:disabled {
 }
 
 .level-tile--current {
-  border-color: rgba(217, 130, 69, 0.55);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .level-tile--locked {
@@ -606,7 +612,7 @@ button:disabled {
 
 .chip--good {
   color: var(--success);
-  border-color: rgba(143, 191, 127, 0.3);
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
 }
 
 .board {
@@ -632,7 +638,7 @@ button:disabled {
   max-width: calc(100% - 32px);
   padding: var(--sp-2) var(--sp-4);
   border-radius: 999px;
-  background: rgba(32, 33, 31, 0.86);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
   border: 1px solid var(--line);
   backdrop-filter: blur(8px);
   font-size: 14px;
@@ -657,7 +663,7 @@ button:disabled {
   width: max-content;
   padding: 10px var(--sp-4);
   border-radius: var(--radius);
-  background: rgba(20, 21, 19, 0.92);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
   border: 1px solid var(--line-strong);
   font-size: 14px;
   text-align: center;
@@ -666,7 +672,7 @@ button:disabled {
 }
 
 .toast--warn {
-  border-color: rgba(227, 178, 106, 0.35);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 @keyframes toast-in {
@@ -689,12 +695,12 @@ button:disabled {
   padding: 10px var(--sp-4) 10px var(--sp-3);
   border-radius: 999px;
   background: var(--accent);
-  color: #1d130b;
+  color: var(--on-accent);
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
   animation: toast-in 260ms var(--ease-out);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 30px var(--shadow);
 }
 
 .coach svg {
@@ -711,8 +717,8 @@ button:disabled {
   align-items: flex-start;
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
   border-radius: var(--radius);
-  background: rgba(32, 33, 31, 0.94);
-  border: 1px solid rgba(217, 130, 69, 0.35);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   font-size: 14px;
   animation: toast-in 260ms var(--ease-out);
 }
@@ -740,7 +746,7 @@ button:disabled {
 }
 
 .rotate-dock .icon-btn {
-  background: rgba(32, 33, 31, 0.9);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
   border: 1px solid var(--line-strong);
 }
 
@@ -855,7 +861,7 @@ button:disabled {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: rgba(10, 10, 9, 0.62);
+  background: var(--scrim);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: flex-end;
@@ -1077,8 +1083,8 @@ button:disabled {
   margin-top: var(--sp-3);
   padding: var(--sp-4);
   border-radius: var(--radius);
-  background: rgba(214, 96, 80, 0.08);
-  border: 1px solid rgba(214, 96, 80, 0.25);
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger-text) 30%, transparent);
   font-size: 14px;
 }
 
@@ -1095,12 +1101,13 @@ button:disabled {
 
 /* Stronger borders and secondary text for users who ask for more contrast. */
 @media (prefers-contrast: more) {
-  :root {
-    --line: rgba(243, 239, 230, 0.4);
-    --line-strong: rgba(243, 239, 230, 0.6);
-    --text-2: #d2cfc6;
-    --text-3: #bdbab0;
-    --accent-soft: rgba(217, 130, 69, 0.28);
+  /* Derived from the active theme's tokens (:root:root outranks :root[data-theme]). */
+  :root:root {
+    --line: color-mix(in srgb, var(--text) 40%, transparent);
+    --line-strong: color-mix(in srgb, var(--text) 60%, transparent);
+    --text-2: color-mix(in srgb, var(--text) 88%, var(--bg));
+    --text-3: color-mix(in srgb, var(--text) 76%, var(--bg));
+    --accent-soft: color-mix(in srgb, var(--accent) 28%, transparent);
   }
   .toolbar__btn:disabled,
   .level-tile--locked {

@@ -21,7 +21,7 @@ async function seed(page: Page) {
 async function openWorkshop(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /^Workshop$/ }).first().click();
-  await expect(page.getByRole('heading', { name: 'Workshop' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workshop', level: 1 })).toBeVisible();
 }
 
 test('home badge shows chips, rank and streak and opens the workshop', async ({ page }) => {

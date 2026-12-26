@@ -17,6 +17,10 @@ import '../../styles/juice.css';
 import '../../styles/replay.css';
 import { plural } from '../format';
 import { preloadMeta, type GameStart } from '../session';
+import { hintsRemaining, spendFreeHint } from '../../game/meta/meta';
+import { AdBanner } from '../components/ads/AdBanner';
+import { HintSheet } from '../components/ads/HintSheet';
+import { useSuppressAds } from '../components/ads/suppress';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -47,6 +51,10 @@ export function GameScreen({ start }: { start: GameStart }) {
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
+  // One hint unlock covers every hint step of this attempt (also across Restart).
+  const [hintUnlocked, setHintUnlocked] = useState(false);
+  const [hintSheet, setHintSheet] = useState(false);
+  const freeHints = useSyncExternalStore(progress.subscribe, hintsRemaining);
   const [objective, setObjective] = useState(true);
   const [toast, setToast] = useState<typeof s.message>(null);
   const [rotatedOnce, setRotatedOnce] = useState(false);
@@ -309,6 +317,23 @@ export function GameScreen({ start }: { start: GameStart }) {
     fn();
   };
   const overPar = s.cuts > s.parCuts;
+  useSuppressAds(menuOpen || !!completion || !!replay);
+
+  const runHint = () => {
+    if (hintOpen && s.hintStep >= s.maxHintStep) startReplay('solution');
+    else if (!hintOpen) {
+      setHintOpen(true);
+      if (s.hintStep === 0) engine.nextHint();
+    } else engine.nextHint();
+  };
+  const onHint = () => {
+    if (!hintUnlocked) {
+      if (!spendFreeHint()) return setHintSheet(true);
+      setHintUnlocked(true);
+      announce(`Hint unlocked. ${plural(hintsRemaining(), 'free hint')} left today.`, 'hint');
+    }
+    runHint();
+  };
 
   return (
     <main className="screen game">
@@ -431,28 +456,42 @@ export function GameScreen({ start }: { start: GameStart }) {
           Restart
         </button>
         <button
-          className="toolbar__btn"
+          className="toolbar__btn toolbar__btn--hint"
           hidden={!hintsAllowed}
-          onClick={tb(() => {
-            if (hintOpen && s.hintStep >= s.maxHintStep) startReplay('solution');
-            else if (!hintOpen) {
-              setHintOpen(true);
-              if (s.hintStep === 0) engine.nextHint();
-            } else engine.nextHint();
-          })}
+          onClick={tb(onHint)}
           disabled={s.solved || !!replay}
         >
           <Icon name="hint" />
           {hintOpen ? (s.hintStep < s.maxHintStep ? 'Show cut' : 'Watch') : 'Hint'}
+          {!hintUnlocked && (
+            <>
+              <span className="hint-badge" aria-hidden="true">
+                {freeHints > 0 ? freeHints : 'Ad'}
+              </span>
+              <span className="sr-only"> · {freeHints > 0 ? `${freeHints} left today` : 'none left today'}</span>
+            </>
+          )}
         </button>
         <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved || !!replay}>
           <Icon name="check" />
           Check
         </button>
       </nav>
+      <AdBanner slot="bottom" />
 
       <LiveRegion message={liveMessage} />
 
+      {hintSheet && (
+        <HintSheet
+          onClose={() => setHintSheet(false)}
+          onUnlocked={() => {
+            setHintSheet(false);
+            setHintUnlocked(true);
+            announce('Hint unlocked.', 'hint');
+            runHint();
+          }}
+        />
+      )}
       {menuOpen && (
         <SettingsSheet
           onClose={() => setMenuOpen(false)}

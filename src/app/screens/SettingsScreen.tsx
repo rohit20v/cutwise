@@ -1,4 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { getProvider, subscribeAds } from '../../game/ads/ads';
+import { setAdsConsent } from '../../game/meta/account';
 import { audio } from '../../game/audio/AudioManager';
 import { progress } from '../../game/progression/ProgressManager';
 import { useDialog } from '../../hooks/useDialog';
@@ -39,7 +41,8 @@ function ConfirmReset({ onCancel, onConfirm, play }: { onCancel: () => void; onC
 }
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { settings } = useProgress();
+  const { settings, meta } = useProgress();
+  const adsActive = useSyncExternalStore(subscribeAds, getProvider).name !== 'none';
   const [confirming, setConfirming] = useState(false);
   const muted = !settings.sound;
   const assisted = useAssistedCutting();
@@ -137,6 +140,27 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <p className="setting__desc" style={{ marginTop: 'var(--sp-3)' }}>
             Each level has keyboard instructions on its board. Motion follows your system “reduce motion” setting.
           </p>
+        </section>
+
+        <section className="settings-section" aria-labelledby="set-ads">
+          <h2 className="settings-section__title" id="set-ads">
+            Ads
+          </h2>
+          <p className="setting__desc">
+            Ads are optional: you can watch one to get extra hints or try some themes. {adsActive ? '' : 'No ads are active in this version.'}
+          </p>
+          <div className="setting">
+            <div>
+              <div className="setting__label">Personalised ads</div>
+              <div className="setting__desc">Allow ads tailored to your interests. Off by default; without it you see non-personalised ads.</div>
+            </div>
+            <Switch label="Personalised ads" checked={meta.adsConsent} onChange={setAdsConsent} />
+          </div>
+          <div className="sheet__actions" style={{ marginTop: 'var(--sp-3)' }}>
+            <button className="btn btn-secondary btn-block" disabled>
+              Remove ads — coming soon
+            </button>
+          </div>
         </section>
 
         <section className="settings-section" aria-labelledby="set-data">

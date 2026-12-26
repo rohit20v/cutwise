@@ -11,7 +11,8 @@ import { area } from '../geometry/area';
 import { linePolygonChords } from '../geometry/intersections';
 import type { Point, Polygon } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
-import { equipped, type Equipped } from '../meta/cosmetics';
+import { DEFAULT_EQUIPPED, equipped, type Equipped } from '../meta/cosmetics';
+import { boardTheme, type BoardTheme } from '../themes/themes';
 import { pickResolution } from '../platform/support';
 import { Effects } from './Effects';
 import { dashed, PieceView, textureOriginFor } from './WoodRenderer';
@@ -61,6 +62,9 @@ export class GameRenderer {
   private solveFlash = 0;
   private slowmo = 0;
   private bench: Equipped['bench'] = equipped().bench;
+  private theme: BoardTheme = boardTheme();
+  /** Grid alpha multiplier: the theme's, unless a bench mat replaces the theme's surface. */
+  private gridAlpha = 1;
   private unsub: (() => void) | null = null;
   private destroyed = false;
   private initialized = false;
@@ -123,7 +127,11 @@ export class GameRenderer {
     this.ovKey.on = false;
     this.needsRender = true;
     const eq = equipped();
-    this.bench = eq.bench;
+    // A non-default bench mat wins over the theme's surface and grid; target and accent colours always come from the theme.
+    this.theme = boardTheme();
+    const mat = eq.bench !== DEFAULT_EQUIPPED.bench;
+    this.bench = mat ? eq.bench : { surface: this.theme.surface, grid: this.theme.grid };
+    this.gridAlpha = mat ? 1 : this.theme.gridAlpha;
     this.effects.applyCosmetics(eq);
     if (this.initialized) this.drawBoard();
     this.setGhost(engine.ghost);
@@ -228,20 +236,22 @@ export class GameRenderer {
     const H = BOARD.height;
     g.roundRect(-0.15, -0.1, W + 0.3, H + 0.3, 0.35).fill({ color: 0x000000, alpha: 0.25 });
     const { surface, grid } = this.bench;
+    const k = this.gridAlpha;
     g.roundRect(0, 0, W, H, 0.3).fill({ color: surface });
     for (let x = 1; x < W; x++) g.moveTo(x, 0.2).lineTo(x, H - 0.2);
     for (let y = 1; y < H; y++) g.moveTo(0.2, y).lineTo(W - 0.2, y);
-    g.stroke({ width: 1, color: grid, alpha: 0.05, pixelLine: true });
-    for (let x = 2; x < W; x += 2) for (let y = 2; y < H; y += 2) g.circle(x, y, 0.035).fill({ color: grid, alpha: 0.12 });
-    g.roundRect(0, 0, W, H, 0.3).stroke({ width: 0.03, color: grid, alpha: 0.08 });
+    g.stroke({ width: 1, color: grid, alpha: 0.05 * k, pixelLine: true });
+    for (let x = 2; x < W; x += 2) for (let y = 2; y < H; y += 2) g.circle(x, y, 0.035).fill({ color: grid, alpha: 0.12 * k });
+    g.roundRect(0, 0, W, H, 0.3).stroke({ width: 0.03, color: grid, alpha: 0.08 * k });
   }
 
   private drawTarget(target: Polygon[], solved: boolean) {
     const g = this.targetG;
+    const { targetFill, targetLine } = this.theme;
     g.clear();
     for (const poly of target) {
       const pts = poly.flatMap((p) => [p[0], p[1]]);
-      g.poly(pts, true).fill({ color: solved ? 0x3c5a34 : 0x151614, alpha: solved ? 0.55 : 0.7 });
+      g.poly(pts, true).fill({ color: solved ? 0x3c5a34 : targetFill, alpha: solved ? 0.55 : 0.7 });
       // Diagonal hatching clipped to the silhouette.
       let minS = Infinity;
       let maxS = -Infinity;
@@ -252,10 +262,10 @@ export class GameRenderer {
       for (let s = Math.ceil(minS / 0.4) * 0.4; s < maxS; s += 0.4) {
         for (const ch of linePolygonChords(poly, [s, 0], [0, s])) g.moveTo(ch.p0[0], ch.p0[1]).lineTo(ch.p1[0], ch.p1[1]);
       }
-      g.stroke({ width: 0.02, color: solved ? 0xb8e0a5 : 0xf3efe6, alpha: 0.07 });
+      g.stroke({ width: 0.02, color: solved ? 0xb8e0a5 : targetLine, alpha: 0.07 });
       for (let i = 0; i < poly.length; i++) dashed(g, poly[i], poly[(i + 1) % poly.length], 0.22, 0.14);
-      g.stroke({ width: 0.045, color: solved ? 0xb8e0a5 : 0xf3efe6, alpha: solved ? 0.9 : 0.6, cap: 'round' });
-      for (const [x, y] of poly) g.circle(x, y, 0.06).fill({ color: solved ? 0xb8e0a5 : 0xf3efe6, alpha: 0.7 });
+      g.stroke({ width: 0.045, color: solved ? 0xb8e0a5 : targetLine, alpha: solved ? 0.9 : 0.6, cap: 'round' });
+      for (const [x, y] of poly) g.circle(x, y, 0.06).fill({ color: solved ? 0xb8e0a5 : targetLine, alpha: 0.7 });
     }
   }
 
@@ -317,10 +327,10 @@ export class GameRenderer {
     k.cy = h.cy;
     k.R = R;
     g.clear();
-    g.moveTo(h.cx, h.cy).lineTo(h.x, h.y).stroke({ width: 0.03, color: 0xd98245, alpha: 0.7 });
-    g.circle(h.cx, h.cy, 0.07).fill({ color: 0xd98245 });
+    g.moveTo(h.cx, h.cy).lineTo(h.x, h.y).stroke({ width: 0.03, color: this.theme.accent, alpha: 0.7 });
+    g.circle(h.cx, h.cy, 0.07).fill({ color: this.theme.accent });
     g.circle(h.x + 0.03, h.y + 0.05, R).fill({ color: 0x000000, alpha: 0.3 });
-    g.circle(h.x, h.y, R).fill({ color: 0xd98245 }).stroke({ width: 0.03, color: 0xf3efe6, alpha: 0.9 });
+    g.circle(h.x, h.y, R).fill({ color: this.theme.accent }).stroke({ width: 0.03, color: 0xf3efe6, alpha: 0.9 });
     // Circular arrow glyph.
     const r = R * 0.5;
     g.moveTo(h.x + Math.cos(-Math.PI * 0.85) * r, h.y + Math.sin(-Math.PI * 0.85) * r);

@@ -8,7 +8,20 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.5.0
+## [Unreleased] — 0.6.0 (themes & optional ads)
+
+### Added
+- **Themes** (shop slot "Themes"; UI via CSS tokens on `data-theme`, board colours via `boardTheme()`, theme-aware desktop backdrop): Workshop (default), Kyoto (washi paper, sumi ink, indigo, vermilion seal, shoji grid), Inkpop (original comic-book style: ink outlines, halftone, yellow/teal/magenta on night navy), Nordic (light birch, sage), Arcade (retro synth night, perspective-grid horizon), Forest (cabin at dusk, lantern amber). Every theme is unit-tested for WCAG AA contrast; light themes keep a dark board so the wood pops.
+- **Ad-based unlocks** for shop items: owned forever after N rewarded ads (Kyoto: 3), or 24-hour rentals (Inkpop, Arcade) that auto-revert when they expire; themes with an ad option can also be bought with chips.
+- **Daily hints:** 2 free hint unlocks per local day (one unlock covers every hint step of the level); more via a rewarded ad, or 25 wood chips when ads aren't available.
+- **Ads layer** (`src/game/ads/`): provider interface with `none` (production default — no ads, no reserved space, no third-party requests), a DEV-only test provider (`?testads`), and scaffolding for AdMob (Capacitor) and Google H5 Games Ads / AdSense (web) that stays off until IDs are configured and the player consents. Mobile bottom banner below the toolbar; desktop banner in the right gutter (cutting plans stay on the left). Settings → Ads: explanation, personalised-ads consent (off by default), "Remove ads — coming soon".
+- **ADS.md**: owner's guide — how ad revenue works, costs, backend needs, platform options, compliance checklist (consent/UMP, iOS ATT, store declarations, ads.txt/app-ads.txt), CSP changes per provider, integration steps.
+
+### Notes
+- No real ad network has been tested yet (no accounts); consent (UMP/CMP) and iOS ATT flows must be added before enabling real ads.
+- Daily limits use the device clock (no backend), so changing the date can grant extra free hints.
+
+## [0.5.0]
 
 ### Juice
 - **Perfect cuts and combos:** a cut that lies on a line of the level's intended solution is perfect. Consecutive perfect cuts build a combo (rising pitch, a "Perfect ×N" label, haptics that strengthen up to 5).

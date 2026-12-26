@@ -10,11 +10,17 @@ import { MusicToggle } from './components/MusicToggle';
 import { campaignStart, type GameStart } from './session';
 import { applyTheme } from '../game/themes/themes';
 import { itemById } from '../game/meta/catalog';
+import { initAds } from '../game/ads/init';
+import { refreshRentals } from '../game/meta/account';
+import { AdBanner } from './components/ads/AdBanner';
 
 const itemThemeId = (id: string): string => {
   const item = itemById(id);
   return item?.slot === 'theme' ? item.theme : 'workshop';
 };
+
+// The DEV-only test ad modal is never part of a production build.
+const AdHost = import.meta.env.DEV ? lazy(() => import('./components/ads/TestAdModal').then((m) => ({ default: m.AdHost }))) : () => null;
 
 // PixiJS lives in the game chunk; keep it out of the initial bundle.
 const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ default: m.GameScreen })));
@@ -66,6 +72,12 @@ export function App() {
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
 
+  // Ads: pick the provider once; expire finished theme rentals on start.
+  useEffect(() => {
+    void initAds();
+    refreshRentals();
+  }, []);
+
   // Visual theme (shop item, slot 'theme').
   useEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
 
@@ -83,7 +95,13 @@ export function App() {
 
   // Pause audio when the app is backgrounded; resume on return.
   useEffect(() => {
-    const onVis = () => (document.hidden ? audio.suspend() : audio.resume());
+    const onVis = () => {
+      if (document.hidden) audio.suspend();
+      else {
+        audio.resume();
+        refreshRentals();
+      }
+    };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
@@ -105,6 +123,11 @@ export function App() {
   return (
     <div className="app">
       <MusicToggle />
+      {/* Side banner: right gutter, menus and game only (never Settings, Workshop or the editor). */}
+      {(route.name === 'home' || route.name === 'levels' || route.name === 'game') && <AdBanner slot="side" />}
+      <Suspense fallback={null}>
+        <AdHost />
+      </Suspense>
       {route.name === 'home' && (
         <HomeScreen
           onPlay={play}

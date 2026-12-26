@@ -27,3 +27,29 @@ const none: AdProvider = {
 };
 
 export const ads: { provider: AdProvider } = { provider: none };
+
+// ---- Runtime plumbing (not part of the provider contract) ----
+
+const listeners = new Set<() => void>();
+
+/** Swap the active provider and tell subscribers (banner slots, hint/shop UI). */
+export function setProvider(p: AdProvider): void {
+  if (ads.provider === p) return;
+  ads.provider = p;
+  for (const l of listeners) l();
+}
+
+export const subscribeAds = (fn: () => void): (() => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
+
+export const getProvider = (): AdProvider => ads.provider;
+
+/** Providers that need to start loading (scripts, SDK) once consent / configuration allow it. */
+export interface WarmableProvider extends AdProvider {
+  warm?(): void;
+}
+
+/** Running inside the Capacitor iOS/Android shell. */
+export const isNativeApp = (): boolean => !!(globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
