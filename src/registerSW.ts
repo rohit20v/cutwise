@@ -8,7 +8,7 @@ export function registerServiceWorker(): void {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   if ((window as unknown as CapacitorGlobal).Capacitor?.isNativePlatform?.()) return;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
       /* offline support is best-effort */
     });
   });

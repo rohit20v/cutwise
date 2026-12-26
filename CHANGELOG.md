@@ -5,9 +5,106 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 ## Planned / Future (not scheduled yet)
 
 - **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
+- **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.3.0
+## [Unreleased] — 0.7.0 (polish)
+
+### Fixed
+- **No sound on iPhone:** iOS put Web Audio on the "ambient" session, which the silent switch mutes. The game now asks for the media session (`navigator.audioSession`, or a looping silent `<audio>` on older iOS). Side effect: like any media, it pauses other apps' music while CUTWISE plays sound.
+
+### Added
+- **Unlock reveal:** buying (or ad-unlocking) an item opens a short celebration with the item, a wood-shaving burst, the chips counting down, and achievements earned. Accessible dialog; reduced motion shows no movement.
+- **Visible "can't buy" feedback:** a refused Buy shakes and shows "Need N more chips" / "Unlocks at rank N" on the card (also in the hint sheet), plus a warning haptic.
+- **Motion system:** shared easing/duration tokens (`motion.css`); direction-aware screen transitions (View Transitions API, skipped when unsupported or under reduced motion); exit animations for the pause menu, hint sheet and editor confirm; Workshop tab fade.
+- **Focus on route change:** focus moves to the new screen's heading (WCAG 2.4.3).
+- `npm run dev:lan` / `npm run preview:lan` for testing on devices on the same network; `dev`/`preview` are now localhost-only.
+
+### Changed
+- **Ads on standby:** with no provider configured (the default) no ad UI appears anywhere — no ad buttons or ad text in the shop, chips-only hints, no Ads section in Settings. The ads layer is unchanged and comes back once a provider is configured.
+
+## 0.6.0 (themes & optional ads)
+
+### Added
+- **Themes** (shop slot "Themes"; UI via CSS tokens on `data-theme`, board colours via `boardTheme()`, theme-aware desktop backdrop): Workshop (default), Kyoto (washi paper, sumi ink, indigo, vermilion seal, shoji grid), Inkpop (original comic-book style: ink outlines, halftone, yellow/teal/magenta on night navy), Nordic (light birch, sage), Arcade (retro synth night, perspective-grid horizon), Forest (cabin at dusk, lantern amber). Every theme is unit-tested for WCAG AA contrast; light themes keep a dark board so the wood pops.
+- **Ad-based unlocks** for shop items: owned forever after N rewarded ads (Kyoto: 3), or 24-hour rentals (Inkpop, Arcade) that auto-revert when they expire; themes with an ad option can also be bought with chips.
+- **Daily hints:** 2 free hint unlocks per local day (one unlock covers every hint step of the level); more via a rewarded ad, or 25 wood chips when ads aren't available.
+- **Ads layer** (`src/game/ads/`): provider interface with `none` (production default — no ads, no reserved space, no third-party requests), a DEV-only test provider (`?testads`), and scaffolding for AdMob (Capacitor) and Google H5 Games Ads / AdSense (web) that stays off until IDs are configured and the player consents. Mobile bottom banner below the toolbar; desktop banner in the right gutter (cutting plans stay on the left). Settings → Ads: explanation, personalised-ads consent (off by default), "Remove ads — coming soon".
+- **ADS.md**: owner's guide — how ad revenue works, costs, backend needs, platform options, compliance checklist (consent/UMP, iOS ATT, store declarations, ads.txt/app-ads.txt), CSP changes per provider, integration steps.
+
+### Notes
+- No real ad network has been tested yet (no accounts); consent (UMP/CMP) and iOS ATT flows must be added before enabling real ads.
+- Daily limits use the device clock (no backend), so changing the date can grant extra free hints.
+
+## [0.5.0]
+
+### Juice
+- **Perfect cuts and combos:** a cut that lies on a line of the level's intended solution is perfect. Consecutive perfect cuts build a combo (rising pitch, a "Perfect ×N" label, haptics that strengthen up to 5).
+- **Solve finish:** slow-motion moment, score and wood chips count up, stars land one by one, an under-par stamp, a rewards row, achievement toasts and a rank-up banner.
+- **Streak chip** for consecutive 3-star solves; **haptic patterns** per moment (cut, perfect, solve, rank-up, achievement, fail).
+- Reduced motion: count-ups show final values at once, achievements appear without staggering, and particle and blade effects are reduced.
+
+### Progression
+- **Wood chips** are the currency. Each new clear pays `round(score / 50)`, plus +5 first clear, +3 for 3 stars, +4 under par, +3 zero waste and +1 per perfect cut (max +5). A 3-star streak adds its length (capped at 10) from the second run on.
+- **Anti-farming:** a campaign replay pays a flat 3 chips and 5 XP and leaves the streak alone. Editor levels pay nothing. Commissions, Time attack and Rush pay full rewards.
+- **Workshop rank 1–20** from XP (`round(score / 25)`, plus first clear +15, 3 stars +10, under par +10). Titles run from Sweeper to Grand master; rank 2 needs 50 XP, rank 5 460, rank 10 1,680, rank 15 3,410 and rank 20 5,560.
+- **23 achievements:** clears, under-par and zero-waste counts, perfect cuts, combos, a fast 3-star, chapter completions, Round Logs, streaks, ranks, collections, commissions and chip totals.
+- **Shop** (Workshop screen): 6 wood species (Cherry, Maple, Ash, Padauk, Zebrawood, Ebony), 4 extra saw blade finishes, 4 extra bench mats and 4 extra sawdust colours, each gated by rank 1–8.
+- **Wood library:** a card per species (9 in all). Level woods are "met" once a level using them is cleared; shop woods show owned, equipped or locked.
+
+### Modes
+- **Commissions:** a board of 3 orders from fictional customers. Every puzzle is generated from a seed and verified by replaying it through the real rules at exactly par. Some orders add a constraint (no more cuts than par, or zero waste). Difficulty rises from 1.5 to 7 as orders are completed.
+- **Time attack:** 3 minutes, solve as many puzzles as you can; skip costs 10 s.
+- **Rush:** 60 seconds of one-cut puzzles; each solve adds 5 s and skip costs 5 s.
+- **Relaxed timing** (Modes screen): no time limit, the clock counts up, and relaxed runs don't set records.
+
+### Workshop mechanics
+- **Tools:** Jigsaw (rank 3) for curved cuts, Chisel (rank 5) for notches, Glue (rank 7) for joins.
+- **Materials and rules:** grain direction, knots, two-sided pieces you can flip (F), and levels with several planks.
+- **Workshop Rules track:** 13 levels (W1–W13: Wave, Floorboards, Coat Hook, Knotty Pine, Two Offcuts, Mirror Image, Puzzle Piece, Burl, Gable End, Tenon, Battlements, Long Board, Glue-up), unlocked at workshop rank 3 and played in order.
+
+### Audio
+- **Layered music:** the track gains layers as the outline fills.
+- **Ducking:** the music steps down while the saw runs and on big moments.
+- **New sound effects** for perfect cuts, stars, chips, streaks, achievements, rank-ups, the last-10-seconds countdown, time-up, and the Jigsaw, Chisel and Glue tools.
+
+### Level editor
+- **Client-side editor** (Editor screen): draw the plank and target with the pointer or the keyboard, with live shape checks.
+- **Playtest to verify:** solve the drawn level once. The solution and par are recorded from your play, and the level then appears in **My levels** (up to 50).
+- **Sharing:** coming soon (see Planned).
+
+### Levels
+- 63 authored levels: 40 campaign, 10 Round Logs and 13 Workshop Rules. Time attack, Rush and Commissions generate endless puzzles.
+
+### Quality pass
+- Lean code: shared `prng`/`sanitize`/`format` utils replace duplicated helpers; unused exports removed; meta rewards and wood textures load lazily (initial JS 102.9 → 98.8 kB gzip, feature screens 4–9 kB lazy chunks); streak uses a narrow store subscription; timed runs dispose explicitly; the `window.__cutwise` debug hook exists only in dev builds.
+- WCAG 2.2 AA fixes for the new screens: zoom-safe "Time's up" sheet, named streak chip, focus kept after deleting/duplicating custom levels, no flicker under reduced motion, tap-to-move corners in the editor (2.5.7), label-in-name on shop buttons, readable "Share — coming soon", non-colour low-time cue ("Hurry"), proper headings/tab panels, linked reasons for disabled editor actions, screen-reader-stable completion numbers, icon-only tool switch on very narrow screens. Known limitation: jigsaw/chisel/glue have no keyboard path yet.
+
+## [0.4.0] — polish: security, compatibility, accessibility
+
+### Security
+- Strict Content-Security-Policy (no `unsafe-eval`, no inline scripts; PixiJS switched to its CSP-safe `pixi.js/unsafe-eval` shim) — verified with zero violations on the production build incl. music worker.
+- `public/_headers` for static hosts: CSP + `frame-ancestors 'none'`, nosniff, Referrer-Policy, Permissions-Policy, COOP/CORP.
+- Saved progress is treated as untrusted: schema-validated, clamped, prototype-pollution-safe, size-guarded; never throws.
+- Service worker caches only same-origin 200 responses, skips Range requests, HTML-only navigation fallback; cache v2.
+- `npm audit --omit=dev`: 0 vulnerabilities. See `SECURITY.md`.
+
+### Compatibility
+- Explicit build targets (iOS/Safari 15.4+, Chrome/Android WebView 100+, Firefox 100+). See `COMPATIBILITY.md`.
+- Safari/iOS audio: `webkitOfflineAudioContext`, AudioBuffer/`startRendering` fallbacks, unlock on `touchend`/`click`, resume after iOS `interrupted` state; silent switch respected.
+- Music worker falls back to the main thread if it can't start or doesn't answer in 4 s.
+- Board renderer failure (no WebGL) shows a calm fallback with "Try again" instead of crashing; renderer resolution capped at 2× on low-memory devices.
+- iOS dynamic-viewport fix for sheets (`dvh`).
+- Music rendered at 22.05 kHz (content is lowpassed < 5.5 kHz): loop memory ~19 MB → ~9 MB, synthesis twice as fast.
+
+### Accessibility (WCAG 2.2 AA)
+- Contrast fixes (`--text-3` 3.5 → 5.7:1, `--text-2` nudged, accent-on-tint badge 5.0:1, visible switch/slider edges); `prefers-contrast: more` and forced-colors support.
+- Visible focus rings everywhere; dialogs trap focus, restore it, close on Escape where sensible, background `inert`.
+- Polite live region announcing cuts, placements, rejections, solves and replays.
+- Keyboard play: `[`/`]` select pieces, arrows nudge (Shift = fine), Q/E rotate, Enter = Check. Optional "Assisted cutting" (Settings → Accessibility) saws along revealed hint lines.
+- Pinch-zoom no longer disabled. See `ACCESSIBILITY.md`.
+
+## [0.3.0]
 
 ### Added
 - **Under Par medal:** solve a level in fewer cuts than the designers' par to earn a brass medal (+150 score bonus, sticky once earned). Shown on the completion sheet, level tiles and a medal count in level select.

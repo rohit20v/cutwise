@@ -1,58 +1,166 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
-import { getLevel, levelLabel, nextLevel } from '../../game/levels/levelRegistry';
 import { haptics } from '../../game/platform/haptics';
+import { availableTools, TOOL_INFO } from '../../game/engine/tools';
 import { progress } from '../../game/progression/ProgressManager';
 import { useEngineSummary } from '../../hooks/useStores';
 import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
 import { CompletionSheet, type CompletionInfo } from '../components/CompletionSheet';
 import { GameCanvas } from '../components/GameCanvas';
+import { LiveRegion, useAnnouncer, useAssistedCutting } from '../components/LiveRegion';
 import { Icon, type IconName } from '../components/Icon';
 import { SettingsSheet } from '../components/SettingsSheet';
+import { PERFECT_EVENT, type PerfectDetail } from '../../game/rendering/GameRenderer';
+import '../../styles/juice.css';
 import '../../styles/replay.css';
+import { plural } from '../format';
+import { preloadMeta, type GameStart } from '../session';
+import { hintsRemaining, spendFreeHint } from '../../game/meta/meta';
+import { AdBanner } from '../components/ads/AdBanner';
+import { HintSheet } from '../components/ads/HintSheet';
+import { useSuppressAds } from '../components/ads/suppress';
 
 const ROTATE_SNAP = 0.4;
+/** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
+const NUDGE = 0.5;
+const NUDGE_FINE = 0.1;
+const NUDGE_SNAP = 0.25;
+const NUDGE_SNAP_FINE = 0.05;
 
-export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExit: () => void; onPlay: (id: string) => void }) {
-  const level = getLevel(levelId)!;
+/** How long the "Perfect ×N" label stays up. */
+const PERFECT_LABEL_MS = 900;
+
+function rewardsAnnouncement(r: CompletionInfo['rewards']): string {
+  if (!r) return '';
+  const parts = [r.chips > 0 && `${plural(r.chips, 'chip')}`, r.xp > 0 && `${r.xp} XP`, r.streak >= 2 && `streak ${r.streak}`, r.rankUp && `workshop rank ${r.rankUp.to}`];
+  const earned = parts.filter(Boolean).join(', ');
+  return earned && `Earned ${earned}`;
+}
+
+export function GameScreen({ start }: { start: GameStart }) {
+  const { level, label, session } = start;
+  // Current streak of consecutive 3-star completions.
+  const metaStreak = useSyncExternalStore(progress.subscribe, () => progress.meta.streak);
+  const streak = session.mode === 'custom' ? 0 : metaStreak;
+  const hintsAllowed = session.hints !== false;
+  const tools = useMemo(() => availableTools(level), [level]);
   const [engine] = useState(() => new GameEngine(level));
   const s = useEngineSummary(engine);
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
+  // One hint unlock covers every hint step of this attempt (also across Restart).
+  const [hintUnlocked, setHintUnlocked] = useState(false);
+  const [hintSheet, setHintSheet] = useState(false);
+  const freeHints = useSyncExternalStore(progress.subscribe, hintsRemaining);
   const [objective, setObjective] = useState(true);
   const [toast, setToast] = useState<typeof s.message>(null);
   const [rotatedOnce, setRotatedOnce] = useState(false);
   const [replay, setReplay] = useState<ReplayPlayer | null>(null);
-  const label = levelLabel(levelId);
-  const next = nextLevel(levelId);
+  const [perfect, setPerfect] = useState<{ id: number; x: number; y: number; combo: number } | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const { message: liveMessage, announce } = useAnnouncer();
+  const assisted = useAssistedCutting();
+  const helpId = useId();
+
+  // Reward code is a separate chunk: start loading it now so completion can stay synchronous.
+  useEffect(() => {
+    preloadMeta();
+  }, []);
+
+  // Tell the session when the player leaves it. Deferred so StrictMode's simulated unmount/remount
+  // (which re-runs the effect body) cancels it.
+  const endTimer = useRef(0);
+  useEffect(() => {
+    window.clearTimeout(endTimer.current);
+    return () => {
+      endTimer.current = window.setTimeout(() => session.onEnd?.(), 0);
+    };
+  }, [session]);
 
   // Engine events → sound, haptics, progress.
   useEffect(() => {
     let completeTimer = 0;
+    let cancelled = false;
     const off = engine.onEvent((e) => {
-      if (e.type === 'placed') {
+      if (e.type === 'cut') {
+        if (e.perfect) {
+          announce(e.combo > 1 ? `Perfect cut, combo ${e.combo}` : 'Perfect cut', 'perfect');
+          audio.play('perfect', { step: e.combo });
+          haptics.pattern(e.combo > 1 ? 'combo' : 'perfect', e.combo);
+        }
+        announce(`Cut ${engine.cuts} of par ${level.parCuts}, ${plural(engine.pieces.length, 'piece')}`, 'cut');
+      } else if (e.type === 'placed') {
+        announce(
+          e.fitted
+            ? `Piece fitted on the outline, ${engine.fitted.size} of ${engine.pieces.length} fitted`
+            : e.snapped
+              ? 'Piece snapped into place'
+              : 'Piece placed',
+          'placed',
+        );
         if (e.fitted) {
           audio.play('fit');
           haptics.impact('light');
         } else audio.play(e.snapped ? 'snap' : 'place');
+      } else if (e.type === 'glued') {
+        announce('Pieces glued', 'placed');
       } else if (e.type === 'rotated') {
         setRotatedOnce(true);
+        announce('Piece rotated', 'rotated');
       } else if (e.type === 'solved') {
+        announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
         audio.play('solve');
-        haptics.notify('success');
-        const prev = progress.level(level.id).bestScore;
-        const { newBest } = progress.recordResult(level.id, e.result);
-        completeTimer = window.setTimeout(() => setCompletion({ result: e.result, newBest, previousBest: prev }), 1100);
+        haptics.pattern('solve');
+        const showSheet = (info: CompletionInfo) => {
+          if (cancelled) return;
+          const earned = rewardsAnnouncement(info.rewards);
+          if (earned) announce(earned, 'rewards');
+          completeTimer = window.setTimeout(() => setCompletion(info), 1100);
+        };
+        const info = session.complete(engine);
+        if (info instanceof Promise) void info.then(showSheet);
+        else showSheet(info);
       }
     });
     return () => {
       off();
+      cancelled = true;
       clearTimeout(completeTimer);
     };
-  }, [engine, level.id]);
+  }, [engine, level.parCuts, session, announce]);
+
+  // Perfect-cut label: the renderer reports where the kerf is; combos of 2+ get a short "Perfect ×N".
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    let hide = 0;
+    let id = 0;
+    const onPerfect = (ev: Event) => {
+      const { x, y, combo } = (ev as CustomEvent<PerfectDetail>).detail;
+      if (combo < 2) return;
+      const r = board.getBoundingClientRect();
+      setPerfect({ id: ++id, x: Math.min(Math.max(x - r.left, 56), r.width - 56), y: Math.max(y - r.top, 28), combo });
+      window.clearTimeout(hide);
+      hide = window.setTimeout(() => setPerfect(null), PERFECT_LABEL_MS);
+    };
+    board.addEventListener(PERFECT_EVENT, onPerfect);
+    return () => {
+      board.removeEventListener(PERFECT_EVENT, onPerfect);
+      window.clearTimeout(hide);
+    };
+  }, []);
+
+  // Music builds as the outline fills up.
+  useEffect(() => audio.setMusicIntensity(s.fitProgress), [s.fitProgress]);
+  useEffect(() => () => audio.setMusicIntensity(0), []);
+
+  // Announce the level once on entry.
+  useEffect(() => {
+    announce(`${label}, ${level.name}. ${level.objective}`, 'intro');
+  }, [announce, label, level]);
 
   // Ghost replay: a fresh engine is driven from rAF; the player's own engine is never touched.
   const startReplay = (kind: 'mine' | 'solution') => {
@@ -60,7 +168,16 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     const reducedMotion = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     setHintOpen(false);
     setReplay(new ReplayPlayer(level, steps, { reducedMotion }));
+    announce(kind === 'mine' ? 'Replaying your cuts. Press Escape to skip.' : 'Replaying the solution. Press Escape to skip.', 'replay');
   };
+  const wasReplaying = useRef(false);
+  useEffect(() => {
+    if (replay) wasReplaying.current = true;
+    else if (wasReplaying.current) {
+      wasReplaying.current = false;
+      announce('Replay finished', 'replay');
+    }
+  }, [replay, announce]);
   useEffect(() => {
     if (!replay) return;
     let raf = 0;
@@ -82,9 +199,10 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
   useEffect(() => {
     if (!s.message) return;
     setToast(s.message);
+    announce(s.message.text, 'message');
     const t = window.setTimeout(() => setToast(null), 2400);
     return () => clearTimeout(t);
-  }, [s.message]);
+  }, [s.message, announce]);
 
   // Objective banner fades after the first action or a few seconds.
   useEffect(() => {
@@ -95,6 +213,14 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     if (s.cuts > 0 || s.hasMoved) setObjective(false);
   }, [s.cuts, s.hasMoved]);
 
+  const flip = () => {
+    if (!s.selectedId) return;
+    audio.play('tick');
+    haptics.impact('light');
+    engine.flipPiece(s.selectedId, ROTATE_SNAP);
+    announce('Piece flipped', 'rotated');
+  };
+
   const rotate = (deg: number) => {
     if (!s.selectedId) return;
     audio.play('tick');
@@ -102,26 +228,64 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     engine.rotatePiece(s.selectedId, deg, ROTATE_SNAP);
   };
 
-  // Keyboard shortcuts (optional on desktop).
+  // Keyboard play. Shortcuts are global to the game screen but never fire while a dialog is open
+  // or while focus is in a form field; Enter only counts as "Check" when no button has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (menuOpen || completion || replay) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.matches?.('input, select, textarea') || e.altKey) return;
+      if (menuOpen || completion) return;
       const k = e.key.toLowerCase();
+      if (replay) {
+        if (k === 'escape') {
+          replay.skip();
+          setReplay(null);
+        }
+        return;
+      }
       const step = e.shiftKey ? 15 : 90;
+      const sel = engine.selectedId;
+      const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
       if ((e.metaKey || e.ctrlKey) && k === 'z') {
         e.preventDefault();
         if (e.shiftKey) engine.redo();
         else engine.undo();
       } else if (k === 'y' && (e.metaKey || e.ctrlKey)) engine.redo();
+      else if (e.metaKey || e.ctrlKey) return;
       else if (k === 's') engine.setTool('saw');
       else if (k === 'm' || k === 'v') engine.setTool('move');
-      else if (k === 'q' && engine.selectedId) engine.rotatePiece(engine.selectedId, -step, ROTATE_SNAP);
-      else if (k === 'e' && engine.selectedId) engine.rotatePiece(engine.selectedId, step, ROTATE_SNAP);
-      else if (k === 'escape') engine.select(null);
+      else if (k >= '1' && k <= '9' && tools[Number(k) - 1]) engine.setTool(tools[Number(k) - 1]);
+      else if (k === 'f' && sel && level.flippable) {
+        engine.flipPiece(sel, ROTATE_SNAP);
+        announce('Piece flipped', 'rotated');
+      }
+      else if (k === 'q' && sel) engine.rotatePiece(sel, -step, ROTATE_SNAP);
+      else if (k === 'e' && sel) engine.rotatePiece(sel, step, ROTATE_SNAP);
+      else if (k === '[' || k === ']') {
+        const id = engine.cycleSelection(k === ']' ? 1 : -1);
+        if (id) announce(`${engine.describePiece(id)}. Arrow keys move, Q and E rotate.`, 'select');
+      } else if (arrow && sel && engine.tool === 'move' && !engine.solved) {
+        e.preventDefault();
+        const d = e.shiftKey ? NUDGE_FINE : NUDGE;
+        engine.nudgePiece(sel, arrow[0] * d, arrow[1] * d, e.shiftKey ? NUDGE_SNAP_FINE : NUDGE_SNAP);
+      } else if (k === 'enter' && (target === document.body || target?.classList.contains('board'))) {
+        e.preventDefault();
+        engine.check();
+      } else if (k === 'escape' && sel) {
+        engine.select(null);
+        announce('Selection cleared', 'select');
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion, replay]);
+  }, [engine, menuOpen, completion, replay, announce, tools]);
+
+  // Assisted cutting: saw along the most recently revealed hint line (no pointer needed).
+  const sawAlongHint = () => {
+    const lines = engine.hintLines;
+    const line = lines[lines.length - 1];
+    if (line) engine.tryCut(line[0], line[1]);
+  };
 
   const coach = useMemo((): { icon: IconName; text: string } | null => {
     if (s.solved || hintOpen || objective) return null;
@@ -153,14 +317,31 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
     fn();
   };
   const overPar = s.cuts > s.parCuts;
+  useSuppressAds(menuOpen || !!completion || !!replay);
+
+  const runHint = () => {
+    if (hintOpen && s.hintStep >= s.maxHintStep) startReplay('solution');
+    else if (!hintOpen) {
+      setHintOpen(true);
+      if (s.hintStep === 0) engine.nextHint();
+    } else engine.nextHint();
+  };
+  const onHint = () => {
+    if (!hintUnlocked) {
+      if (!spendFreeHint()) return setHintSheet(true);
+      setHintUnlocked(true);
+      announce(`Hint unlocked. ${plural(hintsRemaining(), 'free hint')} left today.`, 'hint');
+    }
+    runHint();
+  };
 
   return (
     <main className="screen game">
       <TopBar
-        left={<IconButton icon="back" label="All levels" onClick={onExit} />}
+        left={<IconButton icon="back" label={session.exit.label} onClick={session.exit.run} />}
         title={
           <>
-            <div className="eyebrow tabular">Level {label}</div>
+            <div className="eyebrow tabular">{label}</div>
             <h1>{level.name}</h1>
             <div className="game__difficulty">
               <DifficultyMeter value={level.difficulty} />
@@ -177,15 +358,30 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
         <span className="chip">
           Pieces <strong>{s.pieceCount}</strong>
         </span>
+        {streak >= 2 && (
+          <span className="chip chip--streak">
+            <Icon name="flame" size={14} />
+            <span className="sr-only">Streak </span>
+            <strong>{streak}</strong>
+          </span>
+        )}
+        {session.Hud && <session.Hud engine={engine} />}
         {s.solved && <span className="chip chip--good">Solved</span>}
       </div>
 
-      <div className="board">
+      <div id={helpId} className="sr-only">
+        Cutting board. Sawing is done by dragging across the plank; moving is done by dragging a piece. Keyboard: press S for the saw and M for move.
+        In move mode, press right or left square bracket to select the next or previous piece, arrow keys to move it by half a unit, Shift plus arrow
+        keys for a tenth of a unit, Q and E to turn it, F to flip it over on two-sided levels, Escape to deselect and Enter to check the result. Control or Command Z undoes. To cut without
+        dragging, turn on Assisted cutting in Settings, open Hint until pencil lines show, then use Saw along hint line.
+      </div>
+      <div ref={boardRef} className="board" role="group" aria-label="Cutting board" aria-describedby={helpId} tabIndex={0}>
         <GameCanvas engine={replay ? replay.engine : engine} />
+        {session.Overlay && !replay && <session.Overlay engine={engine} />}
         {replay && (
-          <button className="replay-overlay" aria-label="Skip replay" onClick={() => { replay.skip(); setReplay(null); }}>
+          <button className="replay-overlay" autoFocus onClick={() => { replay.skip(); setReplay(null); }}>
             <span className="replay-overlay__banner">
-              <span className="replay-overlay__dot" /> Replay · tap to skip
+              <span className="replay-overlay__dot" aria-hidden="true" /> Replay · tap to skip
             </span>
           </button>
         )}
@@ -200,8 +396,13 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
             <IconButton icon="close" label="Close hint" onClick={() => setHintOpen(false)} />
           </div>
         )}
+        {perfect && (
+          <div key={`p${perfect.id}`} className="perfect-label" style={{ left: perfect.x, top: perfect.y }} aria-hidden="true">
+            Perfect ×{perfect.combo}
+          </div>
+        )}
         {toast && (
-          <div key={toast.id} className={`toast ${toast.kind === 'warn' ? 'toast--warn' : ''}`} role="status">
+          <div key={`t${toast.id}`} className={`toast ${toast.kind === 'warn' ? 'toast--warn' : ''}`} aria-hidden="true">
             {toast.text}
           </div>
         )}
@@ -211,22 +412,34 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
             {coach.text}
           </div>
         )}
+        {assisted && s.tool === 'saw' && s.hintStep >= 2 && !s.solved && !replay && (
+          <div className="rotate-dock">
+            <button className="btn btn-secondary assist-btn" onClick={tb(sawAlongHint)}>
+              <Icon name="saw" size={18} /> Saw along hint line
+            </button>
+          </div>
+        )}
         {s.tool === 'move' && s.selectedId && !s.solved && (
           <div className="rotate-dock">
             <IconButton icon="rotate-l" label="Rotate left 90°" onClick={() => rotate(-90)} />
             <IconButton icon="rotate-r" label="Rotate right 90°" onClick={() => rotate(90)} />
+            {level.flippable && <IconButton icon="flip" label="Flip over" onClick={flip} />}
           </div>
         )}
       </div>
 
-      <div className="tool-switch" data-tool={s.tool} role="group" aria-label="Tool">
+      <div
+        className={`tool-switch ${tools.length >= 4 ? 'tool-switch--many' : ''}`}
+        role="group"
+        aria-label="Tool"
+        style={{ '--tools': tools.length, '--tool-index': Math.max(0, tools.indexOf(s.tool)) } as CSSProperties}
+      >
         <span className="tool-switch__thumb" />
-        <button aria-pressed={s.tool === 'saw'} onClick={tb(() => engine.setTool('saw'))} disabled={s.solved || !!replay}>
-          <Icon name="saw" size={19} /> Saw
-        </button>
-        <button aria-pressed={s.tool === 'move'} onClick={tb(() => engine.setTool('move'))} disabled={s.solved || !!replay}>
-          <Icon name="hand" size={19} /> Move
-        </button>
+        {tools.map((t) => (
+          <button key={t} aria-pressed={s.tool === t} onClick={tb(() => engine.setTool(t))} disabled={s.solved || !!replay}>
+            <Icon name={TOOL_INFO[t].icon} size={19} /> <span className="tool-switch__label">{TOOL_INFO[t].label}</span>
+          </button>
+        ))}
       </div>
 
       <nav className="toolbar" aria-label="Actions">
@@ -243,31 +456,48 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           Restart
         </button>
         <button
-          className="toolbar__btn"
-          onClick={tb(() => {
-            if (hintOpen && s.hintStep >= s.maxHintStep) startReplay('solution');
-            else if (!hintOpen) {
-              setHintOpen(true);
-              if (s.hintStep === 0) engine.nextHint();
-            } else engine.nextHint();
-          })}
+          className="toolbar__btn toolbar__btn--hint"
+          hidden={!hintsAllowed}
+          onClick={tb(onHint)}
           disabled={s.solved || !!replay}
         >
           <Icon name="hint" />
           {hintOpen ? (s.hintStep < s.maxHintStep ? 'Show cut' : 'Watch') : 'Hint'}
+          {!hintUnlocked && (
+            <>
+              <span className="hint-badge" aria-hidden="true">
+                {freeHints > 0 ? freeHints : 'Ad'}
+              </span>
+              <span className="sr-only"> · {freeHints > 0 ? `${freeHints} left today` : 'none left today'}</span>
+            </>
+          )}
         </button>
         <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved || !!replay}>
           <Icon name="check" />
           Check
         </button>
       </nav>
+      <AdBanner slot="bottom" />
 
+      <LiveRegion message={liveMessage} />
+
+      {hintSheet && (
+        <HintSheet
+          onClose={() => setHintSheet(false)}
+          onUnlocked={() => {
+            setHintSheet(false);
+            setHintUnlocked(true);
+            announce('Hint unlocked.', 'hint');
+            runHint();
+          }}
+        />
+      )}
       {menuOpen && (
         <SettingsSheet
           onClose={() => setMenuOpen(false)}
           inGame={{
             onRestart: restart,
-            onQuit: onExit,
+            onQuit: session.exit.run,
           }}
         />
       )}
@@ -276,12 +506,11 @@ export function GameScreen({ levelId, onExit, onPlay }: { levelId: string; onExi
           level={level}
           levelLabel={label}
           info={completion}
-          hasNext={!!next}
-          onNext={() => next && onPlay(next.id)}
-          onReplay={() => onPlay(level.id)}
-          onLevels={onExit}
+          next={session.next}
+          onReplay={session.replay}
+          exit={session.exit}
           onWatchReplay={() => startReplay('mine')}
-          onWatchSolution={() => startReplay('solution')}
+          onWatchSolution={hintsAllowed ? () => startReplay('solution') : undefined}
         />
       )}
     </main>

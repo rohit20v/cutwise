@@ -11,6 +11,8 @@
  * The composition is pure data (tested in node); rendering needs an OfflineAudioContext.
  */
 
+import { makeAudioBuffer, renderOffline } from '../platform/support';
+
 export type TrackId = 'sawdust' | 'dusk';
 
 const SPEC: Record<TrackId, { name: string; blurb: string; bpm: number; bars: number }> = {
@@ -458,85 +460,121 @@ function impulseResponse(ctx: BaseAudioContext, seconds: number, seed: number): 
   return ir;
 }
 
+/** Which stem a voice belongs to: the tune (melody / kalimba) is the lead, everything else the base. */
+export const stemOf = (v: Voice): 'base' | 'lead' => (v === 'lead' || v === 'kalimba' ? 'lead' : 'base');
+
+/** Base stem (stereo) + lead stem (mono, with its echo), dry. */
 function synthesize(track: TrackId, c: Ctx) {
   const beat = 60 / TRACKS[track].bpm;
   const notes = composition(track);
   const L = new Float32Array(c.len);
   const R = new Float32Array(c.len);
+  const lead = new Float32Array(c.len);
   const bus = () => new Float32Array(c.len);
+  const tune = bus();
   if (track === 'sawdust') {
-    const keys = bus(), lead = bus(), low = bus();
+    const keys = bus(), low = bus();
     for (const n of notes) {
       if (n.voice === 'keys') ep(c, keys, n, 0.085);
-      else if (n.voice === 'lead') ep(c, lead, n, 0.15);
+      else if (n.voice === 'lead') ep(c, tune, n, 0.15);
       else if (n.voice === 'bass') bass(c, low, n, 0.16);
     }
     mixInto(L, R, keys, -0.12);
-    mixInto(L, R, lead, 0.14);
-    mixInto(L, R, echo(lead, c.sr, beat * 0.75, 0.3, 0.22), -0.45);
     mixInto(L, R, low, 0);
   } else {
-    const padL = bus(), padR = bus(), kal = bus();
+    const padL = bus(), padR = bus();
     const chords = new Map<number, Note[]>();
     for (const n of notes) if (n.voice === 'pad') chords.set(n.time, [...(chords.get(n.time) ?? []), n]);
     for (const ns of chords.values()) padChord(c, padL, padR, ns);
-    for (const n of notes) if (n.voice === 'kalimba') kalimba(c, kal, n, 0.13);
+    for (const n of notes) if (n.voice === 'kalimba') kalimba(c, tune, n, 0.13);
     mixInto(L, R, padL, -0.35);
     mixInto(L, R, padR, 0.35);
-    mixInto(L, R, kal, 0.1);
-    mixInto(L, R, echo(kal, c.sr, beat * 0.75, 0.34, 0.26), -0.5);
   }
-  return [L, R] as const;
+  const [fb, lvl] = track === 'sawdust' ? [0.3, 0.22] : [0.34, 0.26];
+  const wet = echo(tune, c.sr, beat * 0.75, fb, lvl);
+  for (let i = 0; i < lead.length; i++) lead[i] = tune[i] + wet[i];
+  return { L, R, lead };
 }
 
 /**
- * Renders the track's loop at the given sample rate. Seamless: tails (incl. reverb) that overrun
- * the loop end are wrapped/mixed into the start; first/last samples continuous.
+ * The dry stems: `L`/`R` = base (keys/pad/bass), `lead` = melody + echo (mono, centred).
  */
 export interface DrySignal {
   L: Float32Array;
   R: Float32Array;
+  lead: Float32Array;
 }
 
 /** The CPU-heavy part (pure JS, no Web Audio) — safe to run in a Web Worker. */
 export function synthesizeDry(sampleRate: number, track: TrackId): DrySignal {
   const { seconds } = TRACKS[track];
   const total = Math.round(seconds * sampleRate) + Math.round(TAIL * sampleRate);
-  const [L, R] = synthesize(track, makeCtx(sampleRate, total, seconds, track === 'sawdust' ? 3 : 4));
-  return { L, R };
+  return synthesize(track, makeCtx(sampleRate, total, seconds, track === 'sawdust' ? 3 : 4));
 }
 
-export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: DrySignal): Promise<AudioBuffer> {
+export interface MusicStems {
+  /** Keys / pad / bass + reverb bed, stereo. */
+  base: AudioBuffer;
+  /** Melody + echo + reverb, mono. Same length as `base`, so both loop sample-locked. */
+  lead: AudioBuffer;
+}
+
+export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: DrySignal): Promise<MusicStems> {
   const { seconds } = TRACKS[track];
   const sawdust = track === 'sawdust';
   const loopLen = Math.round(seconds * sampleRate);
   const total = loopLen + Math.round(TAIL * sampleRate);
-  const { L, R } = dry ?? synthesizeDry(sampleRate, track);
+  const { L, R, lead } = dry ?? synthesizeDry(sampleRate, track);
 
-  // Space: the reverb only carries content below ~5 kHz, so the ConvolverNode runs in a quarter-rate
-  // OfflineAudioContext (a quarter of the cost) on a decimated mono send; the wet signal is
+  // Space: the reverb only carries content below ~5 kHz, so the ConvolverNodes run in a quarter-rate
+  // OfflineAudioContext (a quarter of the cost) on decimated mono sends; the wet signal is
   // interpolated back (Catmull-Rom) and the master lowpass removes what is left of the images.
-  const D = 4;
+  // Keep the reverb context at ~11 kHz whatever the output rate (44.1/48 kHz → D=4, 22.05 kHz → D=2).
+  // One render, three output channels: base wet (stereo, stereo IR) and lead wet (mono, mono IR).
+  const D = sampleRate >= 32000 ? 4 : 2;
   const n4 = Math.ceil(total / D) + 1;
-  const ctx = new OfflineAudioContext(2, n4, sampleRate / D);
-  const send = ctx.createBuffer(1, n4, sampleRate / D);
-  const sd = send.getChannelData(0);
-  const TRI = [1, 2, 3, 4, 3, 2, 1].map((w) => w / 32); // box4 * box4, /2 for the L+R sum
-  for (let j = 0; j < n4; j++) {
-    let acc = 0;
-    for (let k = 0; k < 7; k++) {
-      const i = j * D + k - 3;
-      if (i >= 0 && i < total) acc += TRI[k] * (L[i] + R[i]);
+  const OAC: typeof OfflineAudioContext =
+    globalThis.OfflineAudioContext ?? (globalThis as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  const ctx = new OAC(3, n4, sampleRate / D);
+  // Triangle (box*box) decimation kernel; sums to 1 (the base send averages L+R).
+  const TRI = D === 4 ? [1, 2, 3, 4, 3, 2, 1].map((w) => w / 16) : [1, 2, 1].map((w) => w / 4);
+  const half = (TRI.length - 1) / 2;
+  const send = (a: Float32Array, b?: Float32Array) => {
+    const buf = ctx.createBuffer(1, n4, sampleRate / D);
+    const sd = buf.getChannelData(0);
+    for (let j = 0; j < n4; j++) {
+      let acc = 0;
+      for (let k = 0; k < TRI.length; k++) {
+        const i = j * D + k - half;
+        if (i >= 0 && i < total) acc += TRI[k] * (b ? (a[i] + b[i]) * 0.5 : a[i]);
+      }
+      sd[j] = acc;
     }
-    sd[j] = acc;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = send;
-  const verb = ctx.createConvolver();
-  verb.buffer = impulseResponse(ctx, 2.6, sawdust ? 101 : 202);
-  src.connect(verb).connect(ctx.destination);
-  src.start(0);
-  const rendered = await ctx.startRendering();
+    return buf;
+  };
+  const ir = impulseResponse(ctx, 2.6, sawdust ? 101 : 202);
+  const irMono = ctx.createBuffer(1, ir.length, ir.sampleRate);
+  const m = irMono.getChannelData(0);
+  const i0 = ir.getChannelData(0), i1 = ir.getChannelData(1);
+  for (let i = 0; i < m.length; i++) m[i] = (i0[i] + i1[i]) * Math.SQRT1_2;
+  const merger = ctx.createChannelMerger(3);
+  merger.connect(ctx.destination);
+  const split = ctx.createChannelSplitter(2);
+  split.connect(merger, 0, 0);
+  split.connect(merger, 1, 1);
+  const wire = (buf: AudioBuffer, irb: AudioBuffer, to: AudioNode, out?: number) => {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const verb = ctx.createConvolver();
+    verb.buffer = irb;
+    src.connect(verb);
+    if (out === undefined) verb.connect(to);
+    else verb.connect(to, 0, out);
+    src.start(0);
+  };
+  wire(send(L, R), ir, split);
+  wire(send(lead), irMono, merger, 2);
+  const rendered = await renderOffline(ctx);
   const wet = sawdust ? 0.3 : 0.38;
 
   // Tone: dry + wet through a gentle master lowpass (tape-like), then wrap the tail onto the start.
@@ -546,7 +584,7 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
   const cos = Math.cos(w0);
   const b0 = (1 - cos) / 2 / (1 + alpha), b1 = 2 * b0;
   const a1 = (-2 * cos) / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
-  const chans = [L, R].map((dry, ch) => {
+  const chans = [L, R, lead].map((dry, ch) => {
     const w = rendered.getChannelData(ch);
     const data = new Float32Array(loopLen);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -564,22 +602,18 @@ export async function renderMusicLoop(sampleRate: number, track: TrackId, dry?: 
     return data;
   });
 
+  // Loudness is normalised on the full mix (both stems, lead at full level), as the single loop was.
+  const [bl, br, ld] = chans;
   let peak = 0;
   let sq = 0;
-  for (const d of chans) {
-    for (let i = 0; i < loopLen; i++) {
-      const x = d[i];
-      sq += x * x;
-      if (Math.abs(x) > peak) peak = Math.abs(x);
-    }
+  for (let i = 0; i < loopLen; i++) {
+    const x = bl[i] + ld[i], y = br[i] + ld[i];
+    sq += x * x + y * y;
+    peak = Math.max(peak, Math.abs(x), Math.abs(y));
   }
   const rms = Math.sqrt(sq / (2 * loopLen));
   const k = peak > 0 ? Math.min(TARGET_PEAK / peak, TARGET_RMS / Math.max(rms, 1e-9)) : 1;
 
-  const buf = new AudioBuffer({ numberOfChannels: 2, length: loopLen, sampleRate });
-  chans.forEach((d, ch) => {
-    for (let i = 0; i < loopLen; i++) d[i] *= k;
-    buf.copyToChannel(d, ch);
-  });
-  return buf;
+  for (const d of chans) for (let i = 0; i < loopLen; i++) d[i] *= k;
+  return { base: makeAudioBuffer(ctx, [bl, br], sampleRate), lead: makeAudioBuffer(ctx, [ld], sampleRate) };
 }

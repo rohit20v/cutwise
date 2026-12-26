@@ -1,0 +1,102 @@
+/* Motion tokens and shared transitions. Only transform/opacity animate; nothing runs while idle.
+   Reduced motion is handled once, in global.css (all durations collapse) and in useExit / navigate (skipped). */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --dur-1: 120ms; /* press, hover, small state changes */
+  --dur-2: 200ms; /* screens, toasts, fades */
+  --dur-3: 320ms; /* sheets in, celebratory pops */
+  --dur-exit: 150ms; /* exits are quicker than entrances; useExit waits EXIT_MS (180) for them */
+}
+
+/* ---- sheets: exit (useExit sets data-closing, then unmounts) ---- */
+.scrim[data-closing] {
+  pointer-events: none;
+  animation: fade-out var(--dur-exit) var(--ease-in) both;
+}
+
+.scrim[data-closing] > .sheet {
+  animation: sheet-out var(--dur-exit) var(--ease-in) both;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+/* ---- workshop tab panel ---- */
+.pane-in {
+  animation: pane-in var(--dur-2) var(--ease-out);
+}
+
+@keyframes pane-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---- route changes (View Transitions; App.tsx sets html[data-vt] while one runs).
+   The screen is the only named element, and only for the transition's duration: a
+   view-transition-name would otherwise become the containing block of fixed sheets. ---- */
+html[data-vt] .screen {
+  view-transition-name: screen;
+  animation: none;
+}
+
+html[data-vt]::view-transition-group(*) {
+  animation-duration: var(--dur-2);
+  animation-timing-function: var(--ease-out);
+}
+
+html[data-vt]::view-transition-old(root),
+html[data-vt]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-vt]::view-transition-old(screen) {
+  animation: vt-out var(--dur-1) var(--ease-in) both;
+}
+
+html[data-vt]::view-transition-new(screen) {
+  animation: vt-in var(--dur-2) var(--ease-out) both;
+}
+
+html[data-vt='forward']::view-transition-old(screen) {
+  --shift: -24px;
+}
+
+html[data-vt='forward']::view-transition-new(screen) {
+  --shift: 24px;
+}
+
+html[data-vt='back']::view-transition-old(screen) {
+  --shift: 24px;
+}
+
+html[data-vt='back']::view-transition-new(screen) {
+  --shift: -24px;
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: translateX(var(--shift, 0));
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--shift, 0));
+  }
+}

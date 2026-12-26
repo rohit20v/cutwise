@@ -2,9 +2,40 @@
  * Procedurally synthesised sound effects (Web Audio). No audio files, no licensing issues,
  * nothing to download. Fails silently when audio is unavailable.
  */
-export type SoundName = 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 'tick' | 'reject' | 'pickup';
+export type SoundName =
+  | 'cut' | 'place' | 'snap' | 'fit' | 'solve' | 'button' | 'tick' | 'reject' | 'pickup'
+  // Contract for the juice/meta/modes/mechanics features (implemented by the audio pass):
+  | 'perfect' // perfect cut; `step` = combo count → rising pitch
+  | 'star' // a star landing on the completion sheet; `step` = 0..2
+  | 'coin' // wood chips counted
+  | 'streak' | 'achievement' | 'rankup'
+  | 'countdown' // timer warning tick
+  | 'fail' // time ran out
+  | 'jigsaw' | 'chisel' | 'glue';
+
+export interface PlayOptions {
+  /** Pitch/variation step (combo count, star index…). */
+  step?: number;
+}
+
+const PENTATONIC = [0, 2, 4, 7, 9];
+const MAX_STEP = 8;
+const STAR_NOTES = [659.25, 783.99, 1046.5];
+
+/** Pitch (Hz) of the `step`-th note of a C-major pentatonic climb from C5, capped after `MAX_STEP` steps. */
+export function pentatonicFreq(step = 0): number {
+  const i = Math.min(MAX_STEP, Math.max(0, Math.floor(step) || 0));
+  return 523.25 * Math.pow(2, (12 * Math.floor(i / 5) + PENTATONIC[i % 5]) / 12);
+}
+
+/** Lead-stem level at intensity 0 (the tune is always faintly there) and the music-bus duck depth (−5 dB). */
+const LEAD_MIN = 0.25;
+const DUCK = 0.56;
+
+import { hasOfflineAudio, hasWorker } from '../platform/support';
 
 type Ctx = AudioContext;
+type Stems = import('./music').MusicStems;
 
 export type Bus = 'master' | 'sfx' | 'saw' | 'ui' | 'music';
 export interface Volumes {
@@ -18,24 +49,41 @@ export interface Volumes {
 
 export type MusicTrack = 'sawdust' | 'dusk';
 
+/** Worker synthesis; rejects if construction throws, the worker errors, or it stays silent for 4 s. */
+function synthInWorker(sampleRate: number, track: MusicTrack): Promise<import('./music').DrySignal> {
+  return new Promise((resolve, reject) => {
+    let w: Worker | null = null;
+    const done = (fn: () => void) => {
+      clearTimeout(timer);
+      try {
+        w?.terminate();
+      } catch {
+        /* ignore */
+      }
+      fn();
+    };
+    const timer = setTimeout(() => done(() => reject(new Error('music worker timeout'))), 4000);
+    try {
+      w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e) => done(() => resolve(e.data));
+      w.onerror = (e) => done(() => reject(e));
+      w.onmessageerror = (e) => done(() => reject(e));
+      w.postMessage({ sampleRate, track });
+    } catch (e) {
+      done(() => reject(e));
+    }
+  });
+}
+
 /** Synthesise in a Web Worker (keeps taps/frames smooth), add reverb on the audio thread. */
-async function renderTrack(sampleRate: number, track: MusicTrack): Promise<AudioBuffer> {
+const MUSIC_RATE = 22050;
+
+async function renderTrack(sampleRate: number, track: MusicTrack): Promise<Stems> {
   const music = await import('./music');
   let dry: import('./music').DrySignal | undefined;
-  if (typeof Worker !== 'undefined') {
+  if (hasWorker()) {
     try {
-      dry = await new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./musicWorker.ts', import.meta.url), { type: 'module' });
-        w.onmessage = (e) => {
-          resolve(e.data);
-          w.terminate();
-        };
-        w.onerror = (e) => {
-          reject(e);
-          w.terminate();
-        };
-        w.postMessage({ sampleRate, track });
-      });
+      dry = await synthInWorker(sampleRate, track);
     } catch {
       dry = undefined; // fall back to the main thread
     }
@@ -43,17 +91,59 @@ async function renderTrack(sampleRate: number, track: MusicTrack): Promise<Audio
   return music.renderMusicLoop(sampleRate, track, dry);
 }
 
-const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick']);
+/**
+ * iOS routes Web Audio through the "ambient" session, which the ring/silent switch mutes, so on a
+ * silenced iPhone the game is completely quiet. Ask for the media ("playback") session instead:
+ * Safari 17+ exposes `navigator.audioSession`; older iOS needs a looping silent <audio> element,
+ * started from a gesture, to move the page onto the media session. Called from `unlock()` only.
+ */
+let silentEl: HTMLAudioElement | null = null;
+function preferMediaSession() {
+  try {
+    const nav = globalThis.navigator as (Navigator & { audioSession?: { type: string } }) | undefined;
+    if (!nav) return;
+    if (nav.audioSession) {
+      if (nav.audioSession.type !== 'playback') nav.audioSession.type = 'playback';
+      return;
+    }
+    const iOS = /iP(hone|ad|od)/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+    if (!iOS || typeof Audio !== 'function') return;
+    if (!silentEl) {
+      // 0.1 s of 8 kHz 8-bit mono silence: a 44-byte WAV header + 800 samples at the midpoint (128).
+      const n = 800;
+      const b = new DataView(new ArrayBuffer(44 + n));
+      const str = (o: number, t: string) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+      str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt ');
+      b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+      b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true);
+      str(36, 'data'); b.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+      silentEl = new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' })));
+      silentEl.loop = true;
+      silentEl.setAttribute('x-webkit-airplay', 'deny');
+    }
+    if (silentEl.paused) void silentEl.play().catch(() => {});
+  } catch {
+    /* best effort */
+  }
+}
+
+const UI_SOUNDS: ReadonlySet<SoundName> = new Set<SoundName>(['button', 'tick', 'coin', 'countdown']);
 
 export class AudioManager {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
   private buses: { sfx: GainNode; saw: GainNode; ui: GainNode; music: GainNode } | null = null;
+  /** Music chain: stems → duck (saw / big moments) → music bus (user volume); lead stem also via leadGain (intensity). */
+  private duckGain: GainNode | null = null;
+  private leadGain: GainNode | null = null;
+  private intensity = 0;
+  private lastCoin = 0;
   private vol: Volumes = { master: 0.8, sfx: 0.9, saw: 0.7, ui: 0.6, music: 0.4 };
   /** Music: the loop is rendered once (lazy, code-split) and played with a native loop — no per-note scheduling. */
-  private musicBuffers = new Map<MusicTrack, Promise<AudioBuffer | null>>();
+  private musicBuffers = new Map<MusicTrack, Promise<Stems | null>>();
   private track: MusicTrack = 'sawdust';
-  private musicSrc: AudioBufferSourceNode | null = null;
+  private musicSrc: AudioBufferSourceNode[] | null = null;
   private musicWanted = false;
   private lastPreview = 0;
   private noise: AudioBuffer | null = null;
@@ -99,7 +189,10 @@ export class AudioManager {
 
   setEnabled(on: boolean) {
     this.enabled = on;
-    if (!on) this.sawStop();
+    if (!on) {
+      this.sawStop();
+      silentEl?.pause();
+    }
     this.syncMusic();
   }
 
@@ -121,13 +214,19 @@ export class AudioManager {
         };
         this.buses = { sfx: mk(), saw: mk(), ui: mk(), music: mk() };
         this.buses.music.gain.value = 0;
+        this.duckGain = this.ctx.createGain();
+        this.duckGain.connect(this.buses.music);
+        this.leadGain = this.ctx.createGain();
+        this.leadGain.connect(this.duckGain);
+        this.leadGain.gain.value = LEAD_MIN + (1 - LEAD_MIN) * this.intensity;
         this.applyVolumes(false);
         const len = this.ctx.sampleRate * 1.5;
         this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
         const d = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      preferMediaSession();
+      this.resume(true);
       this.syncMusic();
     } catch {
       this.ctx = null;
@@ -146,7 +245,7 @@ export class AudioManager {
 
   /** Start or stop the music loop to match enabled/volume. Safe to call often. */
   private syncMusic() {
-    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses;
+    const want = this.enabled && this.vol.music > 0.001 && !!this.ctx && !!this.buses && hasOfflineAudio();
     if (want === this.musicWanted) return;
     this.musicWanted = want;
     if (want) void this.startMusic();
@@ -160,47 +259,70 @@ export class AudioManager {
     const track = this.track;
     let pending = this.musicBuffers.get(track);
     if (!pending) {
-      pending = renderTrack(ctx.sampleRate, track).catch(() => null);
+      // The tracks are lowpassed below ~5.5 kHz, so 22.05 kHz loses nothing audible and halves the
+      // loop's memory (base stereo + mono lead ≈ 14–16 MB instead of ~21 MB) and the synthesis time. The browser resamples on play.
+      // Falls back to the context rate if a browser rejects the lower rate.
+      pending = renderTrack(MUSIC_RATE, track)
+        .catch(() => renderTrack(ctx.sampleRate, track))
+        .catch(() => null);
       this.musicBuffers.set(track, pending);
     }
-    const buffer = await pending;
-    if (!buffer || !this.musicWanted || this.musicSrc || this.ctx !== ctx || this.track !== track) return;
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    src.connect(bus);
+    const stems = await pending;
+    const duck = this.duckGain;
+    const lead = this.leadGain;
+    if (!stems || !duck || !lead || !this.musicWanted || this.musicSrc || this.ctx !== ctx || this.track !== track) return;
     const t = ctx.currentTime;
+    // Both stems start at the same context time with the same loop points, so they stay sample-locked.
+    this.musicSrc = [stems.base, stems.lead].map((buffer, i) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.connect(i ? lead : duck);
+      src.start(t + 0.02);
+      return src;
+    });
     bus.gain.cancelScheduledValues(t);
     bus.gain.setValueAtTime(0, t);
     bus.gain.setTargetAtTime(Math.min(1, this.vol.music), t, 0.8); // gentle fade-in
-    src.start(t + 0.02);
-    this.musicSrc = src;
   }
 
   private stopMusic() {
-    const src = this.musicSrc;
+    const srcs = this.musicSrc;
     const ctx = this.ctx;
     const bus = this.buses?.music;
     this.musicSrc = null;
-    if (!src || !ctx || !bus) return;
+    if (!srcs || !ctx || !bus) return;
     const t = ctx.currentTime;
     bus.gain.cancelScheduledValues(t);
     bus.gain.setTargetAtTime(0, t, 0.15);
-    try {
-      src.stop(t + 0.8);
-    } catch {
-      /* already stopped */
+    for (const src of srcs) {
+      try {
+        src.stop(t + 0.8);
+      } catch {
+        /* already stopped */
+      }
+      src.onended = () => src.disconnect();
     }
-    src.onended = () => src.disconnect();
   }
 
   suspend() {
     this.sawStop();
+    silentEl?.pause();
     if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
   }
 
-  resume() {
-    if (this.ctx && this.ctx.state === 'suspended' && this.enabled) void this.ctx.resume();
+  /** Resume a suspended context. iOS also reports 'interrupted' (calls, Siri, mute-switch toggles). */
+  resume(fromGesture = false) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled) return;
+    const st = ctx.state as string;
+    if (st === 'suspended' || st === 'interrupted' || (fromGesture && st !== 'running' && st !== 'closed')) {
+      try {
+        void ctx.resume().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   private ready(bus: 'sfx' | 'saw' | 'ui' = 'sfx'): { ctx: Ctx; out: GainNode } | null {
@@ -245,11 +367,28 @@ export class AudioManager {
     this.tone(ctx, out, t, freq * 4, 0.12, vol * 0.25, 'sine');
   }
 
-  play(name: SoundName) {
+  /** Music intensity 0..1 (share of the outline filled): the lead stem fades from faint to full. */
+  setMusicIntensity(v: number) {
+    this.intensity = Math.min(1, Math.max(0, v || 0));
+    if (this.ctx && this.leadGain) this.leadGain.gain.setTargetAtTime(LEAD_MIN + (1 - LEAD_MIN) * this.intensity, this.ctx.currentTime, 0.8);
+  }
+
+  /** Dip the music ~5 dB (fast attack, gentle release). With `hold` it releases by itself, unless the saw is running. */
+  private duck(down: boolean, hold = 0) {
+    if (!this.ctx || !this.duckGain) return;
+    const g = this.duckGain.gain;
+    const t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(down ? DUCK : 1, t, down ? 0.02 : 0.13);
+    if (down && hold && !this.saw) g.setTargetAtTime(1, t + hold, 0.13);
+  }
+
+  play(name: SoundName, opts: PlayOptions = {}) {
     const r = this.ready(UI_SOUNDS.has(name) ? 'ui' : 'sfx');
     if (!r) return;
     const { ctx, out } = r;
     const t = ctx.currentTime + 0.005;
+    const step = opts.step ?? 0;
     switch (name) {
       case 'cut':
         this.noiseBurst(ctx, out, t, 0.18, 2600, 0.8, 0.5);
@@ -274,6 +413,7 @@ export class AudioManager {
       case 'solve':
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.09, f, 0.25));
         this.woodNote(ctx, out, t + 0.42, 1318.5, 0.14);
+        this.duck(true, 0.6);
         break;
       case 'button':
         this.noiseBurst(ctx, out, t, 0.025, 5000, 4, 0.1);
@@ -285,6 +425,61 @@ export class AudioManager {
       case 'reject':
         this.tone(ctx, out, t, 180, 0.12, 0.18, 'triangle', 150);
         this.tone(ctx, out, t + 0.09, 150, 0.14, 0.15, 'triangle', 120);
+        break;
+      case 'perfect': {
+        const f = pentatonicFreq(step);
+        this.tone(ctx, out, t, f, 0.45, 0.24);
+        this.tone(ctx, out, t, f * 2, 0.16, 0.07);
+        this.noiseBurst(ctx, out, t, 0.02, 3000, 2, 0.05);
+        break;
+      }
+      case 'star': {
+        const i = Math.min(2, Math.max(0, Math.floor(step) || 0));
+        this.woodNote(ctx, out, t, STAR_NOTES[i], 0.24);
+        this.tone(ctx, out, t + 0.03, STAR_NOTES[i] * 2, 0.3, 0.05);
+        break;
+      }
+      case 'coin': {
+        if (ctx.currentTime - this.lastCoin < 0.045) break;
+        this.lastCoin = ctx.currentTime;
+        this.noiseBurst(ctx, out, t, 0.025, 1800 + Math.random() * 900, 3, 0.1);
+        this.tone(ctx, out, t, 760 + Math.random() * 380, 0.03, 0.07);
+        break;
+      }
+      case 'streak':
+        this.woodNote(ctx, out, t, 523.25, 0.2);
+        this.woodNote(ctx, out, t + 0.1, 783.99, 0.22);
+        break;
+      case 'achievement':
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.12, f, 0.2));
+        this.tone(ctx, out, t + 0.36, 2093, 0.5, 0.04);
+        break;
+      case 'rankup':
+        [392, 523.25, 659.25, 783.99].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.1, f, 0.22));
+        [523.25, 659.25, 1046.5].forEach((f) => this.woodNote(ctx, out, t + 0.46, f, 0.18));
+        this.duck(true, 0.8);
+        break;
+      case 'countdown':
+        this.tone(ctx, out, t, 880, 0.07, 0.15);
+        this.noiseBurst(ctx, out, t, 0.015, 3000, 3, 0.05);
+        break;
+      case 'fail':
+        this.tone(ctx, out, t, 392, 0.3, 0.2, 'sine', 370);
+        this.tone(ctx, out, t + 0.17, 293.66, 0.45, 0.2, 'sine', 270);
+        break;
+      case 'jigsaw':
+        for (let i = 0; i < 6; i++) this.noiseBurst(ctx, out, t + i * 0.04, 0.032, i % 2 ? 1500 : 2100, 1.2, 0.22);
+        break;
+      case 'chisel':
+        this.tone(ctx, out, t, 200, 0.08, 0.35, 'triangle', 110);
+        this.noiseBurst(ctx, out, t, 0.03, 1600, 2, 0.25);
+        this.noiseBurst(ctx, out, t + 0.07, 0.05, 2400, 3, 0.2);
+        this.tone(ctx, out, t + 0.07, 330, 0.06, 0.14, 'triangle', 180);
+        break;
+      case 'glue':
+        this.noiseBurst(ctx, out, t, 0.12, 700, 0.7, 0.22, 'lowpass');
+        this.tone(ctx, out, t, 180, 0.14, 0.2, 'sine', 90);
+        this.tone(ctx, out, t + 0.12, 300, 0.05, 0.22, 'sine', 700);
         break;
     }
   }
@@ -315,6 +510,7 @@ export class AudioManager {
     src.start();
     lfo.start();
     this.saw = { src, filter, gain, lfo };
+    this.duck(true);
   }
 
   sawUpdate(intensity: number, overWood: boolean) {
@@ -333,10 +529,11 @@ export class AudioManager {
     }
     const { src, gain, lfo } = this.saw;
     const t = this.ctx.currentTime;
+    this.saw = null;
+    this.duck(false);
     gain.gain.setTargetAtTime(0, t, 0.03);
     src.stop(t + 0.15);
     lfo.stop(t + 0.15);
-    this.saw = null;
   }
 }
 

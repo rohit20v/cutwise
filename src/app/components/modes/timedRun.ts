@@ -1,0 +1,213 @@
+/**
+ * A timed run (Time attack or Rush). One run spans many GameScreen mounts, so its clock and
+ * counters live here, outside React (GameSession.onEnd stops the clock when the player leaves).
+ * The clock only advances while the page is visible, no
+ * dialog (pause menu, completion sheet) is open and the player has not just solved a puzzle.
+ * "Relaxed timing" removes the limit entirely (WCAG 2.2.1): the clock counts up instead.
+ */
+import { audio } from '../../../game/audio/AudioManager';
+import type { GameEngine } from '../../../game/engine/GameEngine';
+import { generatePuzzle } from '../../../game/modes/generator';
+import { modesStore } from '../../../game/modes/store';
+import type { LevelDef } from '../../../game/levels/levelTypes';
+import type { Nav } from '../../App';
+import { after, rewardCompletion, type GameSession } from '../../session';
+import { formatClock, Hud, Overlay } from './TimedUi';
+
+export type TimedKind = 'timeattack' | 'rush';
+
+export const TIME_ATTACK_MS = 180_000;
+export const RUSH_MS = 60_000;
+export const RUSH_BONUS_MS = 5_000;
+const SKIP_COST_MS: Record<TimedKind, number> = { timeattack: 10_000, rush: 5_000 };
+
+export interface RunState {
+  kind: TimedKind;
+  relaxed: boolean;
+  /** Time left (limited) or time played (relaxed), ms. */
+  ms: number;
+  round: number;
+  solved: number;
+  streak: number;
+  bestStreak: number;
+  over: boolean;
+  newBest: boolean;
+  best: number;
+  /** Text for the screen-reader live region; only changes at milestones. */
+  announcement: string;
+}
+
+const MILESTONES = new Set([120, 60, 30, 10]);
+
+export class TimedRun {
+  private state: RunState;
+  private listeners = new Set<() => void>();
+  private timer = 0;
+  private last = 0;
+  private paused = true;
+  private prepTimer = 0;
+  private current: GameSession | null = null;
+  private lastSecond = -1;
+  private upcoming: { round: number; level: LevelDef } | null = null;
+  private counted = new Set<string>();
+  private readonly baseSeed = (Math.random() * 0xffffffff) >>> 0;
+  /** Stable per-run components for the game session. */
+  readonly Hud = Hud(this);
+  readonly Overlay = Overlay(this);
+
+  readonly kind: TimedKind;
+  private readonly nav: Nav;
+
+  constructor(kind: TimedKind, nav: Nav, relaxed: boolean) {
+    this.kind = kind;
+    this.nav = nav;
+    // Dev-only test hook: a short limit so e2e tests need not wait minutes.
+    const override = import.meta.env.DEV ? (window as { __cutwiseLimitMs?: number }).__cutwiseLimitMs : undefined;
+    const limitMs = override ?? (kind === 'rush' ? RUSH_MS : TIME_ATTACK_MS);
+    const data = modesStore.get();
+    const best = kind === 'rush' ? data.rushBest.solved : data.timeAttackBest;
+    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, streak: 0, bestStreak: 0, over: false, newBest: false, best, announcement: '' };
+  }
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  get = () => this.state;
+
+  private set(patch: Partial<RunState>) {
+    this.state = { ...this.state, ...patch };
+    for (const l of this.listeners) l();
+  }
+
+  private levelFor(round: number): LevelDef {
+    const d = this.kind === 'rush' ? Math.min(6, 1 + round * 0.35) : Math.min(7, 1.5 + round * 0.5);
+    return generatePuzzle(this.baseSeed + round * 7919, d, { oneCut: this.kind === 'rush', name: this.kind === 'rush' ? 'One cut' : 'Round', id: `${this.kind}-${this.baseSeed}-${round}` }).level;
+  }
+
+  /** Starts the next round's game. */
+  startRound(level?: LevelDef) {
+    const round = level ? this.state.round : this.state.round + 1;
+    const lvl = level ?? (this.upcoming?.round === round ? this.upcoming.level : this.levelFor(round));
+    this.upcoming = null;
+    this.set({ round });
+    this.paused = false;
+    this.last = performance.now();
+    if (!this.timer) this.timer = window.setInterval(this.tick, 200);
+    const session: GameSession = {
+      mode: this.kind,
+      hints: false,
+      complete: (engine) => this.onSolved(engine, lvl),
+      next: { label: this.kind === 'rush' ? 'Next cut' : 'Next puzzle', run: () => this.startRound() },
+      replay: () => this.startRound(lvl),
+      exit: { label: 'Commissions', run: () => this.exit() },
+      // Rounds remount the game screen: only the latest session's end (leaving the mode) stops the run.
+      onEnd: () => {
+        if (this.current === session) this.dispose();
+      },
+      Hud: this.Hud,
+      Overlay: this.Overlay,
+    };
+    this.current = session;
+    this.nav.startGame({ level: lvl, label: `Round ${round}`, session });
+    // Build the following puzzle off the critical path, while the player plays this one.
+    window.clearTimeout(this.prepTimer);
+    this.prepTimer = window.setTimeout(() => {
+      if (!this.state.over && !this.upcoming) this.upcoming = { round: round + 1, level: this.levelFor(round + 1) };
+    }, 600);
+  }
+
+  private onSolved(engine: GameEngine, level: LevelDef) {
+    this.paused = true;
+    const result = engine.result!;
+    const s = this.state;
+    if (!s.over && !this.counted.has(level.id)) {
+      this.counted.add(level.id);
+      const solved = s.solved + 1;
+      const streak = this.kind === 'rush' ? (result.cuts <= 1 ? s.streak + 1 : 0) : s.streak + 1;
+      const patch: Partial<RunState> = { solved, streak, bestStreak: Math.max(s.bestStreak, streak) };
+      if (this.kind === 'rush' && !s.relaxed) patch.ms = s.ms + RUSH_BONUS_MS;
+      if (!s.relaxed && solved > s.best) {
+        patch.best = solved;
+        patch.newBest = true;
+      }
+      this.set(patch);
+      this.saveBest();
+    }
+    return after(rewardCompletion(engine, this.kind, level.id), (rewards) => ({ result, newBest: false, previousBest: 0, rewards }));
+  }
+
+  private saveBest() {
+    const s = this.state;
+    if (s.relaxed) return;
+    modesStore.update((d) =>
+      this.kind === 'rush'
+        ? { ...d, rushBest: { solved: Math.max(d.rushBest.solved, s.solved), streak: Math.max(d.rushBest.streak, s.bestStreak) } }
+        : { ...d, timeAttackBest: Math.max(d.timeAttackBest, s.solved) },
+    );
+  }
+
+  /** Give up on the current puzzle for a time penalty (free when relaxed). */
+  skip() {
+    const s = this.state;
+    if (s.over) return;
+    const patch: Partial<RunState> = { streak: 0 };
+    if (!s.relaxed) patch.ms = Math.max(1, s.ms - SKIP_COST_MS[this.kind]);
+    this.set(patch);
+    this.startRound();
+  }
+
+  private blocked(): boolean {
+    if (this.paused || document.hidden || !document.querySelector('main.game canvas')) return true;
+    // Any open dialog (pause menu) stops the clock.
+    return !!document.querySelector('.app [role="dialog"]');
+  }
+
+  private tick = () => {
+    const now = performance.now();
+    const dt = Math.min(1000, now - this.last);
+    this.last = now;
+    if (this.blocked() || this.state.over) return;
+    const s = this.state;
+    const ms = s.relaxed ? s.ms + dt : s.ms - dt;
+    if (!s.relaxed && ms <= 0) return this.finish();
+    const sec = s.relaxed ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
+    if (sec === this.lastSecond) {
+      s.ms = ms; // sub-second drift: no re-render
+      return;
+    }
+    this.lastSecond = sec;
+    if (!s.relaxed && sec <= 10) audio.play('countdown');
+    this.set({ ms, announcement: !s.relaxed && MILESTONES.has(sec) ? `${formatClock(ms)} left` : s.announcement });
+  };
+
+  private finish() {
+    this.dispose();
+    this.saveBest();
+    audio.play('fail');
+    this.set({ ms: 0, over: true, announcement: `Time's up. You solved ${this.state.solved}.` });
+  }
+
+  /** Stops the clock and pending work (does not change screens). */
+  dispose() {
+    window.clearInterval(this.timer);
+    window.clearTimeout(this.prepTimer);
+    this.timer = 0;
+  }
+
+  exit() {
+    this.dispose();
+    this.saveBest();
+    this.nav.modes();
+  }
+
+  /** Fresh run with the same mode. */
+  again() {
+    this.dispose();
+    startTimed(this.kind, this.nav);
+  }
+}
+
+export function startTimed(kind: TimedKind, nav: Nav) {
+  new TimedRun(kind, nav, modesStore.get().relaxed).startRound();
+}

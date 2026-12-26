@@ -1,5 +1,6 @@
 import type { Point, Polygon } from '../geometry/types';
 import type { ValidationOptions } from '../geometry/validation';
+import type { ToolId } from '../engine/tools';
 
 /** The workbench is a fixed portrait board in units. Levels are authored in these coordinates. */
 export const BOARD = { width: 12, height: 18 } as const;
@@ -13,6 +14,14 @@ export const LOG_TRACK = {
   blurb: 'End grain, wedges and arcs, cut through the heart',
   /** Main-campaign level that unlocks the first log level. */
   unlockAfter: 'house',
+} as const;
+
+/** The workshop-rules track: special tools and wood rules, gated by workshop rank. */
+export const WORKSHOP_TRACK = {
+  title: 'Workshop Rules',
+  blurb: 'Jigsaw, chisel and glue; grain, knots, two-sided and extra boards',
+  /** Workshop rank that opens the track (tools may need more, see TOOL_INFO). */
+  rank: 3,
 } as const;
 
 /**
@@ -47,7 +56,19 @@ export const CHAPTERS: readonly Chapter[] = [
  */
 export type SolutionStep =
   | { type: 'cut'; from: Point; to: Point }
-  | { type: 'move'; pick: Point; rotate?: number; anchor: Point; to: Point };
+  /** `flip`: place the piece back face up (mirrored before rotating). Two-sided levels only. */
+  | { type: 'move'; pick: Point; rotate?: number; flip?: boolean; anchor: Point; to: Point }
+  /** Jigsaw path in world coordinates (≤ 24 points), same rules as a drawn path. */
+  | { type: 'jigsaw'; path: Point[] }
+  /** Chisel tap at a world point on a piece edge. */
+  | { type: 'chisel'; at: Point }
+  /** Glue the piece under world point `a` to the piece under world point `b`. */
+  | { type: 'glue'; a: Point; b: Point };
+
+export interface Plank {
+  shape: Polygon;
+  material: Material;
+}
 
 export interface LevelDef {
   id: string;
@@ -58,7 +79,9 @@ export interface LevelDef {
   objective: string;
   /** Contextual hint text. */
   hint: string;
-  plank: { shape: Polygon; material: Material };
+  plank: Plank;
+  /** Further boards on the bench (same frame as `plank`). One piece each. */
+  extraPlanks?: Plank[];
   /** Target silhouette (one or more polygons). */
   target: Polygon[];
   /** Number of cuts in the intended (optimal) solution. */
@@ -67,4 +90,12 @@ export interface LevelDef {
   /** Optional contextual coaching for the first levels. */
   coach?: 'cut' | 'move' | 'rotate';
   validation?: ValidationOptions;
+  /** Extra tools allowed on this level (saw and move are always available). */
+  tools?: ToolId[];
+  /** Required grain direction in the finished piece (plank grain runs along x). */
+  grain?: 'horizontal' | 'vertical';
+  /** Defects (plank frame). No knot may show inside the target. */
+  knots?: Polygon[];
+  /** Two-sided boards: pieces may be flipped over. */
+  flippable?: boolean;
 }

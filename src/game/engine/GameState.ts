@@ -4,7 +4,8 @@ import type { Point } from '../geometry/types';
 import type { CutRejection, Piece } from './rules';
 import type { LevelResult } from './scoring';
 
-export type Tool = 'saw' | 'move';
+import type { ToolId } from './tools';
+export type Tool = ToolId;
 
 /** Undoable state. Immutable snapshots. */
 export interface EngineSnapshot {
@@ -18,7 +19,10 @@ export interface EngineSnapshot {
 /** One effective committed player action (for ghost replay). */
 export type ReplayAction =
   | { type: 'cut'; a: Point; b: Point; extension?: number }
-  | { type: 'place'; pieceId: string; transform: Transform };
+  | { type: 'place'; pieceId: string; transform: Transform }
+  | { type: 'jigsaw'; path: Point[]; extension?: number }
+  | { type: 'chisel'; at: Point; radius: number }
+  | { type: 'glue'; a: string; b: string };
 
 export interface EngineMessage {
   id: number;
@@ -44,14 +48,27 @@ export interface EngineSummary {
   message: EngineMessage | null;
   /** Pieces currently placed inside the target. */
   fittedCount: number;
+  /** Share of the target area covered by fitted pieces, 0..1 (drives music intensity). */
+  fitProgress: number;
   hasMoved: boolean;
 }
 
 export type EngineEvent =
-  | { type: 'cut'; chords: [Point, Point][]; newPieceIds: string[]; cuts: number }
+  | {
+      type: 'cut';
+      chords: [Point, Point][];
+      newPieceIds: string[];
+      cuts: number;
+      /** Every sawn chord lies on one of the level's solution lines. */
+      perfect: boolean;
+      /** Consecutive perfect cuts so far (0 after an imperfect cut). */
+      combo: number;
+    }
   | { type: 'cut-rejected'; reason: CutRejection }
   | { type: 'placed'; pieceId: string; snapped: boolean; fitted: boolean }
   | { type: 'rotated'; pieceId: string }
+  /** Two pieces glued into `pieceId` (no cut). */
+  | { type: 'glued'; pieceId: string }
   | { type: 'solved'; result: LevelResult; report: AssemblyReport }
   | { type: 'reset' }
   | { type: 'history' };

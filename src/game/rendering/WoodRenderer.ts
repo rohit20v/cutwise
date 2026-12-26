@@ -1,18 +1,20 @@
 /**
- * Draws wood pieces. Each piece is drawn ONCE in its plank-frame coordinates; moving and
- * rotating only changes the container transform, so the grain travels with the piece.
+ * Draws wood pieces. Each piece is drawn ONCE in its plank-frame coordinates; moving,
+ * rotating and flipping only change the container transform, so the grain travels with the
+ * piece (a flipped piece shows its mirrored grain under a back-face tint).
  */
+import { textureKeyFor } from '../meta/cosmetics';
+import { boardTheme } from '../themes/themes';
 import { Container, Graphics, Matrix, Texture } from 'pixi.js';
 import { centroid } from '../geometry/area';
 import { linePolygonChords } from '../geometry/intersections';
 import type { Point, Polygon } from '../geometry/types';
 import type { Piece } from '../engine/rules';
-import type { Material } from '../levels/levelTypes';
-import { generateWoodCanvas, TEXTURE_PX_PER_UNIT, TEXTURE_SIZE, woodEdgeColor, woodSideColor } from './woodTextures';
+import { generateWoodCanvas, TEXTURE_PX_PER_UNIT, TEXTURE_SIZE, woodEdgeColor, woodSideColor, type TextureKey } from './woodTextures';
 
-const textures = new Map<Material, Texture>();
+const textures = new Map<TextureKey, Texture>();
 
-export function woodTexture(m: Material): Texture {
+export function woodTexture(m: TextureKey): Texture {
   let t = textures.get(m);
   if (!t) {
     t = Texture.from(generateWoodCanvas(m));
@@ -40,6 +42,8 @@ export class PieceView {
   private body = new Graphics();
   private marks = new Graphics();
   private overlay = new Graphics();
+  /** Back-face tint, shown while the piece is flipped. */
+  private back = new Graphics();
   private shadow = new Graphics();
   private side = new Graphics();
   private readonly piece: Piece;
@@ -53,6 +57,7 @@ export class PieceView {
   private poseTy = NaN;
   private poseRot = NaN;
   private poseLifted = false;
+  private poseFlip = false;
   private readonly shadowSprite: Graphics;
   private readonly sideSprite: Graphics;
 
@@ -65,9 +70,13 @@ export class PieceView {
     this.piece = piece;
     this.shadowSprite = this.shadow;
     this.sideSprite = this.side;
-    this.container.addChild(this.body, this.marks, this.overlay);
+    this.container.addChild(this.body);
+    if (piece.knots) this.drawKnots(piece.knots);
+    this.container.addChild(this.back, this.marks, this.overlay);
     this.under.addChild(this.shadow, this.side);
     this.drawBody(textureOrigin);
+    this.back.poly(flat(piece.shape), true).fill({ color: 0x2a1a0e, alpha: 0.16 });
+    this.back.visible = false;
     if (piece.material === 'log') this.drawLogEdges();
     else this.drawMarks();
     this.container.label = piece.id;
@@ -81,7 +90,7 @@ export class PieceView {
       .translate(origin[0], origin[1]);
     this.body
       .poly(pts, true)
-      .fill({ texture: woodTexture(material), matrix: texMatrix, textureSpace: 'global' })
+      .fill({ texture: woodTexture(textureKeyFor(material)), matrix: texMatrix, textureSpace: 'global' })
       .poly(pts, true)
       .stroke({ width: 0.07, color: woodEdgeColor(material), alpha: 0.55, alignment: 1, join: 'round' })
       .poly(pts, true)
@@ -145,6 +154,25 @@ export class PieceView {
     cambium.mask = mask;
   }
 
+  /** Knots: dark oval with growth rings and a faint swirl, clipped to the piece. */
+  private drawKnots(knots: Polygon[]) {
+    const g = new Graphics();
+    const scaled = (k: Polygon, f: number): number[] => {
+      const [cx, cy] = centroid(k);
+      return k.flatMap((p) => [cx + (p[0] - cx) * f, cy + (p[1] - cy) * f]);
+    };
+    for (const k of knots) {
+      g.poly(scaled(k, 1.6), true).stroke({ width: 0.03, color: 0x4a2c17, alpha: 0.3 });
+      g.poly(scaled(k, 1), true).fill({ color: 0x5a361c, alpha: 0.9 });
+      g.poly(scaled(k, 0.68), true).stroke({ width: 0.035, color: 0x2a170b, alpha: 0.8 });
+      g.poly(scaled(k, 0.38), true).fill({ color: 0x2a170b, alpha: 0.9 });
+      g.poly(scaled(k, 1), true).stroke({ width: 0.03, color: 0x2a170b, alpha: 0.7 });
+    }
+    const mask = new Graphics().poly(flat(this.piece.shape), true).fill({ color: 0xffffff });
+    g.mask = mask;
+    this.container.addChild(g, mask);
+  }
+
   /** Pencil ruler marks along edges at every whole unit — visual cues for snapping. */
   private drawMarks() {
     const shape = this.piece.shape;
@@ -181,18 +209,31 @@ export class PieceView {
     this.marks.stroke({ width: 0.022, color: 0x2a1a0e, alpha: 0.38 });
   }
 
-  /** Position/rotate the piece and its under-layer; returns false if nothing changed. */
-  setPose(tx: number, ty: number, rot: number, lifted: boolean): boolean {
-    if (tx === this.poseTx && ty === this.poseTy && rot === this.poseRot && lifted === this.poseLifted) return false;
+  /** Position/rotate/flip the piece and its under-layer; returns false if nothing changed. */
+  setPose(tx: number, ty: number, rot: number, lifted: boolean, flip = false): boolean {
+    if (
+      tx === this.poseTx &&
+      ty === this.poseTy &&
+      rot === this.poseRot &&
+      lifted === this.poseLifted &&
+      flip === this.poseFlip
+    )
+      return false;
     this.poseTx = tx;
     this.poseTy = ty;
     this.poseRot = rot;
     this.poseLifted = lifted;
+    this.poseFlip = flip;
+    // Pixi applies scale, then rotation, then position: world = R · M · local + t, as in the engine.
+    const sxFlip = flip ? -1 : 1;
     this.container.position.set(tx, ty);
     this.container.angle = rot;
+    this.container.scale.x = sxFlip;
     this.under.position.set(tx, ty);
     this.under.angle = rot;
-    // Offsets are world-aligned: counter-rotate them into the piece frame.
+    this.under.scale.x = sxFlip;
+    this.back.visible = flip;
+    // Offsets are world-aligned: counter-rotate (and un-mirror) them into the piece frame.
     const rad = (-rot * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -200,8 +241,8 @@ export class PieceView {
     const sy = lifted ? 0.38 : 0.14;
     const dx = lifted ? 0.07 : 0.035;
     const dy = lifted ? 0.11 : 0.06;
-    this.shadowSprite.position.set(sx * cos - sy * sin, sx * sin + sy * cos);
-    this.sideSprite.position.set(dx * cos - dy * sin, dx * sin + dy * cos);
+    this.shadowSprite.position.set((sx * cos - sy * sin) * sxFlip, sx * sin + sy * cos);
+    this.sideSprite.position.set((dx * cos - dy * sin) * sxFlip, dx * sin + dy * cos);
     this.shadowSprite.alpha = lifted ? 0.75 : 1;
     return true;
   }
@@ -231,7 +272,7 @@ export class PieceView {
         dashed(g, ch.p0, ch.p1, 0.18, 0.12);
       }
     }
-    if (vs.hintLines.length) g.stroke({ width: 0.05, color: 0xd98245, alpha: 0.95, cap: 'round' });
+    if (vs.hintLines.length) g.stroke({ width: 0.05, color: boardTheme().accent, alpha: 0.95, cap: 'round' });
     if (vs.solved && vs.fitted) {
       g.poly(pts, true).fill({ color: 0x8fbf7f, alpha: 0.12 });
       g.poly(pts, true).stroke({ width: 0.05, color: 0xb8e0a5, alpha: 0.7, alignment: 1 });
@@ -239,7 +280,7 @@ export class PieceView {
       g.poly(pts, true).stroke({ width: 0.05, color: 0xa9d394, alpha: 0.75, alignment: 1 });
     }
     if (vs.selected) {
-      g.poly(pts, true).stroke({ width: 0.06, color: 0xf0a46a, alpha: 1, alignment: 0, join: 'round' });
+      g.poly(pts, true).stroke({ width: 0.06, color: boardTheme().select, alpha: 1, alignment: 0, join: 'round' });
     }
     return true;
   }

@@ -1,8 +1,8 @@
 /**
- * Rigid 2D transforms (rotation + translation). No scaling or mirroring:
- * wood pieces can be moved and turned but never stretched.
+ * Rigid 2D transforms (optional mirror, rotation, translation). No scaling: wood pieces can
+ * be moved, turned and (on two-sided levels) flipped over, but never stretched.
  *
- *   world = R(rot) · source + (tx, ty)
+ *   world = R(rot) · M · source + (tx, ty)      M = mirror x (x → −x) when `flip`, else I
  *
  * Rotation is stored in degrees so multiples of 90° stay exact.
  */
@@ -14,6 +14,8 @@ export interface Transform {
   rot: number;
   tx: number;
   ty: number;
+  /** Mirrored (back face up). Absent = false. */
+  flip?: boolean;
 }
 
 export const IDENTITY: Transform = Object.freeze({ rot: 0, tx: 0, ty: 0 });
@@ -37,21 +39,23 @@ export function cosSinDeg(deg: number): [number, number] {
   return [Math.cos(r), Math.sin(r)];
 }
 
-export function rotateVec(v: Point, deg: number): Point {
-  const [c, s] = cosSinDeg(deg);
-  return [v[0] * c - v[1] * s, v[0] * s + v[1] * c];
-}
-
 export function applyTransform(t: Transform, p: Point): Point {
   const [c, s] = cosSinDeg(t.rot);
-  return [p[0] * c - p[1] * s + t.tx, p[0] * s + p[1] * c + t.ty];
+  const x = t.flip ? -p[0] : p[0];
+  return [x * c - p[1] * s + t.tx, x * s + p[1] * c + t.ty];
 }
 
 export function invertPoint(t: Transform, p: Point): Point {
   const [c, s] = cosSinDeg(t.rot);
   const x = p[0] - t.tx;
   const y = p[1] - t.ty;
-  return [x * c + y * s, -x * s + y * c];
+  const lx = x * c + y * s;
+  return [t.flip ? -lx : lx, -x * s + y * c];
+}
+
+/** Maps points of `inner`'s source frame into `outer`'s source frame: outer⁻¹ ∘ inner. */
+export function relativePoint(outer: Transform, inner: Transform, p: Point): Point {
+  return invertPoint(outer, applyTransform(inner, p));
 }
 
 export function transformPolygon(t: Transform, poly: Polygon): Polygon {
@@ -59,7 +63,7 @@ export function transformPolygon(t: Transform, poly: Polygon): Polygon {
 }
 
 export function translateTransform(t: Transform, dx: number, dy: number): Transform {
-  return { rot: t.rot, tx: t.tx + dx, ty: t.ty + dy };
+  return { ...t, tx: t.tx + dx, ty: t.ty + dy };
 }
 
 /** Compose: first apply t, then rotate by `deg` about world point `pivot`. */
@@ -68,10 +72,23 @@ export function rotateAbout(t: Transform, deg: number, pivot: Point): Transform 
   const x = t.tx - pivot[0];
   const y = t.ty - pivot[1];
   return {
+    ...t,
     rot: normalizeDeg(t.rot + deg),
     tx: x * c - y * s + pivot[0],
     ty: x * s + y * c + pivot[1],
   };
+}
+
+/** Compose: first apply t, then mirror the world left↔right about the vertical line x = `axisX`. */
+export function mirrorAbout(t: Transform, axisX: number): Transform {
+  // Mx · R(θ) = R(−θ) · Mx, so mirroring the world negates the rotation and toggles the flip.
+  const out: Transform = { rot: normalizeDeg(-t.rot), tx: 2 * axisX - t.tx, ty: t.ty };
+  if (!t.flip) out.flip = true;
+  return out;
+}
+
+export function sameTransform(a: Transform, b: Transform): boolean {
+  return a.rot === b.rot && a.tx === b.tx && a.ty === b.ty && !a.flip === !b.flip;
 }
 
 /** Smallest signed difference a - b in degrees, in (-180, 180]. */

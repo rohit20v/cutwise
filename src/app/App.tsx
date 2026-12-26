@@ -1,25 +1,103 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
-import { getLevel } from '../game/levels/levelRegistry';
 import { haptics } from '../game/platform/haptics';
 import { progress } from '../game/progression/ProgressManager';
 import { useProgress } from '../hooks/useStores';
+import { prefersReducedMotion } from '../hooks/motion';
 import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { MusicToggle } from './components/MusicToggle';
+import { campaignStart, type GameStart } from './session';
+import { applyTheme } from '../game/themes/themes';
+import { itemById } from '../game/meta/catalog';
+import { initAds } from '../game/ads/init';
+import { refreshRentals } from '../game/meta/account';
+import { AdBanner } from './components/ads/AdBanner';
+
+const itemThemeId = (id: string): string => {
+  const item = itemById(id);
+  return item?.slot === 'theme' ? item.theme : 'workshop';
+};
+
+// The DEV-only test ad modal is never part of a production build.
+const AdHost = import.meta.env.DEV ? lazy(() => import('./components/ads/TestAdModal').then((m) => ({ default: m.AdHost }))) : () => null;
 
 // PixiJS lives in the game chunk; keep it out of the initial bundle.
 const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ default: m.GameScreen })));
 
+// Feature hubs are lazy too: they only load when opened.
+const WorkshopScreen = lazy(() => import('./screens/WorkshopScreen').then((m) => ({ default: m.WorkshopScreen })));
+const ModesScreen = lazy(() => import('./screens/ModesScreen').then((m) => ({ default: m.ModesScreen })));
+const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ default: m.EditorScreen })));
+
 export type Route =
   | { name: 'home' }
   | { name: 'levels' }
-  | { name: 'game'; levelId: string; run: number }
-  | { name: 'settings'; from: Route };
+  | { name: 'game'; start: GameStart; run: number }
+  | { name: 'settings'; from: Route }
+  | { name: 'workshop' }
+  | { name: 'modes' }
+  | { name: 'editor' };
+
+/** Navigation handed to feature screens. */
+export interface Nav {
+  home: () => void;
+  /** Back to the level editor (after a playtest). */
+  editor: () => void;
+  /** Modes hub (after a mode run). */
+  modes: () => void;
+  /** Start any level with a session (modes, editor playtests). */
+  startGame: (start: GameStart) => void;
+}
+
+/** How deep a route sits: home < hubs < game. Decides the slide direction of a route change. */
+const depth = (r: Route): number => (r.name === 'home' ? 0 : r.name === 'game' ? 2 : 1);
+
+/** Moves focus to the new screen's heading once it is rendered (lazy screens arrive later). */
+function focusHeading() {
+  const root = document.querySelector('.app');
+  if (!root) return;
+  const focus = () => {
+    const h1 = root.querySelector<HTMLElement>('h1');
+    if (!h1) return false;
+    h1.tabIndex = -1;
+    h1.focus({ preventScroll: true });
+    return true;
+  };
+  if (focus()) return;
+  const watch = new MutationObserver(() => focus() && watch.disconnect());
+  watch.observe(root, { childList: true, subtree: true });
+  window.setTimeout(() => watch.disconnect(), 3000);
+}
 
 export function App() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
+  const current = useRef(route);
+  const latest = useRef<ViewTransition | null>(null);
+  current.current = route;
+
+  // Route changes slide/fade via the View Transitions API where it exists (and motion is allowed).
+  // The new route renders synchronously, so a still-loading lazy screen shows its placeholder instead of
+  // freezing the old screen inside the transition.
+  const navigate = useCallback((to: Route) => {
+    const from = current.current;
+    if (!document.startViewTransition || prefersReducedMotion() || document.hidden || to.name === from.name) return setRoute(to);
+    const html = document.documentElement;
+    html.dataset.vt = depth(to) > depth(from) ? 'forward' : depth(to) < depth(from) ? 'back' : 'fade';
+    const t = document.startViewTransition(() => flushSync(() => setRoute(to)));
+    latest.current = t;
+    const done = () => latest.current === t && delete html.dataset.vt; // a newer transition owns the flag
+    t.finished.then(done, done);
+  }, []);
+
+  // A new screen takes focus at its heading, so keyboard and screen-reader users land at its start.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else focusHeading();
+  }, [route.name]);
   const data = useProgress();
 
   // Apply settings to platform services.
@@ -40,47 +118,80 @@ export function App() {
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
 
-  // Browsers only allow audio after a user gesture: unlock (and start music) on the first tap anywhere.
+  // Ads: pick the provider once; expire finished theme rentals on start.
   useEffect(() => {
-    const first = () => audio.unlock();
-    window.addEventListener('pointerdown', first, { once: true, capture: true });
-    window.addEventListener('keydown', first, { once: true, capture: true });
+    void initAds();
+    refreshRentals();
+  }, []);
+
+  // Visual theme (shop item, slot 'theme').
+  useEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
+
+  // Browsers only allow audio after a user gesture. iOS only honours some gesture types
+  // (touchend/click, not pointerdown), so listen to all of them; the handlers stay attached
+  // so an 'interrupted'/suspended context is resumed on the next gesture too.
+  useEffect(() => {
+    const unlock = () => audio.unlock();
+    const evs = ['pointerdown', 'touchend', 'click', 'keydown'] as const;
+    for (const e of evs) window.addEventListener(e, unlock, { capture: true, passive: true });
     return () => {
-      window.removeEventListener('pointerdown', first, { capture: true });
-      window.removeEventListener('keydown', first, { capture: true });
+      for (const e of evs) window.removeEventListener(e, unlock, { capture: true });
     };
   }, []);
 
   // Pause audio when the app is backgrounded; resume on return.
   useEffect(() => {
-    const onVis = () => (document.hidden ? audio.suspend() : audio.resume());
+    const onVis = () => {
+      if (document.hidden) audio.suspend();
+      else {
+        audio.resume();
+        refreshRentals();
+      }
+    };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  const startGame = (start: GameStart) => navigate({ name: 'game', start, run: Date.now() });
   const play = (levelId: string) => {
-    if (!getLevel(levelId) || !progress.isUnlocked(levelId)) return;
-    setRoute({ name: 'game', levelId, run: Date.now() });
+    if (!progress.isUnlocked(levelId)) return;
+    const start = campaignStart(levelId, { play, levels: () => navigate({ name: 'levels' }) });
+    if (start) startGame(start);
   };
+  const nav: Nav = {
+    home: () => navigate({ name: 'home' }),
+    editor: () => navigate({ name: 'editor' }),
+    modes: () => navigate({ name: 'modes' }),
+    startGame,
+  };
+  const fallback = <div className="screen" aria-busy="true" />;
 
   return (
     <div className="app">
       <MusicToggle />
+      {/* Side banner: right gutter, menus and game only (never Settings, Workshop or the editor). */}
+      {(route.name === 'home' || route.name === 'levels' || route.name === 'game') && <AdBanner slot="side" />}
+      <Suspense fallback={null}>
+        <AdHost />
+      </Suspense>
       {route.name === 'home' && (
-        <HomeScreen onPlay={play} onLevels={() => setRoute({ name: 'levels' })} onSettings={() => setRoute({ name: 'settings', from: route })} />
+        <HomeScreen
+          onPlay={play}
+          onLevels={() => navigate({ name: 'levels' })}
+          onSettings={() => navigate({ name: 'settings', from: route })}
+          onWorkshop={() => navigate({ name: 'workshop' })}
+          onModes={() => navigate({ name: 'modes' })}
+          onEditor={() => navigate({ name: 'editor' })}
+        />
       )}
-      {route.name === 'levels' && <LevelSelectScreen onBack={() => setRoute({ name: 'home' })} onPlay={play} />}
-      {route.name === 'settings' && <SettingsScreen onBack={() => setRoute(route.from)} />}
-      {route.name === 'game' && (
-        <Suspense fallback={<div className="screen" aria-busy="true" />}>
-          <GameScreen
-            key={`${route.levelId}:${route.run}`}
-            levelId={route.levelId}
-            onExit={() => setRoute({ name: 'levels' })}
-            onPlay={play}
-          />
-        </Suspense>
-      )}
+      {route.name === 'levels' && <LevelSelectScreen onBack={() => navigate({ name: 'home' })} onPlay={play} />}
+      {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
+      <Suspense fallback={fallback}>
+        {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} />}
+        {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
+        {route.name === 'modes' && <ModesScreen nav={nav} />}
+        {route.name === 'editor' && <EditorScreen nav={nav} />}
+      </Suspense>
     </div>
   );
 }

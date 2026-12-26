@@ -97,6 +97,7 @@ test('home renders wordmark and Start; level select shows every level, only leve
   await expect(page.getByRole('button', { name: /^Start/ })).toBeVisible();
 
   await page.getByRole('button', { name: 'All levels' }).click();
+  await expect(page.getByRole('heading', { name: 'Levels', level: 1 })).toBeVisible(); // route changes are not instant
   const tiles = page.getByRole('button', { name: /^Level \d+, / });
   const total = await tiles.count();
   expect(total).toBeGreaterThanOrEqual(18);
@@ -273,4 +274,151 @@ test('music mute button is on every page and persists', async ({ page, errors })
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('.music-toggle')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+// ------------------------------------------------------------------ accessibility
+
+/** Level 1 solved with real input: cut down the middle, then slide the left half up onto the outline. */
+async function solveLevelOne(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Start/ }).click();
+  await waitForLevel(page, 'first-cut');
+  await drag(page, [6, 12], [6, 16]);
+  await expect.poll(() => pieceCount(page)).toBe(2);
+  await page.getByRole('button', { name: /Move/ }).click();
+  await drag(page, [4.5, 14], [6, 5], 20);
+}
+
+test('a11y: completion dialog takes focus, traps Tab, inerts the background and announces the result', async ({ page, errors }) => {
+  void errors;
+  await solveLevelOne(page);
+  const dialog = page.getByRole('dialog', { name: 'Level complete' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog.getByRole('button', { name: 'Next level' })).toBeFocused();
+  await expect(page.locator('nav.toolbar')).toHaveAttribute('inert', '');
+  await expect(page.getByTestId('live-region')).toContainText(/Level solved\. Score 900, 3 stars/);
+
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('Tab');
+    expect(await inside()).toBe(true);
+  }
+  await page.keyboard.press('Shift+Tab');
+  expect(await inside()).toBe(true);
+  // Escape is ignored: the level is solved and there is nothing to dismiss back to.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+});
+
+test('a11y: Escape closes the pause sheet and focus returns to the Pause button', async ({ page, errors }) => {
+  void errors;
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Start/ }).click();
+  await waitForLevel(page, 'first-cut');
+  const pause = page.getByRole('button', { name: 'Pause' });
+  await pause.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Paused' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Resume' })).toBeFocused();
+  await expect(page.locator('nav.toolbar')).toHaveAttribute('inert', '');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(pause).toBeFocused();
+  await expect(page.locator('nav.toolbar')).not.toHaveAttribute('inert', '');
+});
+
+test('a11y: reset confirmation moves focus to Cancel, Escape cancels and returns focus', async ({ page, errors }) => {
+  void errors;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const reset = page.getByRole('button', { name: 'Reset progress' });
+  await reset.click();
+  const alert = page.getByRole('alertdialog');
+  await expect(alert.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(alert).toBeHidden();
+  await expect(reset).toBeFocused();
+});
+
+test('a11y: keyboard moves a selected piece (] selects, arrows nudge, Shift = fine)', async ({ page, errors }) => {
+  void errors;
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Start/ }).click();
+  await waitForLevel(page, 'first-cut');
+  await drag(page, [6, 12], [6, 16]);
+  await expect.poll(() => pieceCount(page)).toBe(2);
+  await page.getByRole('button', { name: /Move/ }).click();
+  // Return keyboard focus to the page body so shortcuts apply.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  await page.keyboard.press(']');
+  await expect.poll(async () => (await engineState(page)).selectedId).not.toBeNull();
+  await expect(page.getByTestId('live-region')).toContainText(/Piece \d of 2/);
+
+  const pos = async () => {
+    const s = await engineState(page);
+    return s.pieces.find((p) => p.id === s.selectedId)!.transform;
+  };
+  const before = await pos();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await pos()).tx - before.tx).toBeGreaterThan(0.2);
+  expect((await pos()).tx - before.tx).toBeLessThan(0.8);
+
+  const mid = await pos();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await pos()).ty - mid.ty).toBeGreaterThan(0.2);
+
+  const fine = await pos();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(async () => fine.tx - (await pos()).tx).toBeGreaterThan(0.05);
+  expect(fine.tx - (await pos()).tx).toBeLessThan(0.2);
+});
+
+test('a11y: assisted cutting saws along the hint line without dragging', async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => localStorage.setItem('cutwise.a11y.assistedCutting', '1'));
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Start/ }).click();
+  await waitForLevel(page, 'first-cut');
+  await expect(page.getByRole('button', { name: 'Saw along hint line' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Hint' }).click();
+  await page.getByRole('button', { name: 'Show cut' }).click();
+  await page.getByRole('button', { name: 'Saw along hint line' }).click();
+  await expect.poll(() => pieceCount(page)).toBe(2);
+  await expect(page.getByTestId('live-region')).toContainText('Cut 1 of par 1, 2 pieces');
+});
+
+test('a11y: rejected cuts and checks are announced once through the live region, not the toast', async ({ page, errors }) => {
+  void errors;
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Start/ }).click();
+  await waitForLevel(page, 'first-cut');
+  await page.getByRole('button', { name: 'Check' }).click();
+  await expect(page.getByTestId('live-region')).toContainText(/\S/);
+  await expect(page.locator('.toast')).toHaveAttribute('aria-hidden', 'true');
+});
+
+test('a11y: text tokens meet WCAG AA contrast on the surfaces they sit on', async ({ page, errors }) => {
+  void errors;
+  await page.goto('/');
+  const ratios = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    const hex = (n: string) => css.getPropertyValue(n).trim();
+    const lum = (h: string) => {
+      const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    };
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x + 0.05) / (y + 0.05);
+    };
+    const out: Record<string, number> = {};
+    for (const fg of ['--text', '--text-2', '--text-3', '--accent', '--success', '--warn'])
+      for (const bg of ['--bg', '--bg-2']) out[`${fg} on ${bg}`] = ratio(hex(fg), hex(bg));
+    for (const bg of ['--bg', '--bg-2']) out[`--ui-edge on ${bg}`] = ratio(hex('--ui-edge'), hex(bg));
+    return out;
+  });
+  for (const [k, v] of Object.entries(ratios)) expect(v, k).toBeGreaterThanOrEqual(k.startsWith('--ui-edge') ? 3 : 4.5);
 });

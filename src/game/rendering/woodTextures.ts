@@ -5,11 +5,13 @@
  * Kept independent of PixiJS so the same canvases can be used by the React UI.
  */
 import type { Material } from '../levels/levelTypes';
+import { mulberry32 } from '../util/prng';
 
 export const TEXTURE_PX_PER_UNIT = 64;
 export const TEXTURE_SIZE = 1024; // covers 16 × 16 board units
 
 interface WoodPalette {
+  seed: number;
   light: [number, number, number];
   dark: [number, number, number];
   ringFreq: number; // rings per unit across the grain
@@ -19,12 +21,27 @@ interface WoodPalette {
 }
 
 export const WOOD_PALETTES: Record<Material, WoodPalette> = {
-  oak: { light: [206, 168, 118], dark: [146, 104, 62], ringFreq: 1.35, sharp: 3.2, fiber: 0.32, knots: 1 },
-  walnut: { light: [128, 86, 56], dark: [66, 40, 25], ringFreq: 1.1, sharp: 2.4, fiber: 0.3, knots: 1 },
-  pine: { light: [232, 198, 146], dark: [190, 132, 76], ringFreq: 0.95, sharp: 5, fiber: 0.18, knots: 2 },
+  oak: { seed: 7, light: [206, 168, 118], dark: [146, 104, 62], ringFreq: 1.35, sharp: 3.2, fiber: 0.32, knots: 1 },
+  walnut: { seed: 21, light: [128, 86, 56], dark: [66, 40, 25], ringFreq: 1.1, sharp: 2.4, fiber: 0.3, knots: 1 },
+  pine: { seed: 42, light: [232, 198, 146], dark: [190, 132, 76], ringFreq: 0.95, sharp: 5, fiber: 0.18, knots: 2 },
   // Round logs use the dedicated end-grain generator (generateLogCanvas); palette = end-grain colours.
-  log: { light: [228, 198, 150], dark: [146, 108, 66], ringFreq: 1.2, sharp: 3, fiber: 0.2, knots: 0 },
+  log: { seed: 99, light: [228, 198, 150], dark: [146, 108, 66], ringFreq: 1.2, sharp: 3, fiber: 0.2, knots: 0 },
 };
+
+/** Shop wood species: plank textures a player can equip over the level's own wood. */
+export type WoodSpecies = 'cherry' | 'maple' | 'ash' | 'padauk' | 'zebrawood' | 'ebony';
+export type TextureKey = Material | WoodSpecies;
+
+const SPECIES_PALETTES: Record<WoodSpecies, WoodPalette> = {
+  cherry: { seed: 11, light: [196, 122, 84], dark: [130, 66, 42], ringFreq: 1.25, sharp: 2.6, fiber: 0.22, knots: 0 },
+  maple: { seed: 13, light: [238, 218, 178], dark: [208, 176, 128], ringFreq: 1.6, sharp: 2, fiber: 0.12, knots: 0 },
+  ash: { seed: 17, light: [222, 200, 154], dark: [168, 134, 88], ringFreq: 0.85, sharp: 4.2, fiber: 0.34, knots: 1 },
+  padauk: { seed: 19, light: [206, 86, 46], dark: [122, 38, 24], ringFreq: 1, sharp: 2.2, fiber: 0.2, knots: 0 },
+  zebrawood: { seed: 23, light: [216, 178, 122], dark: [52, 34, 24], ringFreq: 2.6, sharp: 6, fiber: 0.16, knots: 0 },
+  ebony: { seed: 29, light: [94, 72, 60], dark: [38, 28, 24], ringFreq: 1.1, sharp: 2, fiber: 0.18, knots: 0 },
+};
+
+const paletteFor = (k: TextureKey): WoodPalette => (k in SPECIES_PALETTES ? SPECIES_PALETTES[k as WoodSpecies] : WOOD_PALETTES[k as Material]);
 
 /** Average edge colour (used for plank thickness/sides). */
 export function woodSideColor(m: Material): number {
@@ -37,17 +54,6 @@ export function woodEdgeColor(m: Material): number {
   const { light } = WOOD_PALETTES[m];
   const [r, g, b] = light.map((c) => Math.min(255, Math.round(c * 1.08 + 8)));
   return (r << 16) | (g << 8) | b;
-}
-
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function makeNoise(seed: number) {
@@ -95,7 +101,7 @@ function makeNoise(seed: number) {
 
 const cache = new Map<string, HTMLCanvasElement>();
 
-export function generateWoodCanvas(material: Material, size = TEXTURE_SIZE, pxPerUnit = TEXTURE_PX_PER_UNIT): HTMLCanvasElement {
+export function generateWoodCanvas(material: TextureKey, size = TEXTURE_SIZE, pxPerUnit = TEXTURE_PX_PER_UNIT): HTMLCanvasElement {
   const key = `${material}:${size}:${pxPerUnit}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -105,9 +111,8 @@ export function generateWoodCanvas(material: Material, size = TEXTURE_SIZE, pxPe
     cache.set(key, c);
     return c;
   }
-  const pal = WOOD_PALETTES[material];
-  const seed = material === 'oak' ? 7 : material === 'walnut' ? 21 : 42;
-  const { fbm, rand, vals, perm } = makeNoise(seed);
+  const pal = paletteFor(material);
+  const { fbm, rand, vals, perm } = makeNoise(pal.seed);
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -277,7 +282,7 @@ function atanTurn(y: number, x: number): number {
  * saw marks. Same speed tricks as the plank generator (coarse noise grid + LUTs + Uint32 writes).
  */
 function generateLogCanvas(size: number, pxPerUnit: number): HTMLCanvasElement {
-  const { fbm, rand } = makeNoise(99);
+  const { fbm, rand } = makeNoise(WOOD_PALETTES.log.seed);
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;

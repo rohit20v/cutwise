@@ -7,24 +7,33 @@
  * - Transient drag transforms live in `preview` and only enter history on commit.
  */
 import { area } from '../geometry/area';
-import { intersect, multiToPC, regionsArea } from '../geometry/boolean';
-import { rotateAbout, type Transform } from '../geometry/transforms';
+import { intersect, multiToPC, regionsArea, unionAll } from '../geometry/boolean';
+import { bounds } from '../geometry/polygon';
+import { mirrorAbout, rotateAbout, sameTransform, type Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
-import { validateAssembly, type AssemblyReport } from '../geometry/validation';
+import type { AssemblyReport } from '../geometry/validation';
+import { simplifyPath } from '../geometry/polyline';
 import { BOARD, type LevelDef } from '../levels/levelTypes';
 import type { EngineEvent, EngineMessage, EngineSnapshot, EngineSummary, ReplayAction, Tool } from './GameState';
 import {
+  chiselPieces,
   createInitialPieces,
   CUT_REJECTION_MESSAGES,
+  CUT_RULES,
   cutPieces,
+  gluePieces,
+  jigsawPieces,
   plankArea,
   snapAngle,
   snapPlacement,
   worldCentroid,
+  validateLevel,
   worldPolygon,
   type CutOutcome,
+  type GlueOutcome,
   type Piece,
 } from './rules';
+import { solutionCutChords } from './solutionRunner';
 import { scoreLevel, type LevelResult } from './scoring';
 
 const HISTORY_LIMIT = 100;
@@ -33,7 +42,16 @@ export interface CutPreview {
   a: Point;
   b: Point;
   locked: Point[];
+  /** Jigsaw only: the path drawn so far (world). `a`/`b` are its first and latest points. */
+  path?: Point[];
 }
+
+/** Tool guidance shown when a workshop tool is picked up. */
+const TOOL_TIPS: Partial<Record<Tool, string>> = {
+  jigsaw: 'Draw a path all the way across a piece',
+  chisel: 'Tap a piece’s edge to chisel out a notch',
+  glue: 'Tap two pieces whose edges touch to glue them',
+};
 
 export class GameEngine {
   readonly level: LevelDef;
@@ -44,6 +62,10 @@ export class GameEngine {
   solved = false;
   result: LevelResult | null = null;
   hintStep = 0;
+  /** Per-attempt stats (for rewards and achievements). */
+  stats = { perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, startedAt: Date.now() };
+  fitProgress = 0;
+  private solutionLines: [Point, Point][] | null = null;
   fitted = new Set<string>();
   /** Transient transforms while dragging. */
   readonly preview = new Map<string, Transform>();
@@ -59,7 +81,7 @@ export class GameEngine {
   private log: readonly ReplayAction[] = [];
   private past: EngineSnapshot[] = [];
   private future: EngineSnapshot[] = [];
-  private nextIdN = 1;
+  private nextIdN: number;
   private message: EngineMessage | null = null;
   private messageId = 0;
   private summary: EngineSummary;
@@ -67,11 +89,14 @@ export class GameEngine {
   private eventListeners = new Set<(e: EngineEvent) => void>();
   private readonly targetPC;
   readonly plankArea: number;
+  private readonly targetArea: number;
 
   constructor(level: LevelDef) {
     this.level = level;
     this.pieces = createInitialPieces(level);
+    this.nextIdN = this.pieces.length;
     this.targetPC = multiToPC(level.target);
+    this.targetArea = Math.max(1e-9, regionsArea(unionAll(level.target)));
     this.plankArea = plankArea(level);
     this.summary = this.buildSummary();
   }
@@ -113,6 +138,7 @@ export class GameEngine {
       maxHintStep: this.maxHintStep,
       message: this.message,
       fittedCount: this.fitted.size,
+      fitProgress: this.fitProgress,
       hasMoved: this.hasMoved,
     };
   }
@@ -184,7 +210,7 @@ export class GameEngine {
     this.pieces = createInitialPieces(this.level);
     this.cuts = 0;
     this.log = [];
-    this.nextIdN = 1;
+    this.nextIdN = this.pieces.length;
     this.past = [];
     this.future = [];
     this.preview.clear();
@@ -194,6 +220,8 @@ export class GameEngine {
     this.cutPreview = null;
     this.tool = 'saw';
     this.fitted.clear();
+    this.fitProgress = 0;
+    this.stats = { perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, startedAt: Date.now() };
     this.hasMoved = false;
     this.message = null;
     this.emit({ type: 'reset' });
@@ -205,7 +233,9 @@ export class GameEngine {
     if (this.tool === tool) return;
     this.tool = tool;
     this.cutPreview = null;
-    if (tool === 'saw') this.selectedId = null;
+    if (tool !== 'move') this.selectedId = null;
+    const tip = TOOL_TIPS[tool];
+    if (tip && !this.ghost) this.message = { id: ++this.messageId, text: tip, kind: 'info' };
     this.emit();
   }
 
@@ -223,6 +253,45 @@ export class GameEngine {
     this.emit();
   }
 
+  // ------------------------------------------------------------------ keyboard / assistive helpers
+
+  /** Piece ids in reading order (top to bottom, then left to right) for keyboard selection. */
+  orderedPieceIds(): string[] {
+    const row = (p: Piece) => Math.round(worldCentroid(p)[1] * 2);
+    return [...this.pieces]
+      .sort((a, b) => row(a) - row(b) || worldCentroid(a)[0] - worldCentroid(b)[0] || a.id.localeCompare(b.id))
+      .map((p) => p.id);
+  }
+
+  /** Select the next/previous piece (wraps) and switch to the Move tool. Returns the new selection. */
+  cycleSelection(dir: 1 | -1): string | null {
+    if (this.solved || this.pieces.length === 0) return null;
+    const ids = this.orderedPieceIds();
+    const i = this.selectedId ? ids.indexOf(this.selectedId) : -1;
+    const next = ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : (i + dir + ids.length) % ids.length];
+    if (this.tool !== 'move') this.setTool('move');
+    this.select(next);
+    return next;
+  }
+
+  /** Move a piece by (dx, dy) board units (keyboard nudge); snapping uses `snapRadius`. */
+  nudgePiece(id: string, dx: number, dy: number, snapRadius: number) {
+    const piece = this.getPiece(id);
+    if (!piece) return;
+    const t = piece.transform;
+    this.commitTransform(id, { ...t, tx: t.tx + dx, ty: t.ty + dy }, snapRadius);
+  }
+
+  /** Short spoken description of a piece, e.g. "Piece 2 of 3, fitted". */
+  describePiece(id: string): string {
+    const ids = this.orderedPieceIds();
+    const n = ids.indexOf(id) + 1;
+    if (n === 0) return '';
+    const b = bounds(worldPolygon(this.getPiece(id)!));
+    const r = (v: number) => (Math.round(v * 10) / 10).toString();
+    return `Piece ${n} of ${ids.length}, ${r(b.maxX - b.minX)} by ${r(b.maxY - b.minY)} units, ${this.fitted.has(id) ? 'fitted on the outline' : 'not on the outline'}`;
+  }
+
   getPiece(id: string): Piece | undefined {
     return this.pieces.find((p) => p.id === id);
   }
@@ -238,24 +307,68 @@ export class GameEngine {
   }
 
   tryCut(a: Point, b: Point, extension?: number): CutOutcome {
+    return this.applyCut((id) => cutPieces(this.pieces, a, b, id, { extension }), { type: 'cut', a, b, extension });
+  }
+
+  /** Jigsaw: freeform cut along a world path (simplified to ≤ 24 points). One cut. */
+  tryJigsaw(path: readonly Point[], extension?: number): CutOutcome {
+    const simple = simplifyPath(path, CUT_RULES.maxPathPoints, 0);
+    return this.applyCut((id) => jigsawPieces(this.pieces, simple, id, { extension }), { type: 'jigsaw', path: simple, extension });
+  }
+
+  /** Chisel: notch the edge nearest world point `at` (within `radius` units). One cut. */
+  tryChisel(at: Point, radius: number): CutOutcome {
+    return this.applyCut((id) => chiselPieces(this.pieces, at, radius, id), { type: 'chisel', at, radius });
+  }
+
+  private reject(reason: Extract<CutOutcome, { ok: false }>['reason']) {
+    this.message = { id: ++this.messageId, text: CUT_REJECTION_MESSAGES[reason], kind: 'warn' };
+    this.emit({ type: 'cut-rejected', reason });
+  }
+
+  private applyCut(run: (nextId: () => string) => CutOutcome, action: ReplayAction): CutOutcome {
     this.cutPreview = null;
     if (this.solved) return { ok: false, reason: 'missed' };
     const idBefore = this.nextIdN;
-    const res = cutPieces(this.pieces, a, b, () => `p${this.nextIdN++}`, { extension });
+    const res = run(() => `p${this.nextIdN++}`);
     if (!res.ok) {
       this.nextIdN = idBefore;
-      this.message = { id: ++this.messageId, text: CUT_REJECTION_MESSAGES[res.reason], kind: 'warn' };
-      this.emit({ type: 'cut-rejected', reason: res.reason });
+      this.reject(res.reason);
       return res;
     }
     this.pushHistory(idBefore);
-    this.log = [...this.log, { type: 'cut', a, b, extension }];
+    this.log = [...this.log, action];
     this.pieces = res.pieces;
     this.cuts += res.cuts;
     if (this.selectedId && res.splitPieceIds.includes(this.selectedId)) this.selectedId = null;
     this.message = null;
     this.refreshFitted();
-    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts });
+    const perfect = this.isPerfect(res.sourceChords);
+    this.stats.combo = perfect ? this.stats.combo + 1 : 0;
+    if (perfect) this.stats.perfectCuts++;
+    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
+    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts, perfect, combo: this.stats.combo });
+    this.checkSolved();
+    return res;
+  }
+
+  /** Glue piece `bId` onto piece `aId` (edges must touch). The merged piece keeps A's placement. No cut. */
+  tryGlue(aId: string, bId: string): GlueOutcome {
+    if (this.solved) return { ok: false, reason: 'missed' };
+    const idBefore = this.nextIdN;
+    const res = gluePieces(this.pieces, aId, bId, () => `p${this.nextIdN++}`);
+    if (!res.ok) {
+      this.nextIdN = idBefore;
+      this.reject(res.reason);
+      return res;
+    }
+    this.pushHistory(idBefore);
+    this.log = [...this.log, { type: 'glue', a: aId, b: bId }];
+    this.pieces = res.pieces;
+    this.selectedId = null;
+    this.message = null;
+    this.refreshFitted();
+    this.emit({ type: 'glued', pieceId: res.mergedId });
     this.checkSolved();
     return res;
   }
@@ -285,8 +398,7 @@ export class GameEngine {
     }
     const snap = snapPlacement(piece, next, this.pieces, this.level.target, snapRadius);
     next = this.clampToBoard(piece, snap.transform);
-    const same = next.rot === piece.transform.rot && next.tx === piece.transform.tx && next.ty === piece.transform.ty;
-    if (same) {
+    if (sameTransform(next, piece.transform)) {
       this.emit();
       return;
     }
@@ -310,38 +422,62 @@ export class GameEngine {
     if (after && after.rot !== before.rot && !this.solved) this.emit({ type: 'rotated', pieceId: id });
   }
 
+  /** Turn a piece over (left↔right, about its centroid). Two-sided levels only; undoable, logged as a placement. */
+  flipPiece(id: string, snapRadius = 0) {
+    const piece = this.getPiece(id);
+    if (!piece || this.solved) return;
+    if (!this.level.flippable) {
+      this.say('These boards are finished on one side only', 'warn');
+      return;
+    }
+    this.commitTransform(id, mirrorAbout(piece.transform, worldCentroid(piece)[0]), snapRadius);
+  }
+
   private clampToBoard(piece: Piece, t: Transform): Transform {
     const c = worldCentroid(piece, t);
     const m = 0.4;
     const cx = Math.min(BOARD.width - m, Math.max(m, c[0]));
     const cy = Math.min(BOARD.height - m, Math.max(m, c[1]));
     if (cx === c[0] && cy === c[1]) return t;
-    return { rot: t.rot, tx: t.tx + (cx - c[0]), ty: t.ty + (cy - c[1]) };
+    return { ...t, tx: t.tx + (cx - c[0]), ty: t.ty + (cy - c[1]) };
   }
 
   // ------------------------------------------------------------------ validation
 
+  /** A cut is perfect when every sawn chord lies on a line of the level's intended solution. */
+  private isPerfect(chords: [Point, Point][]): boolean {
+    this.solutionLines ??= solutionCutChords(this.level).flat();
+    if (!chords.length || !this.solutionLines.length) return false;
+    const onLine = (p: Point, [a, b]: [Point, Point]) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      return Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / len < 0.03;
+    };
+    return chords.every((c) => this.solutionLines!.some((s) => onLine(c[0], s) && onLine(c[1], s)));
+  }
+
   private refreshFitted() {
     const next = new Set<string>();
+    let fittedArea = 0;
     for (const p of this.pieces) {
       const w = worldPolygon(p);
       const a = area(w);
       try {
         const inside = regionsArea(intersect(multiToPC([w]), this.targetPC));
-        if (inside >= a * 0.985) next.add(p.id);
+        if (inside >= a * 0.985) {
+          next.add(p.id);
+          fittedArea += a;
+        }
       } catch {
         /* treat as not fitted */
       }
     }
     this.fitted = next;
+    this.fitProgress = Math.min(1, fittedArea / this.targetArea);
   }
 
   validate(): AssemblyReport {
-    return validateAssembly(
-      this.pieces.map((p) => worldPolygon(p)),
-      this.level.target,
-      this.level.validation,
-    );
+    return validateLevel(this.level, this.pieces);
   }
 
   private checkSolved() {
@@ -371,6 +507,8 @@ export class GameEngine {
     else if (report.issues.includes('overlap')) text = 'Some pieces overlap';
     else if (report.issues.includes('extra')) text = `Wood sticks out past the outline (${pct(report.extraArea)}%)`;
     else if (report.issues.includes('missing')) text = `${pct(report.missingArea)}% of the outline is still empty`;
+    else if (report.issues.includes('grain')) text = 'Grain runs the wrong way';
+    else if (report.issues.includes('knot')) text = 'A knot is showing in the finished piece';
     else text = 'Not quite, check the alignment';
     this.message = { id: ++this.messageId, text, kind: 'warn' };
     this.emit();
@@ -381,6 +519,7 @@ export class GameEngine {
 
   nextHint() {
     if (this.hintStep < this.maxHintStep) this.hintStep++;
+    this.stats.hintsUsed = Math.max(this.stats.hintsUsed, this.hintStep);
     this.emit();
   }
 }

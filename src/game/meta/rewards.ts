@@ -1,0 +1,85 @@
+/**
+ * Pure reward logic: (meta state, completion) → (new state, rewards). No persistence.
+ *
+ * First clears (campaign levels not yet in `cleared`) and fresh generated levels (commission,
+ * time attack, rush) pay full rewards. A campaign REPLAY pays a flat token amount and leaves the
+ * streak untouched, so grinding an easy level earns nothing worth farming. Custom (editor)
+ * levels pay nothing at all.
+ */
+import { ALL_LEVELS } from '../levels/levelRegistry';
+import { unlockAchievements } from './achievements';
+import type { CompletionContext, Rewards } from './meta';
+import { rankForXp } from './rank';
+import type { MetaState } from './state';
+
+export const REPLAY_CHIPS = 3;
+const REPLAY_XP = 5;
+const KNOWN = new Set(ALL_LEVELS.map((l) => l.id));
+
+/** Chips: round(score / 50) plus bonuses (first clear +5, 3★ +3, under par +4, zero waste +3, +1 per perfect cut up to 5). */
+export function baseChips(ctx: CompletionContext, first: boolean): number {
+  const { result } = ctx;
+  return (
+    Math.round(result.score / 50) +
+    (first ? 5 : 0) +
+    (result.stars === 3 ? 3 : 0) +
+    (result.underPar ? 4 : 0) +
+    (result.wastePct === 0 ? 3 : 0) +
+    Math.min(5, ctx.perfectCuts)
+  );
+}
+
+/** XP: round(score / 25), first clear +15, 3★ +10, under par +10. */
+function baseXp(ctx: CompletionContext, first: boolean): number {
+  return Math.round(ctx.result.score / 25) + (first ? 15 : 0) + (ctx.result.stars === 3 ? 10 : 0) + (ctx.result.underPar ? 10 : 0);
+}
+
+/** Extra chips for a streak of `streak` (after this clear): 0 below 2, then the streak length, capped at 10. */
+export const streakBonus = (streak: number): number => (streak >= 2 ? Math.min(10, streak) : 0);
+
+export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: string): { meta: MetaState; rewards: Rewards } {
+  const none: Rewards = { chips: 0, xp: 0, rankUp: null, streak: meta.streak, streakBonus: 0, achievements: [] };
+  if (ctx.mode === 'custom') return { meta, rewards: none };
+
+  const campaign = ctx.mode === 'campaign';
+  const first = campaign && !meta.cleared.includes(ctx.levelId);
+  const fresh = !campaign || first;
+  const { result } = ctx;
+
+  let chips = REPLAY_CHIPS;
+  let xp = REPLAY_XP;
+  let streak = meta.streak;
+  let bonus = 0;
+  if (fresh) {
+    streak = result.stars === 3 ? meta.streak + 1 : 0;
+    bonus = result.stars === 3 ? streakBonus(streak) : 0;
+    chips = baseChips(ctx, first) + bonus;
+    xp = baseXp(ctx, first);
+  }
+
+  const track = first && KNOWN.has(ctx.levelId);
+  let next: MetaState = {
+    ...meta,
+    chips: Math.min(1e9, meta.chips + chips),
+    earned: Math.min(1e9, meta.earned + chips),
+    xp: Math.min(1e9, meta.xp + xp),
+    streak,
+    bestStreak: Math.max(meta.bestStreak, streak),
+    stats: {
+      zeroWaste: meta.stats.zeroWaste + (fresh && result.wastePct === 0 ? 1 : 0),
+      underPar: meta.stats.underPar + (fresh && result.underPar ? 1 : 0),
+      commissions: meta.stats.commissions + (fresh && ctx.mode === 'commission' ? 1 : 0),
+    },
+    cleared: track ? [...meta.cleared, ctx.levelId] : meta.cleared,
+    unaided: track && ctx.hintsUsed === 0 ? [...meta.unaided, ctx.levelId] : meta.unaided,
+  };
+  const unlocked = unlockAchievements(next, ctx, today);
+  next = unlocked.meta;
+
+  const from = rankForXp(meta.xp);
+  const to = rankForXp(next.xp);
+  return {
+    meta: next,
+    rewards: { chips, xp, rankUp: to > from ? { from, to } : null, streak, streakBonus: bonus, achievements: unlocked.unlocked },
+  };
+}

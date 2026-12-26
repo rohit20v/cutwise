@@ -14,6 +14,9 @@ fill the outline exactly. Use as few cuts as you can.
 - Deterministic scoring with par cuts, star ratings and material-efficiency stats
 - Campaign of 40 levels in five chapters (Apprentice, Journeyman, Tea Break, Craftsman, Master) that unlock in order, with saved progress
 - Under Par medal: solve a level in fewer cuts than par for a brass medal and a +150 score bonus (sticky once earned); shown on the completion sheet, level tiles and in level select
+- Themes: Workshop, Kyoto, Inkpop, Nordic, Arcade and Forest — unlocked with wood chips, rewarded ads, or 24-hour ad rentals
+- Daily hints: 2 free per day, more via a rewarded ad or wood chips
+- Optional ads (off until configured): see ADS.md
 - Background music: two generated tracks (Sawdust, lo-fi electric piano; Dusk, ambient pad and kalimba), no audio files, synthesised in a Web Worker and looped natively; track picker and Music slider in Settings, plus an always-visible music mute button
 - Ghost replay: "My cuts" replays your own solution, and "Solution" plays the designers' one. After the last hint, Hint becomes Watch. Replays run in an isolated engine, so your game is untouched
 - Round Logs track: 10 levels that unlock after level 10, on 24-gon log cross-sections (vertices every 15°, so wedges land vertex-to-vertex), with end-grain and bark rendering
@@ -21,6 +24,14 @@ fill the outline exactly. Use as few cuts as you can.
 - Compact in-game pause sheet (resume / restart / levels + master volume)
 - Desktop ambient backdrop (≥ 720 px): drifting plank silhouettes, light sweeps and sawdust, CSS-only, static under `prefers-reduced-motion`
 - Procedural wood textures with continuous grain across cuts, cut effects, audio and haptics
+- Perfect cuts and combos, a solve finish with count-ups, staggered stars, achievement toasts and a rank-up banner, plus a streak chip and haptic patterns
+- Wood chips earned from clears (replays of campaign levels pay a flat amount, so grinding earns little), spent in the Workshop shop on wood species, saw blades, bench mats and sawdust colours
+- Workshop rank 1–20 with titles and unlocks, 23 achievements, and a wood library of species cards
+- Commissions: endless, procedurally generated and verified customer orders, some with a constraint (par cuts or zero waste)
+- Time attack (3 minutes) and Rush (60 seconds of one-cut puzzles), with a Relaxed timing option that removes the clock
+- Workshop Rules track: 13 levels that add jigsaw curved cuts, chisel notches, glue, grain direction, knots, two-sided pieces you can flip, and multiple planks
+- Client-side level editor: draw a plank and target, playtest to verify, then play from My levels (sharing is coming soon)
+- Layered music that builds as the outline fills, ducking while sawing, and new sound effects
 - Undo / redo, hints
 - Installable PWA with offline support (production builds), plus Capacitor config for Android and iOS
 
@@ -36,16 +47,28 @@ The campaign is grouped into five chapters by position, not by topic:
 | Craftsman | 26–32 |
 | Master | 33–40 |
 | Round Logs | L1–L10 (unlocked after level 10) |
+| Workshop Rules | W1–W13 (unlocked at workshop rank 3) |
 
-That makes 40 campaign levels plus 10 round-log levels, 50 in total. The round logs are Halves,
-Missing Slice, Star Window, Leaf, Toadstool, Pie Chart, Heart Notch, Sawtooth, Rolling Triangle
-and Guitar Picks.
+That makes 40 campaign levels plus 10 round-log levels, 50 in total, and 13 Workshop Rules levels
+on top: 63 authored levels. The round logs are Halves, Missing Slice, Star Window, Leaf, Toadstool,
+Pie Chart, Heart Notch, Sawtooth, Rolling Triangle and Guitar Picks. The Workshop Rules levels are
+Wave, Floorboards, Coat Hook, Knotty Pine, Two Offcuts, Mirror Image, Puzzle Piece, Burl, Gable End,
+Tenon, Battlements, Long Board and Glue-up.
 
 Every level has an authored difficulty from 1 to 10 (halves allowed). It rises over levels 1–20,
 eases off for the Tea Break, then climbs to 10 at level 40. `tests/levels/levels.test.ts` enforces
 this curve and checks that every level is solved at par by its authored solution.
 Chapters and difficulty are defined in `src/game/levels/levelTypes.ts`, and the order in
 `src/game/levels/levelRegistry.ts`.
+
+## Modes, workshop and editor
+
+- **Commissions** (Modes screen): a board of three orders from fictional customers. Each puzzle is generated from a seed and checked by replaying it through the real rules at exactly par. Some orders add a constraint: no more cuts than par, or zero waste.
+- **Time attack:** solve as many generated puzzles as you can in 3 minutes. Skip costs 10 s.
+- **Rush:** one-cut puzzles against a 60-second clock. Each solve adds 5 s; skip costs 5 s.
+- **Relaxed timing** removes the clock in both timed modes (the clock counts up, and relaxed runs don't set records).
+- **Workshop** (Shop, Library, Achievements and Rank tabs): wood chips buy cosmetics and rank gates them. Chips come from clears; campaign replays pay only a flat amount, and editor levels pay nothing.
+- **Level editor** (Editor screen): draw a plank and a target with the pointer or the keyboard, see live shape checks, and playtest to verify a level. Verified levels appear in **My levels**. Sharing is planned, not released.
 
 ## Tech stack
 
@@ -61,29 +84,39 @@ Chapters and difficulty are defined in `src/game/levels/levelTypes.ts`, and the 
 src/
   main.tsx                 App entry (also registers the service worker)
   registerSW.ts            Production-only service worker registration
-  styles/                  global.css, backdrop.css, settings.css, medal.css, replay.css
+  styles/                  global, backdrop, settings, medal, replay, juice, workshop, modes, editor .css
   app/                     React UI
     App.tsx
-    screens/               HomeScreen, LevelSelectScreen, GameScreen, SettingsScreen
-    components/            GameCanvas, CompletionSheet, SettingsSheet, Backdrop, Icon, Common, Medal
+    screens/               HomeScreen, LevelSelectScreen, GameScreen, SettingsScreen,
+                           WorkshopScreen, ModesScreen, EditorScreen
+    components/            GameCanvas, CompletionSheet, SettingsSheet, Backdrop, Icon, Common, Medal,
+                           MetaBadge, LiveRegion
+      workshop/            ShopTab, LibraryTab, AchievementsTab, RankTab
+      modes/               timedRun (timed-run clock and state), TimedUi, commissionSession
+      editor/              Board (keyboard and pointer drawing), Parts, MyLevels, sessions
   hooks/useStores.ts       React bindings to the game stores
   game/                    Framework-free game code
     engine/                GameEngine, GameState, rules (cutting), scoring, solutionRunner,
-                           ReplayPlayer (isolated ghost replays)
-    geometry/              polygon, area, intersections, splitting, boolean, transforms, validation
+                           ReplayPlayer (isolated ghost replays), tools (saw, move, jigsaw, chisel, glue)
+    geometry/              polygon, area, intersections, splitting, boolean, transforms, validation,
+                           polyline and joinery (curved and joined cuts)
     input/                 PointerController (unified mouse/touch/pen input)
     levels/                levelTypes (chapters, difficulty), levelRegistry, logShapes (24-gon logs),
-                           levels/{basics,geometry,efficiency,advanced,breather,craftsman,master,logs}.ts
+                           levels/{basics,geometry,efficiency,advanced,breather,craftsman,master,logs,workshop}.ts
+    meta/                  rank (workshop XP and titles), rewards (chips and XP), achievements,
+                           catalog and shop (cosmetics), library (species cards), state, meta
+    modes/                 generator (seeded, verified puzzles), commissions, store (mode records)
+    editor/                model, validate, solution (playtest verification), storage, store
     rendering/             GameRenderer, WoodRenderer, woodTextures, Effects (PixiJS)
-    audio/                 AudioManager
+    audio/                 AudioManager, music (generated tracks), musicWorker
     platform/haptics.ts    Haptics abstraction (Capacitor / Web Vibration)
     progression/           ProgressManager (unlocks, best scores)
 public/
   sw.js                    Hand-written service worker
   manifest.webmanifest     PWA manifest
   icon.svg                 App icon
-tests/                     Vitest unit tests (engine/ incl. medal.test.ts and replay.test.ts, levels/, ...)
-e2e/                       Playwright end-to-end tests
+tests/                     Vitest unit tests: engine/, geometry/, levels/, meta/, modes/, editor/
+e2e/                       Playwright end-to-end tests: game, mechanics, juice, meta, modes, editor
 capacitor.config.ts        Capacitor configuration
 ```
 
@@ -94,15 +127,16 @@ npm install
 npm run dev
 ```
 
-`npm run dev` starts Vite with `--host`, so it also prints a **Network** URL
-(for example `http://192.168.1.20:5173`). Open it on a phone on the same Wi-Fi/LAN to play on
-a real device.
+`npm run dev` serves on this machine only (`http://localhost:5173`). To open it from a phone
+or another computer on the same Wi-Fi/LAN, run `npm run dev:lan` instead: it also prints a
+**Network** URL (for example `http://192.168.1.20:5173`).
 
 ## Build
 
 ```bash
 npm run build     # type-checks (tsc -b) then builds to dist/
-npm run preview   # serves dist/ (also with --host)
+npm run preview       # serves dist/ on localhost:4173
+npm run preview:lan   # builds, then serves dist/ on your LAN (prints the Network URL)
 ```
 
 The Vite `base` is `./`, so the build works from any sub-path and inside Capacitor.
@@ -170,6 +204,11 @@ See `src/game/engine/rules.ts` (`CUT_RULES`, `cutPieces`).
 | Rotate freely | Drag the round rotate handle (15° ratchet) | `Q` / `E` with `Shift` (15°) |
 | Rotate 90° | ⟲ / ⟳ buttons, or double-tap a piece | `Q` / `E` |
 | Rotate + move | Two-finger gesture | — |
+| Select a tool | Tool switch | `1`–`9` (`S` saw, `M` or `V` move) |
+| Select next / previous piece | — | `]` / `[` (switches to Move) |
+| Nudge a piece (Move) | Drag | Arrow keys (`Shift`: fine nudge) |
+| Flip over (two-sided levels) | Flip button | `F` |
+| Check | Check button | `Enter` (when no button has focus) |
 | Deselect | Tap empty space | `Esc` |
 | Undo | Undo button | `Ctrl/Cmd+Z` |
 | Redo | Redo button | `Shift+Ctrl/Cmd+Z` (or `Ctrl/Cmd+Y`) |
@@ -178,8 +217,11 @@ See `src/game/engine/rules.ts` (`CUT_RULES`, `cutPieces`).
 
 ### Browser on the same network
 
-Run `npm run dev` and open the printed Network URL on your phone. For offline play, use a
-production build (`npm run build && npm run preview`) and then "Add to Home Screen".
+Run `npm run dev:lan` (live reload) or `npm run preview:lan` (production build) and open the
+printed Network URL on your phone. Your computer's firewall must allow incoming connections
+on port 5173 / 4173. Over plain `http://<ip>` the browser doesn't run the service worker (it
+needs HTTPS or localhost), so offline play and "Add to Home Screen" install only work on a
+deployed HTTPS build or in the Capacitor app.
 
 ### Native app with Capacitor
 
@@ -212,12 +254,12 @@ No code changes are needed.
 
 ## Changelog
 
-Release notes are in [CHANGELOG.md](CHANGELOG.md). The current version is 0.3.0 (unreleased).
+Release notes are in [CHANGELOG.md](CHANGELOG.md). The current version is 0.5.0 (unreleased).
 
 ## Known limitations
 
-- Straight cuts only (no curved cuts).
-- Pieces can be rotated but not mirrored or flipped.
+- The saw cuts straight lines only. Curved cuts come from the Jigsaw tool, which unlocks in the Workshop track.
+- Pieces can be rotated. They can be flipped over only on two-sided levels (`F`).
 - Waste for a valid solution is set by the level, since used area always equals the target area.
   Scoring separates players by cut count, not by waste.
 - Par is the designers' best known solution. For a few hard levels it isn't proven optimal, which

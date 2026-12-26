@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GameEngine } from '../../game/engine/GameEngine';
 import { PointerController } from '../../game/input/PointerController';
 import { progress } from '../../game/progression/ProgressManager';
@@ -6,14 +6,18 @@ import { GameRenderer } from '../../game/rendering/GameRenderer';
 
 declare global {
   interface Window {
-    /** Debug/E2E hook (dev builds or ?debug). */
+    /** Debug/E2E hook (dev builds only). */
     __cutwise?: { engine: GameEngine; renderer: GameRenderer };
   }
 }
 
+let loggedInitError = false;
+
 /** Hosts the PixiJS canvas. React never re-renders this during gameplay. */
 export function GameCanvas({ engine }: { engine: GameEngine }) {
   const host = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const el = host.current;
@@ -26,9 +30,17 @@ export function GameCanvas({ engine }: { engine: GameEngine }) {
 
     void renderer.init(el).then(() => {
       if (cancelled) return;
+      setFailed(false);
       renderer.attach(engine);
       controller = new PointerController(engine, renderer, { snapping: () => progress.settings.cutSnapping });
-      if (import.meta.env.DEV || location.search.includes('debug')) window.__cutwise = { engine, renderer };
+      if (import.meta.env.DEV) window.__cutwise = { engine, renderer };
+    }).catch((err: unknown) => {
+      if (cancelled) return;
+      if (!loggedInitError) {
+        loggedInitError = true;
+        console.error('[cutwise] board renderer failed to start', err);
+      }
+      setFailed(true);
     });
 
     const onVis = () => {
@@ -48,7 +60,22 @@ export function GameCanvas({ engine }: { engine: GameEngine }) {
       renderer.destroy();
       if (window.__cutwise?.engine === engine) delete window.__cutwise;
     };
-  }, [engine]);
+  }, [engine, attempt]);
 
-  return <div ref={host} className="board__canvas" data-testid="board" />;
+  return (
+    <div ref={host} className="board__canvas" data-testid="board">
+      {failed && (
+        <div
+          role="alert"
+          data-testid="board-fallback"
+          style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center', color: 'var(--text-2)' }}
+        >
+          <p style={{ margin: 0 }}>This device couldn’t start the game board.</p>
+          <button type="button" className="btn btn-secondary" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

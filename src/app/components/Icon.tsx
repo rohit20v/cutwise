@@ -19,7 +19,24 @@ export type IconName =
   | 'pause'
   | 'play'
   | 'music'
-  | 'music-off';
+  | 'music-off'
+  | 'jigsaw'
+  | 'chisel'
+  | 'glue'
+  | 'chips'
+  | 'trophy'
+  | 'book'
+  | 'bag'
+  | 'flame'
+  | 'timer'
+  | 'bolt'
+  | 'clipboard'
+  | 'pencil'
+  | 'flip'
+  | 'plus'
+  | 'trash'
+  | 'share'
+  | 'rank';
 
 const paths: Record<IconName, ReactElement> = {
   back: <path d="M15 5l-7 7 7 7" />,
@@ -33,6 +50,99 @@ const paths: Record<IconName, ReactElement> = {
   ),
   pause: <path d="M9 5v14M15 5v14" />,
   play: <path d="M8 5.5v13l10.5-6.5z" />,
+  jigsaw: (
+    <>
+      <path d="M4 15h9l3-3-3-3H4z" />
+      <path d="M7 15v4M10 15v4M16 12h4" />
+      <path d="M18 9.5c-1 .8-1 1.7 0 2.5s1 1.7 0 2.5" />
+    </>
+  ),
+  chisel: (
+    <>
+      <path d="M14.5 3.5l6 6-3 3-6-6z" />
+      <path d="M11.5 6.5L4 14l-1 7 7-1 7.5-7.5" />
+    </>
+  ),
+  glue: (
+    <>
+      <path d="M9 3h6v3H9z" />
+      <path d="M7 6h10l-1 14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z" />
+      <path d="M12 10c-1.2 1.6-1.8 2.8-1.8 3.8a1.8 1.8 0 0 0 3.6 0c0-1-.6-2.2-1.8-3.8z" />
+    </>
+  ),
+  chips: (
+    <>
+      <ellipse cx="12" cy="7" rx="8" ry="3.5" />
+      <path d="M4 7v5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V7" />
+      <path d="M4 12v5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-5" />
+    </>
+  ),
+  trophy: (
+    <>
+      <path d="M8 4h8v5a4 4 0 0 1-8 0z" />
+      <path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 21h8M9 17h6" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" />
+      <path d="M4 19V5M19 19v2H6" />
+    </>
+  ),
+  bag: (
+    <>
+      <path d="M5 8h14l-1 12H6z" />
+      <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+    </>
+  ),
+  flame: <path d="M12 3c1 3 4 4.5 4 9a4 4 0 0 1-8 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-2.5-1-4.5 0-7.5z" />,
+  timer: (
+    <>
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9v4l2.5 2.5M9.5 2h5" />
+    </>
+  ),
+  bolt: <path d="M13 2L4 14h7l-1 8 9-12h-7z" />,
+  clipboard: (
+    <>
+      <path d="M9 4h6v3H9z" />
+      <path d="M9 5H6v16h12V5h-3M9 12h6M9 16h4" />
+    </>
+  ),
+  pencil: (
+    <>
+      <path d="M15 4l5 5L9 20H4v-5z" />
+      <path d="M13 6l5 5" />
+    </>
+  ),
+  flip: (
+    <>
+      <path d="M12 3v18" strokeDasharray="2 2.5" />
+      <path d="M9 7L3 17h6zM15 7l6 10h-6z" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6M14 11v6" />
+      <path d="M6 7l1 13h10l1-13M9 7V4h6v3" />
+    </>
+  ),
+  share: (
+    <>
+      <circle cx="6" cy="12" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <circle cx="18" cy="18" r="2.5" />
+      <path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6" />
+    </>
+  ),
+  rank: (
+    <>
+      <path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" />
+      <path d="M12 8v5" />
+    </>
+  ),
+
   music: (
     <>
       <path d="M9 18V5.5l11-2V16" />

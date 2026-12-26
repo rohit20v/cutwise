@@ -1,13 +1,56 @@
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { audio } from '../../game/audio/AudioManager';
+import type { Rewards } from '../../game/meta/meta';
+import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
+import { TOOL_INFO } from '../../game/engine/tools';
+import { haptics } from '../../game/platform/haptics';
+import { useDialog } from '../../hooks/useDialog';
+import { prefersReducedMotion } from '../../hooks/motion';
 import { Icon } from './Icon';
 import { Medal } from './Medal';
+import '../../styles/juice.css';
 
 export interface CompletionInfo {
   result: LevelResult;
   newBest: boolean;
   previousBest: number;
+  /** Chips/XP/streak/achievements granted for this completion (meta). */
+  rewards: Rewards | null;
+}
+
+/** Choreography (ms after the sheet opens). */
+const SCORE_AT = 300;
+const SCORE_MS = 900;
+const STAR_AT = 450;
+const STAR_GAP = 250;
+const REWARDS_AT = 1300;
+const REWARDS_MS = 700;
+const ACHIEVEMENT_GAP = 700;
+
+/** Counts 0 → `to` with an ease-out; returns `to` immediately under reduced motion. */
+function useCountUp(to: number, delay: number, ms: number, reduced: boolean): number {
+  const [v, setV] = useState(reduced ? to : 0);
+  useEffect(() => {
+    if (reduced) return;
+    let raf = 0;
+    let t0 = 0;
+    const timer = window.setTimeout(() => {
+      const step = (now: number) => {
+        t0 ||= now;
+        const k = Math.min(1, (now - t0) / ms);
+        setV(Math.round(to * (1 - (1 - k) ** 3)));
+        if (k < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }, delay);
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(raf);
+    };
+  }, [to, delay, ms, reduced]);
+  return v;
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -17,26 +60,67 @@ export function CompletionSheet({
   level,
   levelLabel,
   info,
-  hasNext,
-  onNext,
+  next,
   onReplay,
-  onLevels,
+  exit,
   onWatchReplay,
   onWatchSolution,
 }: {
   level: LevelDef;
   levelLabel: string;
   info: CompletionInfo;
-  hasNext: boolean;
-  onNext: () => void;
+  next: SessionAction | null;
   onReplay: () => void;
-  onLevels: () => void;
+  exit: SessionAction;
   /** Ghost replay of the player's own solution (shown when provided). */
   onWatchReplay?: () => void;
   /** Replay of the intended solution (shown when provided). */
   onWatchSolution?: () => void;
 }) {
   const r = info.result;
+  const rw = info.rewards;
+  const [reduced] = useState(prefersReducedMotion);
+  const score = useCountUp(r.score, SCORE_AT, SCORE_MS, reduced);
+  const chips = useCountUp(rw?.chips ?? 0, REWARDS_AT, REWARDS_MS, reduced);
+  const [shownAchievements, setShownAchievements] = useState(reduced ? (rw?.achievements.length ?? 0) : 0);
+  const unlocked = rw?.rankUp ? Object.values(TOOL_INFO).find((t) => t.rank === rw.rankUp!.to) : undefined;
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  // Level is solved: there is nothing to "dismiss" back to, so Escape is deliberately ignored.
+  useDialog(ref, { initialFocus: '[data-autofocus]' });
+
+  // Sounds and haptics follow the visual beats: stars, then rewards, rank-up, achievements.
+  useEffect(() => {
+    const timers: number[] = [];
+    const at = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
+    for (let i = 0; i < r.stars; i++) {
+      at(STAR_AT + i * STAR_GAP, () => {
+        audio.play('star', { step: i });
+        haptics.pattern('star');
+      });
+    }
+    if (rw) {
+      let t = REWARDS_AT;
+      if (rw.chips > 0) at(t, () => audio.play('coin'));
+      if (rw.streak >= 2 && r.stars === 3) at(t, () => audio.play('streak'));
+      if (rw.rankUp) {
+        t += REWARDS_MS;
+        at(t, () => {
+          audio.play('rankup');
+          haptics.pattern('rankup');
+        });
+      }
+      rw.achievements.forEach((_, i) =>
+        at(t + (i + 1) * ACHIEVEMENT_GAP, () => {
+          setShownAchievements((n) => Math.max(n, i + 1));
+          audio.play('achievement');
+          haptics.pattern('achievement');
+        }),
+      );
+    }
+    return () => timers.forEach(window.clearTimeout);
+  }, [r.stars, rw]);
+
   const tap = (fn: () => void) => () => {
     audio.play('button');
     fn();
@@ -45,28 +129,71 @@ export function CompletionSheet({
 
   return (
     <div className="scrim">
-      <div className="sheet complete" role="dialog" aria-modal="true" aria-label="Level complete">
+      <div ref={ref} className="sheet complete dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className="eyebrow">
-          Level {levelLabel} · {level.name}
+          {levelLabel} · {level.name}
         </div>
-        <h2 style={{ marginTop: 6 }}>{headline}</h2>
-        <div className="complete__stars" aria-label={`${r.stars} of 3 stars`}>
+        <h2 id={titleId} style={{ marginTop: 6 }}>
+          <span className="sr-only">Level complete. </span>
+          {headline}
+        </h2>
+        <div className="complete__stars" role="img" aria-label={`${r.stars} of 3 stars`} style={{ '--star-at': `${STAR_AT}ms`, '--star-gap': `${STAR_GAP}ms` } as CSSProperties}>
           {[0, 1, 2].map((i) => (
             <Icon key={i} name="star" filled className={i < r.stars ? 'on' : ''} />
           ))}
         </div>
         {r.underPar && (
           <div className="complete__medal" data-testid="under-par">
-            <Medal size="lg" animate />
+            <span className="complete__stamp" style={{ animationDelay: `${STAR_AT + r.stars * STAR_GAP}ms` }}>
+              <Medal size="lg" decorative />
+            </span>
             <p>
               <strong>Under par</strong> — you beat the designers' {r.parCuts}-cut solution with {r.cuts}.
             </p>
           </div>
         )}
-        <div className="complete__score tabular" data-testid="score">
-          {r.score}
+        <div className="complete__score tabular" data-testid="score" data-final={r.score} aria-hidden="true">
+          {score}
         </div>
+        <p className="sr-only">Score {r.score}</p>
         {info.newBest && info.previousBest > 0 && <div className="complete__best">New best</div>}
+
+        {rw && (rw.chips > 0 || rw.xp > 0 || rw.streak >= 2) && (
+          <ul className="rewards" aria-label="Rewards">
+            {rw.chips > 0 && (
+              <li className="reward tabular">
+                <Icon name="chips" size={16} />
+                <span className="sr-only">+{rw.chips} chips</span>
+                <span aria-hidden="true">+{chips} chips</span>
+              </li>
+            )}
+            {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP</li>}
+            {rw.streak >= 2 && (
+              <li className="reward reward--streak tabular">
+                <Icon name="flame" size={16} /> {rw.streak} in a row
+              </li>
+            )}
+          </ul>
+        )}
+        {rw?.rankUp && (
+          <p className="rank-up">
+            Workshop rank {rw.rankUp.to}
+            {unlocked && ` — ${unlocked.label} unlocked`}
+          </p>
+        )}
+        {rw && rw.achievements.length > 0 && (
+          <div className="achievements" role="status">
+            {rw.achievements.slice(0, shownAchievements).map((a) => (
+              <div key={a.id} className="achievement">
+                <Icon name="star" size={16} filled />
+                <div>
+                  <strong>{a.title}</strong>
+                  <span>{a.description}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="stats">
           <div className="stat">
@@ -93,9 +220,9 @@ export function CompletionSheet({
         <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
 
         <div className="sheet__actions">
-          {hasNext && (
-            <button className="btn btn-primary btn-block" onClick={tap(onNext)} autoFocus>
-              Next level
+          {next && (
+            <button className="btn btn-primary btn-block" onClick={tap(next.run)} data-autofocus>
+              {next.label}
             </button>
           )}
           {(onWatchReplay || onWatchSolution) && (
@@ -116,8 +243,8 @@ export function CompletionSheet({
             <button className="btn btn-secondary" onClick={tap(onReplay)}>
               Replay
             </button>
-            <button className="btn btn-secondary" onClick={tap(onLevels)}>
-              All levels
+            <button className="btn btn-secondary" onClick={tap(exit.run)}>
+              {exit.label}
             </button>
           </div>
         </div>

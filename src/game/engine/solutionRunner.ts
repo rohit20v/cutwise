@@ -2,11 +2,24 @@
  * Executes a level's authored solution with the same rules as gameplay. Used by tests to
  * prove each campaign level is solvable at par.
  */
-import { validateAssembly, type AssemblyReport } from '../geometry/validation';
-import type { LevelDef } from '../levels/levelTypes';
-import { invertPoint } from '../geometry/transforms';
+import type { AssemblyReport } from '../geometry/validation';
+import type { LevelDef, SolutionStep } from '../levels/levelTypes';
 import type { Point } from '../geometry/types';
-import { createInitialPieces, cutPieces, findPieceByPlankPoint, placeByAnchor, worldPolygon, type Piece } from './rules';
+import {
+  chiselPieces,
+  createInitialPieces,
+  cutPieces,
+  findPieceByPlankPoint,
+  gluePieces,
+  hitTestPieces,
+  jigsawPieces,
+  placeByAnchor,
+  validateLevel,
+  type Piece,
+} from './rules';
+
+/** Tap radius (units) used for authored chisel steps. */
+export const SOLUTION_TAP_RADIUS = 0.2;
 
 export interface SolutionRun {
   pieces: Piece[];
@@ -15,68 +28,71 @@ export interface SolutionRun {
   errors: string[];
 }
 
-export function runSolution(level: LevelDef): SolutionRun {
-  let pieces = createInitialPieces(level);
-  let cuts = 0;
-  let n = 1;
-  const errors: string[] = [];
-  level.solution.forEach((step, i) => {
-    if (step.type === 'cut') {
-      const res = cutPieces(pieces, step.from, step.to, () => `p${n++}`);
-      if (!res.ok) {
-        errors.push(`step ${i}: cut rejected (${res.reason})`);
-        return;
-      }
-      pieces = res.pieces;
-      cuts += res.cuts;
-    } else {
-      const piece = findPieceByPlankPoint(pieces, step.pick);
-      if (!piece) {
-        errors.push(`step ${i}: no piece at ${step.pick.join(',')}`);
-        return;
-      }
-      const transform = placeByAnchor(step.rotate ?? 0, step.anchor, step.to);
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, transform } : p));
+type StepResult = { ok: true; pieces: Piece[]; cuts: number; chords: [Point, Point][] } | { ok: false; error: string };
+
+/** Applies one authored step. `chords` are the sawn lines in ORIGINAL PLANK coordinates. */
+function applyStep(pieces: Piece[], step: SolutionStep, nextId: () => string): StepResult {
+  switch (step.type) {
+    case 'cut':
+    case 'jigsaw':
+    case 'chisel': {
+      const res =
+        step.type === 'cut'
+          ? cutPieces(pieces, step.from, step.to, nextId)
+          : step.type === 'jigsaw'
+            ? jigsawPieces(pieces, step.path, nextId)
+            : chiselPieces(pieces, step.at, SOLUTION_TAP_RADIUS, nextId);
+      if (!res.ok) return { ok: false, error: `${step.type} rejected (${res.reason})` };
+      return { ok: true, pieces: res.pieces, cuts: res.cuts, chords: res.sourceChords };
     }
+    case 'glue': {
+      const a = hitTestPieces(pieces, step.a);
+      const b = hitTestPieces(pieces, step.b);
+      if (!a || !b) return { ok: false, error: `no piece to glue at ${(a ? step.b : step.a).join(',')}` };
+      const res = gluePieces(pieces, a.id, b.id, nextId);
+      if (!res.ok) return { ok: false, error: `glue rejected (${res.reason})` };
+      return { ok: true, pieces: res.pieces, cuts: 0, chords: [] };
+    }
+    case 'move': {
+      const piece = findPieceByPlankPoint(pieces, step.pick);
+      if (!piece) return { ok: false, error: `no piece at ${step.pick.join(',')}` };
+      const transform = placeByAnchor(step.rotate ?? 0, step.anchor, step.to, step.flip);
+      return { ok: true, pieces: pieces.map((p) => (p.id === piece.id ? { ...p, transform } : p)), cuts: 0, chords: [] };
+    }
+  }
+}
+
+function run(level: LevelDef, onStep: (res: StepResult, i: number) => void): Piece[] {
+  let pieces = createInitialPieces(level);
+  let n = pieces.length;
+  level.solution.forEach((step, i) => {
+    const res = applyStep(pieces, step, () => `p${n++}`);
+    if (res.ok) pieces = res.pieces;
+    onStep(res, i);
   });
-  const report = validateAssembly(
-    pieces.map((p) => worldPolygon(p)),
-    level.target,
-    level.validation,
-  );
-  return { pieces, cuts, report, errors };
+  return pieces;
+}
+
+export function runSolution(level: LevelDef): SolutionRun {
+  let cuts = 0;
+  const errors: string[] = [];
+  const pieces = run(level, (res, i) => {
+    if (res.ok) cuts += res.cuts;
+    else errors.push(`step ${i}: ${res.error}`);
+  });
+  return { pieces, cuts, report: validateLevel(level, pieces), errors };
 }
 
 /**
- * The actual saw lines of a level's intended solution, in ORIGINAL PLANK coordinates,
- * grouped per cut step (a stroke that crosses several pieces yields several chords).
- * Uses the same cutting rules as gameplay, so moved-then-cut pieces are handled exactly.
+ * The actual cut lines of a level's intended solution (saw chords, jigsaw path segments, chisel
+ * notch sides), in ORIGINAL PLANK coordinates, grouped per cutting step (a stroke that crosses
+ * several pieces yields several chords). Uses the gameplay rules, so moved-then-cut pieces are
+ * handled exactly.
  */
 export function solutionCutChords(level: LevelDef): [Point, Point][][] {
-  let pieces = createInitialPieces(level);
-  let n = 1;
   const groups: [Point, Point][][] = [];
-  for (const step of level.solution) {
-    if (step.type === 'cut') {
-      const group: [Point, Point][] = [];
-      const next: Piece[] = [];
-      for (const piece of pieces) {
-        const res = cutPieces([piece], step.from, step.to, () => `c${n++}`);
-        if (!res.ok) {
-          next.push(piece);
-          continue;
-        }
-        next.push(...res.pieces);
-        for (const [a, b] of res.chords) group.push([invertPoint(piece.transform, a), invertPoint(piece.transform, b)]);
-      }
-      pieces = next;
-      if (group.length) groups.push(group);
-    } else {
-      const piece = findPieceByPlankPoint(pieces, step.pick);
-      if (!piece) continue;
-      const transform = placeByAnchor(step.rotate ?? 0, step.anchor, step.to);
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, transform } : p));
-    }
-  }
+  run(level, (res) => {
+    if (res.ok && res.chords.length) groups.push(res.chords);
+  });
   return groups;
 }

@@ -8,14 +8,22 @@
   --line: rgba(243, 239, 230, 0.09);
   --line-strong: rgba(243, 239, 230, 0.16);
   --text: #f3efe6;
-  --text-2: #aaa79d;
-  --text-3: #77756d;
+  --text-2: #b6b3a9; /* 7.7:1 on --bg, 6.6:1 on --bg-2 */
+  --text-3: #9c998f; /* 5.7:1 on --bg, 4.9:1 on --bg-2 (was 3.5/3.0) */
+  --ui-edge: #8a877d; /* control boundaries (switch, slider track): >=3:1 on --bg/--bg-2 */
+  --accent-text: #ec9a5f; /* accent text on tinted accent backgrounds */
   --accent: #d98245;
   --accent-press: #c06f35;
   --accent-soft: rgba(217, 130, 69, 0.14);
   --success: #8fbf7f;
   --success-soft: rgba(143, 191, 127, 0.14);
   --warn: #e3b26a;
+  --on-accent: #1d130b; /* text on --accent: 6.7:1 */
+  --danger-text: #f0a597;
+  --danger-soft: rgba(214, 96, 80, 0.14);
+  --shadow: rgba(0, 0, 0, 0.4);
+  --scrim: rgba(10, 10, 9, 0.62);
+  --plank-edge: #5b3c24;
   --oak: #c8a274;
   --walnut: #6e4a31;
 
@@ -36,7 +44,6 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
 
@@ -84,9 +91,41 @@ button {
 }
 
 button:focus-visible,
-[role='switch']:focus-visible {
+[role='switch']:focus-visible,
+[role='radio']:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+/* Visually hidden, still read by assistive tech. */
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dialog:focus {
+  outline: none; /* programmatic focus target only; focus lands on a control inside */
+}
+
+/* Tiles live inside a clipping scroller: draw the ring inside the tile. */
+.level-tile:focus-visible {
+  outline-offset: -4px;
+}
+
+.board:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius);
 }
 
 button:disabled {
@@ -111,7 +150,17 @@ button:disabled {
   min-height: 0;
   padding: calc(var(--safe-top) + var(--sp-3)) calc(var(--safe-right) + var(--sp-4)) calc(var(--safe-bottom) + var(--sp-4))
     calc(var(--safe-left) + var(--sp-4));
-  animation: screen-in 380ms var(--ease-out);
+  animation: screen-in var(--dur-2) var(--ease-out);
+}
+
+/* Suspense placeholder while a lazy screen loads: no entrance, the real screen animates in. */
+.screen[aria-busy='true'] {
+  animation: none;
+}
+
+/* Route changes move focus to the new screen's heading (App.tsx); it is not a control, so no ring. */
+h1[tabindex='-1']:focus {
+  outline: none;
 }
 
 @keyframes screen-in {
@@ -143,9 +192,9 @@ button:disabled {
   justify-content: center;
   gap: var(--sp-2);
   transition:
-    transform 120ms var(--ease-out),
-    background 160ms,
-    opacity 160ms;
+    transform var(--dur-1) var(--ease-out),
+    background var(--dur-1),
+    opacity var(--dur-1);
 }
 
 .btn:active:not(:disabled) {
@@ -154,7 +203,7 @@ button:disabled {
 
 .btn-primary {
   background: var(--accent);
-  color: #1d130b;
+  color: var(--on-accent);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -172,8 +221,8 @@ button:disabled {
 }
 
 .btn-danger {
-  background: rgba(214, 96, 80, 0.14);
-  color: #f0a597;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .btn-block {
@@ -188,8 +237,8 @@ button:disabled {
   place-items: center;
   color: var(--text);
   transition:
-    background 160ms,
-    transform 120ms var(--ease-out);
+    background var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .icon-btn:active:not(:disabled) {
@@ -251,7 +300,8 @@ button:disabled {
 
 .home__top {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   padding-right: var(--touch);
 }
 
@@ -268,18 +318,24 @@ button:disabled {
   place-items: center;
   color: var(--text);
   transition:
-    background-color 160ms,
-    color 160ms,
-    transform 120ms var(--ease-out);
+    background-color var(--dur-1),
+    color var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
-.music-toggle[aria-pressed='false'] {
+.music-toggle[data-on='false'] {
   color: var(--text-3);
 }
 
 .music-toggle:active {
   transform: scale(0.94);
   background: var(--bg-2);
+}
+
+.home__title {
+  margin: 0;
+  font: inherit;
+  line-height: 0;
 }
 
 .home__hero {
@@ -312,8 +368,8 @@ button:disabled {
   border-radius: 3px;
   background-size: 360px auto;
   box-shadow:
-    0 2px 0 #5b3c24,
-    0 14px 24px rgba(0, 0, 0, 0.45);
+    0 2px 0 var(--plank-edge),
+    0 14px 24px var(--shadow);
 }
 
 .home__plank-piece--a {
@@ -468,8 +524,8 @@ button:disabled {
   justify-content: space-between;
   text-align: center;
   transition:
-    transform 140ms var(--ease-out),
-    border-color 160ms;
+    transform var(--dur-1) var(--ease-out),
+    border-color var(--dur-1);
 }
 
 .level-tile:active:not(:disabled) {
@@ -477,7 +533,7 @@ button:disabled {
 }
 
 .level-tile--current {
-  border-color: rgba(217, 130, 69, 0.55);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .level-tile--locked {
@@ -565,7 +621,7 @@ button:disabled {
 
 .chip--good {
   color: var(--success);
-  border-color: rgba(143, 191, 127, 0.3);
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
 }
 
 .board {
@@ -591,15 +647,15 @@ button:disabled {
   max-width: calc(100% - 32px);
   padding: var(--sp-2) var(--sp-4);
   border-radius: 999px;
-  background: rgba(32, 33, 31, 0.86);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
   border: 1px solid var(--line);
   backdrop-filter: blur(8px);
   font-size: 14px;
   text-align: center;
   pointer-events: none;
   transition:
-    opacity 400ms,
-    transform 400ms var(--ease-out);
+    opacity var(--dur-3),
+    transform var(--dur-3) var(--ease-out);
 }
 
 .board__objective--hidden {
@@ -616,16 +672,16 @@ button:disabled {
   width: max-content;
   padding: 10px var(--sp-4);
   border-radius: var(--radius);
-  background: rgba(20, 21, 19, 0.92);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
   border: 1px solid var(--line-strong);
   font-size: 14px;
   text-align: center;
   pointer-events: none;
-  animation: toast-in 260ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
 }
 
 .toast--warn {
-  border-color: rgba(227, 178, 106, 0.35);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 @keyframes toast-in {
@@ -648,12 +704,12 @@ button:disabled {
   padding: 10px var(--sp-4) 10px var(--sp-3);
   border-radius: 999px;
   background: var(--accent);
-  color: #1d130b;
+  color: var(--on-accent);
   font-size: 14px;
   font-weight: 600;
   pointer-events: none;
-  animation: toast-in 260ms var(--ease-out);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  animation: toast-in var(--dur-2) var(--ease-out);
+  box-shadow: 0 10px 30px var(--shadow);
 }
 
 .coach svg {
@@ -670,10 +726,10 @@ button:disabled {
   align-items: flex-start;
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
   border-radius: var(--radius);
-  background: rgba(32, 33, 31, 0.94);
-  border: 1px solid rgba(217, 130, 69, 0.35);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   font-size: 14px;
-  animation: toast-in 260ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
 }
 
 .hint-card p {
@@ -695,24 +751,26 @@ button:disabled {
   bottom: var(--sp-3);
   display: flex;
   gap: var(--sp-2);
-  animation: toast-in 200ms var(--ease-out);
+  animation: toast-in var(--dur-2) var(--ease-out);
 }
 
 .rotate-dock .icon-btn {
-  background: rgba(32, 33, 31, 0.9);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
   border: 1px solid var(--line-strong);
 }
 
 .tool-switch {
+  --tools: 2;
+  --tool-index: 0;
   align-self: center;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(var(--tools), minmax(0, 1fr));
   padding: 4px;
   border-radius: 999px;
   background: var(--bg-2);
   border: 1px solid var(--line);
   position: relative;
-  width: min(280px, 80%);
+  width: min(calc(var(--tools) * 140px), 100%);
 }
 
 .tool-switch__thumb {
@@ -720,14 +778,11 @@ button:disabled {
   top: 4px;
   bottom: 4px;
   left: 4px;
-  width: calc(50% - 4px);
+  width: calc((100% - 8px) / var(--tools));
   border-radius: 999px;
   background: var(--text);
+  transform: translateX(calc(var(--tool-index) * 100%));
   transition: transform 260ms var(--ease-out);
-}
-
-.tool-switch[data-tool='move'] .tool-switch__thumb {
-  transform: translateX(100%);
 }
 
 .tool-switch button {
@@ -742,11 +797,23 @@ button:disabled {
   font-weight: 600;
   font-size: 15px;
   color: var(--text-2);
-  transition: color 200ms;
+  transition: color var(--dur-2);
 }
 
 .tool-switch button[aria-pressed='true'] {
   color: var(--bg);
+}
+
+/* Narrow screens, 4+ tools: icons only; the text stays for screen readers */
+@media (max-width: 359px) {
+  .tool-switch--many .tool-switch__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .toolbar {
@@ -768,14 +835,18 @@ button:disabled {
   font-weight: 500;
   color: var(--text-2);
   transition:
-    background 160ms,
-    color 160ms,
-    transform 120ms var(--ease-out);
+    background var(--dur-1),
+    color var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .toolbar__btn:active:not(:disabled) {
   transform: scale(0.94);
   background: var(--bg-2);
+}
+
+.toolbar__btn[hidden] {
+  display: none;
 }
 
 .toolbar__btn:disabled {
@@ -799,12 +870,12 @@ button:disabled {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: rgba(10, 10, 9, 0.62);
+  background: var(--scrim);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: fade-in 240ms ease-out;
+  animation: fade-in var(--dur-2) var(--ease-out);
 }
 
 @keyframes fade-in {
@@ -817,6 +888,7 @@ button:disabled {
   width: 100%;
   max-width: 560px;
   max-height: 92vh;
+  max-height: 92dvh; /* iOS: dynamic viewport so the URL bar can't push the sheet off-screen */
   overflow-y: auto;
   background: var(--bg-2);
   border-radius: var(--radius-l) var(--radius-l) 0 0;
@@ -824,7 +896,7 @@ button:disabled {
   border-bottom: 0;
   padding: var(--sp-5) calc(var(--safe-right) + var(--sp-5)) calc(var(--safe-bottom) + var(--sp-5))
     calc(var(--safe-left) + var(--sp-5));
-  animation: sheet-in 420ms var(--ease-out);
+  animation: sheet-in var(--dur-3) var(--ease-out);
 }
 
 @keyframes sheet-in {
@@ -887,7 +959,7 @@ button:disabled {
 }
 
 .complete__stars .on:nth-child(2) {
-  animation-delay: 140ms;
+  animation-delay: var(--dur-1);
 }
 
 .complete__stars .on:nth-child(3) {
@@ -918,7 +990,7 @@ button:disabled {
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 500;
 }
@@ -984,24 +1056,32 @@ button:disabled {
   height: 32px;
   border-radius: 999px;
   background: var(--bg-3);
+  border: 2px solid var(--ui-edge);
   position: relative;
-  transition: background 200ms;
+  transition: background var(--dur-2);
+}
+
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: -8px -4px; /* 44px-high hit area around the 32px track */
 }
 
 .switch::after {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 1px;
+  left: 1px;
   width: 26px;
   height: 26px;
   border-radius: 50%;
   background: var(--text);
-  transition: transform 220ms var(--ease-out);
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .switch[aria-checked='true'] {
   background: var(--accent);
+  border-color: var(--accent);
 }
 
 .switch[aria-checked='true']::after {
@@ -1012,8 +1092,8 @@ button:disabled {
   margin-top: var(--sp-3);
   padding: var(--sp-4);
   border-radius: var(--radius);
-  background: rgba(214, 96, 80, 0.08);
-  border: 1px solid rgba(214, 96, 80, 0.25);
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger-text) 30%, transparent);
   font-size: 14px;
 }
 
@@ -1026,6 +1106,44 @@ button:disabled {
   font-size: 12px;
   color: var(--text-3);
   text-align: center;
+}
+
+/* Stronger borders and secondary text for users who ask for more contrast. */
+@media (prefers-contrast: more) {
+  /* Derived from the active theme's tokens (:root:root outranks :root[data-theme]). */
+  :root:root {
+    --line: color-mix(in srgb, var(--text) 40%, transparent);
+    --line-strong: color-mix(in srgb, var(--text) 60%, transparent);
+    --text-2: color-mix(in srgb, var(--text) 88%, var(--bg));
+    --text-3: color-mix(in srgb, var(--text) 76%, var(--bg));
+    --accent-soft: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .toolbar__btn:disabled,
+  .level-tile--locked {
+    opacity: 0.6;
+  }
+  .level-tile--current,
+  .track[aria-checked='true'] {
+    border-color: var(--accent);
+    border-width: 2px;
+  }
+  button:focus-visible,
+  [role='switch']:focus-visible,
+  [role='radio']:focus-visible,
+  [tabindex]:focus-visible {
+    outline-width: 3px;
+  }
+}
+
+@media (forced-colors: active) {
+  .switch {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+  }
+  .switch[aria-checked='true'] {
+    background: Highlight;
+    border-color: Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1109,4 +1227,37 @@ button:disabled {
   display: flex;
   justify-content: center;
   margin-top: 2px;
+}
+
+/* Home: secondary destinations */
+.home__more {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.home__tile {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-1);
+  min-height: 72px;
+  padding: var(--sp-3) var(--sp-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition:
+    background-color var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
+}
+
+.home__tile svg {
+  color: var(--text);
+}
+
+.home__tile:active {
+  transform: scale(0.97);
+  background: var(--bg-3);
 }
