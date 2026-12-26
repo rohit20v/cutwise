@@ -29,6 +29,10 @@ export type Route =
 /** Navigation handed to feature screens. */
 export interface Nav {
   home: () => void;
+  /** Back to the level editor (after a playtest). */
+  editor: () => void;
+  /** Modes hub (after a mode run). */
+  modes: () => void;
   /** Start any level with a session (modes, editor playtests). */
   startGame: (start: GameStart) => void;
 }
@@ -80,7 +84,12 @@ export function App() {
     const start = campaignStart(levelId, { play, levels: () => setRoute({ name: 'levels' }) });
     if (start) startGame(start);
   };
-  const nav: Nav = { home: () => setRoute({ name: 'home' }), startGame };
+  const nav: Nav = {
+    home: () => setRoute({ name: 'home' }),
+    editor: () => setRoute({ name: 'editor' }),
+    modes: () => setRoute({ name: 'modes' }),
+    startGame,
+  };
   const fallback = <div className="screen" aria-busy="true" />;
 
   return (

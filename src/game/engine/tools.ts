@@ -1,6 +1,6 @@
 /**
- * Tools the player can hold. CONTRACT: the mechanics agent adds behaviour for the new tools;
- * the game screen renders the tool switch from `availableTools`.
+ * Tools the player can hold. The game screen renders the tool switch from `availableTools`.
+ * Workshop levels that need a tool unlock only at that tool's rank (levelRegistry).
  */
 import type { LevelDef } from '../levels/levelTypes';
 
@@ -17,6 +17,6 @@ export const TOOL_INFO: Record<ToolId, { label: string; icon: ToolIcon; /** Work
 };
 
 /** Tools shown for a level. Base tools always; others when the level allows them. */
-export function availableTools(_level: LevelDef): ToolId[] {
-  return ['saw', 'move'];
+export function availableTools(level: LevelDef): ToolId[] {
+  return ['saw', 'move', ...(level.tools ?? [])];
 }

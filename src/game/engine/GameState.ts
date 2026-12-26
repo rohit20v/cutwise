@@ -19,7 +19,10 @@ export interface EngineSnapshot {
 /** One effective committed player action (for ghost replay). */
 export type ReplayAction =
   | { type: 'cut'; a: Point; b: Point; extension?: number }
-  | { type: 'place'; pieceId: string; transform: Transform };
+  | { type: 'place'; pieceId: string; transform: Transform }
+  | { type: 'jigsaw'; path: Point[]; extension?: number }
+  | { type: 'chisel'; at: Point; radius: number }
+  | { type: 'glue'; a: string; b: string };
 
 export interface EngineMessage {
   id: number;
@@ -64,6 +67,8 @@ export type EngineEvent =
   | { type: 'cut-rejected'; reason: CutRejection }
   | { type: 'placed'; pieceId: string; snapped: boolean; fitted: boolean }
   | { type: 'rotated'; pieceId: string }
+  /** Two pieces glued into `pieceId` (no cut). */
+  | { type: 'glued'; pieceId: string }
   | { type: 'solved'; result: LevelResult; report: AssemblyReport }
   | { type: 'reset' }
   | { type: 'history' };

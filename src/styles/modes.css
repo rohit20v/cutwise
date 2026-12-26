@@ -1,0 +1,206 @@
+/* Commissions hub and timed-mode chrome. Quiet: tinted neutrals, one accent, no glow. */
+.modes__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-4) 0 var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.modes__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.modes__head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.modes__sub {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.modes__note {
+  margin: var(--sp-1) 0 var(--sp-3);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.modes section > .modes__head + .orders {
+  margin-top: var(--sp-3);
+}
+
+.orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.order {
+  width: 100%;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-3);
+  text-align: left;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  transition:
+    transform 120ms var(--ease-out),
+    background 160ms;
+}
+
+.order:active {
+  transform: scale(0.985);
+  background: var(--bg-3);
+}
+
+.order__shape,
+.order__icon {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-s);
+  background: var(--bg);
+}
+
+.order__shape svg {
+  width: 36px;
+  height: 36px;
+}
+
+.order__icon {
+  color: var(--accent-text);
+}
+
+.order__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.order__line {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.order__line--title {
+  font-weight: 600;
+}
+
+.order__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.order__tag {
+  color: var(--accent-text);
+}
+
+.order__best {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.order__go {
+  flex: none;
+  transform: rotate(180deg);
+  color: var(--text-3);
+}
+
+.modes__relaxed {
+  margin-top: var(--sp-3);
+  border-bottom: 0;
+  padding: var(--sp-2) 0;
+}
+
+
+/* HUD */
+.modes-clock strong {
+  min-width: 3ch;
+  text-align: center;
+}
+
+.modes-skip {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.modes-skip:active {
+  background: var(--bg-3);
+}
+
+/* Time's up, inside the board */
+.modes-over {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  background: rgba(10, 10, 9, 0.7);
+  animation: fade-in 240ms ease-out;
+}
+
+.modes-over__panel {
+  width: min(100%, 320px);
+  padding: var(--sp-5);
+  text-align: center;
+  background: var(--bg-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+}
+
+.modes-over__panel h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  font-stretch: 108%;
+}
+
+.modes-over__score {
+  margin-top: var(--sp-3);
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--accent-text);
+}
+
+.modes-over__label {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-2);
+}
+
+.modes-over__best {
+  margin: var(--sp-2) 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order,
+  .modes-over {
+    transition: none;
+    animation: none;
+  }
+}

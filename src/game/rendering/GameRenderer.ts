@@ -7,14 +7,26 @@ import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
 import type { GameEngine } from '../engine/GameEngine';
 import type { EngineEvent } from '../engine/GameState';
 import { pieceRadius, worldCentroid, type Piece } from '../engine/rules';
+import { area } from '../geometry/area';
 import { linePolygonChords } from '../geometry/intersections';
 import type { Point, Polygon } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
+import { equipped, type Equipped } from '../meta/cosmetics';
 import { pickResolution } from '../platform/support';
 import { Effects } from './Effects';
 import { dashed, PieceView, textureOriginFor } from './WoodRenderer';
 
 const BOARD_PAD_PX = 10;
+/** Time scale and real-time length of the slow-motion beat when a level is solved. */
+const SLOWMO_SCALE = 0.35;
+const SLOWMO_SECONDS = 0.3;
+/** DOM event fired on the canvas for every perfect cut (client coordinates of the kerf midpoint). */
+export const PERFECT_EVENT = 'cutwise:perfect';
+export interface PerfectDetail {
+  x: number;
+  y: number;
+  combo: number;
+}
 
 interface SplitAnim {
   nx: number;
@@ -47,6 +59,8 @@ export class GameRenderer {
   private scale = 30;
   private offset: Point = [0, 0];
   private solveFlash = 0;
+  private slowmo = 0;
+  private bench: Equipped['bench'] = equipped().bench;
   private unsub: (() => void) | null = null;
   private destroyed = false;
   private initialized = false;
@@ -108,6 +122,10 @@ export class GameRenderer {
     this.hintVersion = -1;
     this.ovKey.on = false;
     this.needsRender = true;
+    const eq = equipped();
+    this.bench = eq.bench;
+    this.effects.applyCosmetics(eq);
+    if (this.initialized) this.drawBoard();
     this.setGhost(engine.ghost);
     this.textureOrigin = textureOriginFor(engine.level.plank.shape);
     this.drawTarget(engine.level.target, false);
@@ -143,12 +161,27 @@ export class GameRenderer {
         const side = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny >= 0 ? 1 : -1;
         this.splitAnims.set(id, { nx: nx * side, ny: ny * side, t: 0 });
       }
-      for (const [ca, cb] of e.chords) this.effects.burstAlong(ca, cb);
+      for (const [ca, cb] of e.chords) {
+        this.effects.burstAlong(ca, cb);
+        if (e.perfect) this.effects.perfectAlong(ca, cb);
+      }
+      if (e.perfect && !this.engine?.ghost) {
+        const [x, y] = this.boardToScreen([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+        this.canvas.dispatchEvent(new CustomEvent<PerfectDetail>(PERFECT_EVENT, { bubbles: true, detail: { x, y, combo: e.combo } }));
+      }
     } else if (e.type === 'solved') {
       this.solveFlash = 0.0001;
       this.drawTarget(this.engine!.level.target, true);
+      if (!this.reducedMotion) this.slowmo = SLOWMO_SECONDS;
       for (const t of this.engine!.level.target) {
         for (let i = 0; i < t.length; i++) this.effects.burstAlong(t[i], t[(i + 1) % t.length]);
+        let cx = 0;
+        let cy = 0;
+        for (const [x, y] of t) {
+          cx += x / t.length;
+          cy += y / t.length;
+        }
+        this.effects.shavings(cx, cy, Math.sqrt(area(t)) / 2);
       }
     } else if (e.type === 'reset') {
       this.drawTarget(this.engine!.level.target, false);
@@ -194,12 +227,13 @@ export class GameRenderer {
     const W = BOARD.width;
     const H = BOARD.height;
     g.roundRect(-0.15, -0.1, W + 0.3, H + 0.3, 0.35).fill({ color: 0x000000, alpha: 0.25 });
-    g.roundRect(0, 0, W, H, 0.3).fill({ color: 0x2a2b27 });
+    const { surface, grid } = this.bench;
+    g.roundRect(0, 0, W, H, 0.3).fill({ color: surface });
     for (let x = 1; x < W; x++) g.moveTo(x, 0.2).lineTo(x, H - 0.2);
     for (let y = 1; y < H; y++) g.moveTo(0.2, y).lineTo(W - 0.2, y);
-    g.stroke({ width: 1, color: 0xf3efe6, alpha: 0.05, pixelLine: true });
-    for (let x = 2; x < W; x += 2) for (let y = 2; y < H; y += 2) g.circle(x, y, 0.035).fill({ color: 0xf3efe6, alpha: 0.12 });
-    g.roundRect(0, 0, W, H, 0.3).stroke({ width: 0.03, color: 0xf3efe6, alpha: 0.08 });
+    g.stroke({ width: 1, color: grid, alpha: 0.05, pixelLine: true });
+    for (let x = 2; x < W; x += 2) for (let y = 2; y < H; y += 2) g.circle(x, y, 0.035).fill({ color: grid, alpha: 0.12 });
+    g.roundRect(0, 0, W, H, 0.3).stroke({ width: 0.03, color: grid, alpha: 0.08 });
   }
 
   private drawTarget(target: Polygon[], solved: boolean) {
@@ -301,6 +335,10 @@ export class GameRenderer {
     const e = this.engine;
     if (!e) return;
     dt = Math.min(dt, 0.05);
+    if (this.slowmo > 0) {
+      this.slowmo -= dt;
+      dt *= SLOWMO_SCALE;
+    }
     let dirty = this.needsRender;
     if (e.version !== this.syncedVersion) {
       this.syncPieces(e);
@@ -313,7 +351,8 @@ export class GameRenderer {
       this.hintStepSeen = e.hintStep;
     }
     const hint = this.hintCache;
-    const moveTool = e.tool === 'move';
+    // Glue shows its first pick like a selection.
+    const moveTool = e.tool === 'move' || e.tool === 'glue';
 
     for (const p of e.pieces) {
       const v = this.views.get(p.id);
@@ -335,7 +374,7 @@ export class GameRenderer {
         }
       }
       const lifted = this.dragging === 'piece' && e.selectedId === p.id;
-      if (v.setPose(t.tx + ox, t.ty + oy, t.rot, lifted)) dirty = true;
+      if (v.setPose(t.tx + ox, t.ty + oy, t.rot, lifted, !!t.flip)) dirty = true;
       if (v.update({ selected: e.selectedId === p.id && moveTool, fitted: e.fitted.has(p.id), solved: e.solved, hintLines: hint })) dirty = true;
     }
 

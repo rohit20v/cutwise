@@ -26,7 +26,8 @@ export const DEFAULT_VALIDATION: Required<ValidationOptions> = {
   touchArea: 0.02,
 };
 
-export type ValidationIssue = 'missing' | 'extra' | 'overlap' | 'empty' | 'error';
+/** `grain` and `knot` come from the workshop rules (engine/rules.ts `validateLevel`). */
+export type ValidationIssue = 'missing' | 'extra' | 'overlap' | 'empty' | 'error' | 'grain' | 'knot';
 
 export interface AssemblyReport {
   solved: boolean;

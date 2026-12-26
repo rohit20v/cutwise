@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
-import { unionAll, regionsArea, intersect, toPC, multiToPC } from '../../src/game/geometry/boolean';
-import { ALL_LEVELS, LEVELS, LOG_LEVELS, chapters } from '../../src/game/levels/levelRegistry';
+import { unionAll, regionsArea, intersect, multiToPC } from '../../src/game/geometry/boolean';
+import { ALL_LEVELS, LEVELS, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
 import { LOG_SIDES } from '../../src/game/levels/logShapes';
-import { BOARD } from '../../src/game/levels/levelTypes';
+import { BOARD, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
 import { runSolution, solutionCutChords } from '../../src/game/engine/solutionRunner';
+import { plankArea } from '../../src/game/engine/rules';
+import { TOOL_INFO } from '../../src/game/engine/tools';
+
+const planks = (l: LevelDef) => [l.plank, ...(l.extraPlanks ?? [])].map((p) => p.shape);
 import { scoreLevel } from '../../src/game/engine/scoring';
 
 
@@ -49,6 +53,50 @@ describe('campaign', () => {
     expect((360 / LOG_SIDES) % 15 === 0 || 15 % (360 / LOG_SIDES) === 0).toBe(true);
   });
 
+  it('workshop track: rising difficulty and rank, every level exercises a workshop rule', () => {
+    expect(WORKSHOP_LEVELS.length).toBeGreaterThanOrEqual(12);
+    const d = WORKSHOP_LEVELS.map((l) => l.difficulty);
+    for (let i = 1; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1]);
+    const ranks = WORKSHOP_LEVELS.map(requiredRank);
+    for (let i = 1; i < ranks.length; i++) expect(ranks[i]).toBeGreaterThanOrEqual(ranks[i - 1]);
+    expect(ranks[0]).toBe(WORKSHOP_TRACK.rank);
+    const uses = (pred: (l: LevelDef) => boolean) => WORKSHOP_LEVELS.filter(pred).length;
+    for (const tool of ['jigsaw', 'chisel', 'glue'] as const) {
+      expect(uses((l) => !!l.tools?.includes(tool))).toBeGreaterThanOrEqual(2);
+      expect(uses((l) => l.solution.some((s) => s.type === tool))).toBeGreaterThanOrEqual(2);
+    }
+    expect(uses((l) => !!l.grain)).toBeGreaterThanOrEqual(2);
+    expect(uses((l) => !!l.knots?.length)).toBeGreaterThanOrEqual(2);
+    expect(uses((l) => !!l.flippable && l.solution.some((s) => s.type === 'move' && s.flip))).toBeGreaterThanOrEqual(2);
+    expect(uses((l) => !!l.extraPlanks?.length)).toBeGreaterThanOrEqual(2);
+    for (const l of WORKSHOP_LEVELS) {
+      expect(!!(l.tools?.length || l.grain || l.knots || l.flippable || l.extraPlanks), l.id).toBe(true);
+      // Solutions only use tools the level offers.
+      for (const s of l.solution) if (s.type === 'jigsaw' || s.type === 'chisel' || s.type === 'glue') expect(l.tools).toContain(s.type);
+    }
+    // Tools stay out of the campaign and log tracks.
+    for (const l of [...LEVELS, ...LOG_LEVELS]) {
+      expect(l.tools ?? [], l.id).toEqual([]);
+      expect(l.extraPlanks ?? [], l.id).toEqual([]);
+      expect(l.grain ?? l.knots ?? l.flippable).toBeUndefined();
+    }
+  });
+
+  it('workshop track unlocks in order at the right workshop rank', () => {
+    const none = () => false;
+    const [first, second] = WORKSHOP_LEVELS;
+    expect(workshopUnlocked(LEVELS[0].id, 1, none)).toBeUndefined();
+    expect(workshopUnlocked(first.id, WORKSHOP_TRACK.rank - 1, none)).toBe(false);
+    expect(workshopUnlocked(first.id, WORKSHOP_TRACK.rank, none)).toBe(true);
+    expect(workshopUnlocked(second.id, WORKSHOP_TRACK.rank, none)).toBe(false);
+    expect(workshopUnlocked(second.id, WORKSHOP_TRACK.rank, (id) => id === first.id)).toBe(true);
+    const glue = WORKSHOP_LEVELS.find((l) => l.tools?.includes('glue'))!;
+    const all = () => true;
+    expect(workshopUnlocked(glue.id, TOOL_INFO.glue.rank - 1, (id) => id !== glue.id)).toBe(false);
+    expect(workshopUnlocked(glue.id, TOOL_INFO.glue.rank, (id) => id !== glue.id)).toBe(true);
+    expect(workshopUnlocked(glue.id, 1, all)).toBe(true); // completed stays open
+  });
+
   it('keeps the coached tutorial levels first', () => {
     expect(LEVELS.slice(0, 3).map((l) => l.coach)).toEqual(['cut', 'move', 'rotate']);
     expect(LEVELS.slice(3).every((l) => !l.coach)).toBe(true);
@@ -62,20 +110,22 @@ describe('campaign', () => {
 
 describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level) => {
   it('fits on the board and does not start overlapping the target', () => {
-    for (const poly of [level.plank.shape, ...level.target]) {
+    for (const poly of [...planks(level), ...level.target]) {
       const b = bounds(poly);
       expect(b.minX).toBeGreaterThanOrEqual(0);
       expect(b.minY).toBeGreaterThanOrEqual(0);
       expect(b.maxX).toBeLessThanOrEqual(BOARD.width);
       expect(b.maxY).toBeLessThanOrEqual(BOARD.height);
     }
-    const overlap = regionsArea(intersect(toPC(level.plank.shape), multiToPC(level.target)));
+    const overlap = regionsArea(intersect(multiToPC(planks(level)), multiToPC(level.target)));
     expect(overlap).toBeLessThan(1e-9);
+    // Planks don't overlap each other.
+    expect(regionsArea(unionAll(planks(level)))).toBeCloseTo(plankArea(level), 9);
   });
 
   it('has enough material for the target', () => {
     const targetArea = regionsArea(unionAll(level.target));
-    expect(area(level.plank.shape)).toBeGreaterThanOrEqual(targetArea - 1e-9);
+    expect(plankArea(level)).toBeGreaterThanOrEqual(targetArea - 1e-9);
   });
 
   it('is solved by its intended solution at par, using the gameplay rules', () => {
@@ -86,12 +136,12 @@ describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level
     expect(run.report.solved).toBe(true);
     // Material is conserved by every cut.
     const total = run.pieces.reduce((s, p) => s + area(p.shape), 0);
-    expect(total).toBeCloseTo(area(level.plank.shape), 9);
+    expect(total).toBeCloseTo(plankArea(level), 9);
     // The assembly matches essentially exactly, not just within tolerance.
     expect(run.report.missingArea).toBeLessThan(1e-6);
     expect(run.report.extraArea).toBeLessThan(1e-6);
     expect(run.report.overlapArea).toBeLessThan(1e-6);
-    const result = scoreLevel(run.report, run.cuts, level.parCuts, area(level.plank.shape));
+    const result = scoreLevel(run.report, run.cuts, level.parCuts, plankArea(level));
     expect(result?.stars).toBe(3);
   });
 

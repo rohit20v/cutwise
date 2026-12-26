@@ -6,6 +6,7 @@ import {
   pitchClass,
   progression,
   SCALE_PCS,
+  stemOf,
   TRACKS,
   type TrackId,
 } from '../../src/game/audio/music';
@@ -104,6 +105,15 @@ describe.each(IDS)('%s composition', (id) => {
       max = Math.max(max, notes.filter((o) => o.time <= t && o.time + o.duration > t).length);
     }
     expect(max).toBeLessThanOrEqual(id === 'sawdust' ? 8 : 10);
+  });
+
+  it('splits into base and lead stems covering every note exactly once', () => {
+    const lead = notes.filter((n) => stemOf(n.voice) === 'lead');
+    const base = notes.filter((n) => stemOf(n.voice) === 'base');
+    expect(lead.length + base.length).toBe(notes.length);
+    expect(lead.length).toBeGreaterThan(20);
+    expect(lead.every((n) => n.voice === 'lead' || n.voice === 'kalimba')).toBe(true);
+    expect(base.some((n) => n.voice === 'lead' || n.voice === 'kalimba')).toBe(false);
   });
 
   it('is deterministic', () => {

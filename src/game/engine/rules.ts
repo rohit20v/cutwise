@@ -8,19 +8,24 @@
  *  - every piece is provably a rigid motion of a part of the original plank.
  */
 import { area, centroid } from '../geometry/area';
+import { intersect, multiToPC, regionsArea, toPC } from '../geometry/boolean';
 import { linePolygonChords } from '../geometry/intersections';
-import { dist, normalizeOrientation, pointInPolygon, pointOnBoundary, roundPoint } from '../geometry/polygon';
-import { splitPolygonByLine, type SplitFailure } from '../geometry/splitting';
+import { chiselNotch, mergePolygons, sharedBoundaryLength, type MergeFailure, type NotchFailure } from '../geometry/joinery';
+import { dist, normalizeOrientation, pointInPolygon, pointOnBoundary, pointStrictlyInside, roundPoint } from '../geometry/polygon';
+import { splitPolygonByPolyline, type PolylineSplitFailure } from '../geometry/polyline';
+import { splitPolygonByLine } from '../geometry/splitting';
 import {
   applyTransform,
   cosSinDeg,
   IDENTITY,
   invertPoint,
   normalizeDeg,
+  relativePoint,
   transformPolygon,
   type Transform,
 } from '../geometry/transforms';
 import type { Point, Polygon } from '../geometry/types';
+import { validateAssembly, type AssemblyReport, type ValidationIssue } from '../geometry/validation';
 import type { LevelDef, Material } from '../levels/levelTypes';
 
 export interface Piece {
@@ -29,6 +34,8 @@ export interface Piece {
   shape: Polygon;
   transform: Transform;
   material: Material;
+  /** Whole knot outlines (same frame as `shape`) that overlap this piece. Drawn clipped to it. */
+  knots?: Polygon[];
 }
 
 export const CUT_RULES = {
@@ -42,17 +49,37 @@ export const CUT_RULES = {
   minPieceArea: 0.04,
   /** Saw kerf. Zero keeps puzzles exact; the geometry engine supports > 0. */
   kerf: 0,
+  /** Jigsaw paths are simplified to at most this many points. */
+  maxPathPoints: 24,
+  /** Chisel notch side and its snapping step along the edge (units). */
+  notchSize: 0.5,
+  /** Glue needs the pieces' edges to touch along at least this length (units). */
+  minGlueContact: 0.25,
 } as const;
 
+/** Knots (whole outlines) that overlap `shape`; undefined when none. */
+function knotsOn(knots: readonly Polygon[] | undefined, shape: Polygon): Polygon[] | undefined {
+  const on = knots?.filter((k) => regionsArea(intersect(toPC(k), toPC(shape))) > 1e-9);
+  return on?.length ? on : undefined;
+}
+
+/** A new piece cut from `parent`: same placement, material and (overlapping) knots. */
+function offspring(parent: Piece, id: string, shape: Polygon): Piece {
+  const child: Piece = { id, shape, transform: { ...parent.transform }, material: parent.material };
+  const knots = knotsOn(parent.knots, shape);
+  if (knots) child.knots = knots;
+  return child;
+}
+
+/** One piece per plank: `p0` for the main plank, then `p1`, `p2`… for extra planks. */
 export function createInitialPieces(level: LevelDef): Piece[] {
-  return [
-    {
-      id: 'p0',
-      shape: normalizeOrientation(level.plank.shape.map((p) => roundPoint(p))),
-      transform: { ...IDENTITY },
-      material: level.plank.material,
-    },
-  ];
+  return [level.plank, ...(level.extraPlanks ?? [])].map((plank, i) => {
+    const shape = normalizeOrientation(plank.shape.map((p) => roundPoint(p)));
+    const piece: Piece = { id: `p${i}`, shape, transform: { ...IDENTITY }, material: plank.material };
+    const knots = knotsOn(level.knots, shape);
+    if (knots) piece.knots = knots;
+    return piece;
+  });
 }
 
 export function worldPolygon(piece: Piece, transform: Transform = piece.transform): Polygon {
@@ -85,7 +112,15 @@ export function pieceRadius(piece: Piece): number {
 // Cutting
 // ---------------------------------------------------------------------------------------
 
-export type CutRejection = 'too-short' | 'missed' | 'not-across' | SplitFailure;
+/** Why a saw, jigsaw, chisel or glue action was refused. */
+export type CutRejection =
+  | 'too-short'
+  | 'missed'
+  | 'not-across'
+  | PolylineSplitFailure
+  | NotchFailure
+  | MergeFailure
+  | 'same-piece';
 
 export interface CutOptions {
   /** How far (units) the stroke may stop short of an edge and still count as crossing. */
@@ -180,7 +215,7 @@ export function cutPieces(
     for (const shape of res.pieces) {
       const id = nextId();
       newPieceIds.push(id);
-      out.push({ id, shape, transform: { ...piece.transform }, material: piece.material });
+      out.push(offspring(piece, id, shape));
     }
   }
 
@@ -200,7 +235,255 @@ export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
   sliver: 'Too close to the edge, that would leave a sliver',
   'area-mismatch': 'That cut didn’t divide cleanly, try again',
   'invalid-geometry': 'That cut didn’t divide cleanly, try again',
+  'self-intersecting': 'That path crosses itself',
+  'no-edge': 'Tap right on an edge to chisel a notch',
+  'edge-too-short': 'That edge is too short for a notch',
+  overlapping: 'Those pieces overlap, they can’t be glued',
+  hole: 'Gluing those would leave a hole',
+  'not-touching': 'Glue needs two pieces with touching edges',
+  'same-piece': 'Tap a second piece to glue to',
 };
+
+// ---------------------------------------------------------------------------------------
+// Jigsaw (freeform cuts)
+// ---------------------------------------------------------------------------------------
+
+/** Plank-frame path of `piece` for a world path (rounded like saw strokes). */
+function localPath(piece: Piece, path: readonly Point[]): Point[] {
+  return path.map((p) => roundPoint(invertPoint(piece.transform, p), 1e-6));
+}
+
+/** Interior chords of segment ab of a polyline, clipped to the segment (parameters 0..1). */
+function segmentChords(shape: Polygon, a: Point, b: Point): { t0: number; t1: number }[] {
+  return linePolygonChords(shape, a, b).filter((c) => c.t1 > 1e-9 && c.t0 < 1 - 1e-9);
+}
+
+function pathTouches(shape: Polygon, pts: readonly Point[]): boolean {
+  for (let i = 0; i + 1 < pts.length; i++) if (segmentChords(shape, pts[i], pts[i + 1]).length) return true;
+  return false;
+}
+
+/**
+ * The part of a (plank-frame) path that crosses the piece: from where it first enters to where
+ * it last leaves. The path may stop up to `reach` short of the edge at either end. Null when
+ * it starts or ends inside the piece (doesn't cross it).
+ */
+function crossingSpan(shape: Polygon, pts: readonly Point[], reach: number): Point[] | null {
+  const n = pts.length;
+  const at = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  let first = -1;
+  let entry: Point | null = null;
+  for (let i = 0; i + 1 < n && first < 0; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const c = segmentChords(shape, a, b)[0];
+    if (!c) continue;
+    first = i;
+    const lo = i === 0 ? -reach / dist(a, b) : 0;
+    if (c.t0 >= lo - 1e-9) entry = at(a, b, Math.max(lo, c.t0));
+  }
+  let last = -1;
+  let exit: Point | null = null;
+  for (let i = n - 2; i >= 0 && last < 0; i--) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const cs = segmentChords(shape, a, b);
+    const c = cs[cs.length - 1];
+    if (!c) continue;
+    last = i;
+    const hi = i === n - 2 ? 1 + reach / dist(a, b) : 1;
+    if (c.t1 <= hi + 1e-9) exit = at(a, b, Math.min(hi, c.t1));
+  }
+  if (!entry || !exit) return null;
+  return [entry, ...pts.slice(first + 1, last + 1), exit].map((p) => roundPoint(p, 1e-6));
+}
+
+/** Topmost piece a (world) path touches, with its plank-frame path. */
+function topTouched(pieces: readonly Piece[], path: readonly Point[]): { piece: Piece; local: Point[] } | null {
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const local = localPath(pieces[i], path);
+    if (pathTouches(pieces[i].shape, local)) return { piece: pieces[i], local };
+  }
+  return null;
+}
+
+/**
+ * Jigsaw: splits the topmost piece the path crosses along the path (straight beyond its ends).
+ * Counts as one cut. The path must enter and leave the piece (within `extension`).
+ */
+export function jigsawPieces(
+  pieces: readonly Piece[],
+  path: readonly Point[],
+  nextId: () => string,
+  options: { extension?: number } = {},
+): CutOutcome {
+  if (path.length < 2) return { ok: false, reason: 'too-short' };
+  let length = 0;
+  for (let i = 1; i < path.length; i++) length += dist(path[i - 1], path[i]);
+  if (length < CUT_RULES.minStroke) return { ok: false, reason: 'too-short' };
+  const hit = topTouched(pieces, path);
+  if (!hit) return { ok: false, reason: 'missed' };
+  const { piece } = hit;
+  const span = crossingSpan(piece.shape, hit.local, options.extension ?? CUT_RULES.strokeExtension);
+  if (!span) return { ok: false, reason: 'not-across' };
+  const res = splitPolygonByPolyline(piece.shape, span, { minArea: CUT_RULES.minPieceArea });
+  if (!res.ok) return { ok: false, reason: res.reason };
+  const newPieceIds: string[] = [];
+  const children = res.pieces.map((shape) => {
+    const id = nextId();
+    newPieceIds.push(id);
+    return offspring(piece, id, shape);
+  });
+  const sourceChords: [Point, Point][] = [];
+  for (let i = 0; i + 1 < span.length; i++) sourceChords.push([span[i], span[i + 1]]);
+  return {
+    ok: true,
+    pieces: pieces.flatMap((p) => (p === piece ? children : [p])),
+    cuts: 1,
+    splitPieceIds: [piece.id],
+    newPieceIds,
+    chords: sourceChords.map(([a, b]) => [applyTransform(piece.transform, a), applyTransform(piece.transform, b)]),
+    sourceChords,
+  };
+}
+
+/** Locks a jigsaw path's entry and exit onto nearby vertices / grid marks of the topmost piece it crosses. */
+export function snapJigsawPath(pieces: readonly Piece[], path: readonly Point[], radius: number): Point[] {
+  const hit = path.length >= 2 ? topTouched(pieces, path) : null;
+  const span = hit && crossingSpan(hit.piece.shape, hit.local, radius);
+  if (!hit || !span) return [...path];
+  const cands = cutSnapCandidates(hit.piece.shape);
+  const lock = (q: Point): Point => {
+    let best = q;
+    let bestScore = Infinity;
+    for (const c of cands) {
+      const d = dist(c.p, q);
+      const score = c.vertex ? d * 0.8 : d;
+      if (d <= (c.vertex ? radius : radius * 0.75) && score < bestScore) {
+        bestScore = score;
+        best = c.p;
+      }
+    }
+    return best;
+  };
+  span[0] = lock(span[0]);
+  span[span.length - 1] = lock(span[span.length - 1]);
+  return span.map((p) => applyTransform(hit.piece.transform, p));
+}
+
+// ---------------------------------------------------------------------------------------
+// Chisel and glue
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Chisel: removes an edge-aligned notch (CUT_RULES.notchSize square) at the edge of the topmost
+ * piece near world point `at` (within `radius`). The chiselled wood becomes an offcut piece.
+ * Counts as one cut.
+ */
+export function chiselPieces(pieces: readonly Piece[], at: Point, radius: number, nextId: () => string): CutOutcome {
+  let failure: CutRejection = 'missed';
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const piece = pieces[i];
+    const local = roundPoint(invertPoint(piece.transform, at), 1e-6);
+    const res = chiselNotch(piece.shape, local, {
+      size: CUT_RULES.notchSize,
+      grid: CUT_RULES.notchSize,
+      radius,
+      minArea: CUT_RULES.minPieceArea,
+    });
+    if (!res.ok) {
+      // Keep looking below only when the tap wasn't near this piece at all.
+      if (res.reason === 'no-edge' && !pointStrictlyInside(local, piece.shape)) continue;
+      failure = res.reason;
+      break;
+    }
+    const newPieceIds: string[] = [];
+    const children = [...res.remainder, ...res.offcuts].map((shape) => {
+      const id = nextId();
+      newPieceIds.push(id);
+      return offspring(piece, id, shape);
+    });
+    const [e0, e1, e2, e3] = res.square;
+    const sourceChords: [Point, Point][] = [
+      [e1, e2],
+      [e2, e3],
+      [e3, e0],
+    ];
+    return {
+      ok: true,
+      pieces: pieces.flatMap((p) => (p === piece ? children : [p])),
+      cuts: 1,
+      splitPieceIds: [piece.id],
+      newPieceIds,
+      chords: sourceChords.map(([a, b]) => [applyTransform(piece.transform, a), applyTransform(piece.transform, b)]),
+      sourceChords,
+    };
+  }
+  return { ok: false, reason: failure };
+}
+
+export type GlueOutcome = { ok: true; pieces: Piece[]; mergedId: string } | { ok: false; reason: CutRejection };
+
+/**
+ * Glue: joins piece `bId` onto piece `aId` (edges touching along ≥ CUT_RULES.minGlueContact, no
+ * overlap, no hole). The result lives in A's frame and keeps A's placement, material and texture;
+ * B's shape and knots are mapped into A's frame. Takes A's place in the stack. Costs no cuts.
+ */
+export function gluePieces(pieces: readonly Piece[], aId: string, bId: string, nextId: () => string): GlueOutcome {
+  if (aId === bId) return { ok: false, reason: 'same-piece' };
+  const a = pieces.find((p) => p.id === aId);
+  const b = pieces.find((p) => p.id === bId);
+  if (!a || !b) return { ok: false, reason: 'missed' };
+  if (sharedBoundaryLength(worldPolygon(a), worldPolygon(b)) < CUT_RULES.minGlueContact) return { ok: false, reason: 'not-touching' };
+  const toA = (poly: Polygon) => normalizeOrientation(poly.map((p) => roundPoint(relativePoint(a.transform, b.transform, p))));
+  const res = mergePolygons(a.shape, toA(b.shape));
+  if (!res.ok) return { ok: false, reason: res.reason };
+  const merged: Piece = { id: nextId(), shape: res.shape, transform: { ...a.transform }, material: a.material };
+  const knots = [...(a.knots ?? []), ...(b.knots ?? []).map(toA)];
+  if (knots.length) merged.knots = knots;
+  return { ok: true, pieces: pieces.filter((p) => p !== b).map((p) => (p === a ? merged : p)), mergedId: merged.id };
+}
+
+// ---------------------------------------------------------------------------------------
+// Workshop validation (geometry + grain + knots)
+// ---------------------------------------------------------------------------------------
+
+/** Rotation keeps the plank's (x-axis) grain running the required way. */
+export function grainAligned(rot: number, grain: 'horizontal' | 'vertical'): boolean {
+  const r = normalizeDeg(rot) % 180;
+  const off = grain === 'horizontal' ? Math.min(r, 180 - r) : Math.abs(r - 90);
+  return off < 1e-6;
+}
+
+/** Area of the piece's knots (clipped to the piece) that lies inside the target, world units². */
+function knotAreaShowing(piece: Piece, targetPC: ReturnType<typeof multiToPC>): number {
+  let total = 0;
+  const shape = toPC(worldPolygon(piece));
+  for (const k of piece.knots ?? []) {
+    const onPiece = intersect(toPC(transformPolygon(piece.transform, k)), shape);
+    if (onPiece.length) total += regionsArea(intersect(multiToPC(onPiece.map((r) => r.outer)), targetPC));
+  }
+  return total;
+}
+
+/** Full level validation: the assembly must match the target, with the grain and knot rules. */
+export function validateLevel(level: LevelDef, pieces: readonly Piece[]): AssemblyReport {
+  const report = validateAssembly(
+    pieces.map((p) => worldPolygon(p)),
+    level.target,
+    level.validation,
+  );
+  if (report.issues.includes('error')) return report;
+  const used = report.usedPieces.map((i) => pieces[i]);
+  const issues: ValidationIssue[] = [];
+  const grain = level.grain;
+  if (grain && used.some((p) => !grainAligned(p.transform.rot, grain))) issues.push('grain');
+  if (used.some((p) => p.knots)) {
+    const targetPC = multiToPC(level.target);
+    if (used.some((p) => knotAreaShowing(p, targetPC) > 1e-4)) issues.push('knot');
+  }
+  return issues.length ? { ...report, solved: false, issues: [...report.issues, ...issues] } : report;
+}
 
 // ---------------------------------------------------------------------------------------
 // Cut snapping
@@ -362,20 +645,27 @@ export function snapPlacement(
     }
   }
   if (!best) return { transform, snapped: false };
-  return { transform: { rot: transform.rot, tx: transform.tx + best.dx, ty: transform.ty + best.dy }, snapped: true };
+  return { transform: { ...transform, tx: transform.tx + best.dx, ty: transform.ty + best.dy }, snapped: true };
 }
 
-/** Transform that rotates the piece to `rot` and puts plank-frame point `anchor` on world point `to`. */
-export function placeByAnchor(rot: number, anchor: Point, to: Point): Transform {
+/**
+ * Transform that (optionally flips and) rotates the piece to `rot` and puts plank-frame point
+ * `anchor` on world point `to`.
+ */
+export function placeByAnchor(rot: number, anchor: Point, to: Point, flip = false): Transform {
   const r = normalizeDeg(rot);
   const [c, s] = cosSinDeg(r);
-  return { rot: r, tx: to[0] - (anchor[0] * c - anchor[1] * s), ty: to[1] - (anchor[0] * s + anchor[1] * c) };
+  const x = flip ? -anchor[0] : anchor[0];
+  const t: Transform = { rot: r, tx: to[0] - (x * c - anchor[1] * s), ty: to[1] - (x * s + anchor[1] * c) };
+  if (flip) t.flip = true;
+  return t;
 }
 
 export function findPieceByPlankPoint(pieces: readonly Piece[], p: Point): Piece | undefined {
   return pieces.find((pc) => pointInPolygon(p, pc.shape) && !pointOnBoundary(p, pc.shape));
 }
 
+/** Total wood on the bench at the start (all planks). */
 export function plankArea(level: LevelDef): number {
-  return area(level.plank.shape);
+  return [level.plank, ...(level.extraPlanks ?? [])].reduce((s, p) => s + area(p.shape), 0);
 }

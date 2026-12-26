@@ -818,6 +818,10 @@ button:disabled {
   background: var(--bg-2);
 }
 
+.toolbar__btn[hidden] {
+  display: none;
+}
+
 .toolbar__btn:disabled {
   opacity: 0.32;
 }

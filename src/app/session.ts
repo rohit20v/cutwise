@@ -34,6 +34,7 @@ export interface GameSession {
 /** What a level start needs: the level, its display label and the session around it. */
 export interface GameStart {
   level: LevelDef;
+  /** Eyebrow above the level name, e.g. "Level 12", "Commission 4", "Round 3". */
   label: string;
   session: GameSession;
 }
@@ -59,7 +60,7 @@ export function campaignStart(levelId: string, nav: { play: (id: string) => void
   const next = nextLevel(levelId);
   return {
     level,
-    label: levelLabel(levelId),
+    label: `Level ${levelLabel(levelId)}`,
     session: {
       mode: 'campaign',
       complete: (engine) => {

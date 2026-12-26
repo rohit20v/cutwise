@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../../src/game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../src/game/engine/ReplayPlayer';
-import { findPieceByPlankPoint, placeByAnchor, worldPolygon } from '../../src/game/engine/rules';
+import { findPieceByPlankPoint, hitTestPieces, placeByAnchor, worldPolygon } from '../../src/game/engine/rules';
+import { SOLUTION_TAP_RADIUS } from '../../src/game/engine/solutionRunner';
 import { ALL_LEVELS, LEVELS, getLevel } from '../../src/game/levels/levelRegistry';
 import type { LevelDef } from '../../src/game/levels/levelTypes';
 
@@ -10,9 +11,12 @@ function playSolution(level: LevelDef): GameEngine {
   const e = new GameEngine(level);
   for (const s of level.solution) {
     if (s.type === 'cut') e.tryCut(s.from, s.to);
+    else if (s.type === 'jigsaw') e.tryJigsaw(s.path);
+    else if (s.type === 'chisel') e.tryChisel(s.at, SOLUTION_TAP_RADIUS);
+    else if (s.type === 'glue') e.tryGlue(hitTestPieces(e.pieces, s.a)!.id, hitTestPieces(e.pieces, s.b)!.id);
     else {
       const p = findPieceByPlankPoint(e.pieces, s.pick)!;
-      e.commitTransform(p.id, placeByAnchor(s.rotate ?? 0, s.anchor, s.to), 0, { snapRotation: false });
+      e.commitTransform(p.id, placeByAnchor(s.rotate ?? 0, s.anchor, s.to, s.flip), 0, { snapRotation: false });
     }
   }
   return e;

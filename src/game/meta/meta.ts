@@ -1,9 +1,13 @@
 /**
  * Meta-progression API (wood chips, XP/rank, streaks, achievements).
- * CONTRACT used by GameScreen sessions, modes and the workshop UI. The meta agent implements it;
- * the signatures here are fixed.
+ * CONTRACT used by GameScreen sessions, modes and the workshop UI; the signatures here are fixed.
+ * Reward rules live in rewards.ts (pure), the shop in shop.ts, state in state.ts.
  */
 import type { LevelResult } from '../engine/scoring';
+import { progress } from '../progression/ProgressManager';
+import { rankForXp } from './rank';
+import { applyCompletion } from './rewards';
+import { buy, equip, type BuyResult } from './shop';
 
 export type PlayMode = 'campaign' | 'commission' | 'timeattack' | 'rush' | 'custom';
 
@@ -39,12 +43,38 @@ export interface Rewards {
   achievements: Achievement[];
 }
 
+/** Local calendar date, YYYY-MM-DD. */
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Record a completion and grant rewards. */
-export function onLevelComplete(_ctx: CompletionContext): Rewards {
-  return { chips: 0, xp: 0, rankUp: null, streak: 0, streakBonus: 0, achievements: [] };
+export function onLevelComplete(ctx: CompletionContext): Rewards {
+  const { meta, rewards } = applyCompletion(progress.meta, ctx, today());
+  if (meta !== progress.meta) progress.setMeta(meta);
+  return rewards;
+}
+
+/** Consecutive 3-star completions so far. */
+export function currentStreak(): number {
+  return progress.meta.streak;
 }
 
 /** Current workshop rank (1-based). Gates tools and tracks. */
 export function currentRank(): number {
-  return 1;
+  return rankForXp(progress.meta.xp);
+}
+
+/** Buy (and equip) a shop item with chips. */
+export function buyItem(id: string): BuyResult {
+  const r = buy(progress.meta, id, today());
+  if (r.ok) progress.setMeta(r.meta);
+  return r;
+}
+
+/** Equip an owned item. */
+export function equipItem(id: string): void {
+  const next = equip(progress.meta, id);
+  if (next !== progress.meta) progress.setMeta(next);
 }

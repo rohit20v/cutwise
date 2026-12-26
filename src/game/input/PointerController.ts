@@ -2,6 +2,8 @@
  * Unified mouse/touch/pen input via Pointer Events.
  *
  * Saw tool:   press → drag → release executes a straight cut (live, snapped preview).
+ * Jigsaw:     press → draw → release cuts along the drawn path (simplified, ends snapped).
+ * Chisel:     tap an edge to cut a notch.   Glue: tap two touching pieces.
  * Move tool:  one finger drags a piece; the round handle rotates it (15° ratchet);
  *             two fingers rotate + move together; double-tap turns a piece 90°.
  *
@@ -9,7 +11,8 @@
  * React renders.
  */
 import type { GameEngine } from '../engine/GameEngine';
-import { hitTestPieces, snapAngle, snapCutLine, worldCentroid } from '../engine/rules';
+import { hitTestPieces, snapAngle, snapCutLine, snapJigsawPath, worldCentroid, type CutOutcome } from '../engine/rules';
+import { simplifyPath } from '../geometry/polyline';
 import { dist } from '../geometry/polygon';
 import { rotateAbout, translateTransform, type Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
@@ -21,10 +24,13 @@ const SNAP_PX = 18;
 const CUT_SNAP_PX = 16;
 const TAP_SLOP_PX = 8;
 const DOUBLE_TAP_MS = 320;
+/** Jigsaw: minimum spacing (units) between recorded path points. */
+const PATH_STEP = 0.06;
 
 type Gesture =
   | { kind: 'none' }
   | { kind: 'cut'; pointerId: number; start: Point; last: Point; lastTime: number; speed: number }
+  | { kind: 'path'; pointerId: number; pts: Point[]; last: Point; lastTime: number; speed: number }
   | { kind: 'drag'; pointerId: number; id: string; start: Point; startT: Transform; moved: boolean; startClient: Point }
   | { kind: 'rotate'; pointerId: number; id: string; startAngle: number; startT: Transform; pivot: Point; lastStep: number }
   | { kind: 'pinch'; id: string; ids: [number, number]; startT: Transform; startMid: Point; startAngle: number };
@@ -115,11 +121,27 @@ export class PointerController {
     }
     if (g.kind !== 'none') return;
 
-    if (this.engine.tool === 'saw') {
-      this.gesture = { kind: 'cut', pointerId: e.pointerId, start: p, last: p, lastTime: performance.now(), speed: 0 };
+    const tool = this.engine.tool;
+    if (tool === 'saw' || tool === 'jigsaw') {
+      const now = performance.now();
+      if (tool === 'saw') {
+        this.gesture = { kind: 'cut', pointerId: e.pointerId, start: p, last: p, lastTime: now, speed: 0 };
+        this.engine.setCutPreview({ a: p, b: p, locked: [] });
+      } else {
+        const pts: Point[] = [p];
+        this.gesture = { kind: 'path', pointerId: e.pointerId, pts, last: p, lastTime: now, speed: 0 };
+        this.engine.setCutPreview({ a: p, b: p, locked: [], path: pts });
+      }
       this.renderer.pointer = p;
-      this.engine.setCutPreview({ a: p, b: p, locked: [] });
       audio.sawStart();
+      return;
+    }
+    if (tool === 'chisel') {
+      this.feedback(this.engine.tryChisel(p, Math.max(0.2, this.renderer.px(CUT_SNAP_PX))), 'chisel');
+      return;
+    }
+    if (tool === 'glue') {
+      this.glueTap(p);
       return;
     }
 
@@ -186,6 +208,21 @@ export class PointerController {
       return;
     }
 
+    if (g.kind === 'path' && e.pointerId === g.pointerId) {
+      const now = performance.now();
+      const v = dist(p, g.last) / (Math.max(1, now - g.lastTime) / 1000);
+      g.speed = g.speed * 0.8 + v * 0.2;
+      g.last = p;
+      g.lastTime = now;
+      this.renderer.pointer = p;
+      if (dist(p, g.pts[g.pts.length - 1]) >= PATH_STEP) g.pts.push(p);
+      this.engine.setCutPreview({ a: g.pts[0], b: p, locked: [], path: g.pts });
+      const over = !!hitTestPieces(this.engine.pieces, p);
+      audio.sawUpdate(Math.min(1, g.speed / 25), over);
+      if (over && v > 2 && Math.random() < 0.4) this.renderer.emitDust(p, 1);
+      return;
+    }
+
     if (g.kind === 'drag' && e.pointerId === g.pointerId) {
       if (!g.moved && dist([e.clientX, e.clientY], g.startClient) < TAP_SLOP_PX) return;
       if (!g.moved) {
@@ -235,15 +272,20 @@ export class PointerController {
       const snapped = this.opts.snapping()
         ? snapCutLine(this.engine.pieces, g.start, end, this.renderer.px(CUT_SNAP_PX))
         : { a: g.start, b: end, locked: [] };
-      const res = this.engine.tryCut(snapped.a, snapped.b, Math.max(0.15, this.renderer.px(CUT_SNAP_PX)));
-      if (res.ok) {
-        audio.play('cut');
-        haptics.impact('medium');
-      } else if (res.reason !== 'too-short') {
-        audio.play('reject');
-        haptics.notify('warning');
-      }
+      this.feedback(this.engine.tryCut(snapped.a, snapped.b, Math.max(0.15, this.renderer.px(CUT_SNAP_PX))), 'cut');
       this.gesture = { kind: 'none' };
+      return;
+    }
+
+    if (g.kind === 'path' && e.pointerId === g.pointerId) {
+      audio.sawStop();
+      this.renderer.pointer = null;
+      this.gesture = { kind: 'none' };
+      g.pts.push(this.pos(e));
+      const r = this.renderer.px(CUT_SNAP_PX);
+      let path = simplifyPath(g.pts);
+      if (this.opts.snapping()) path = snapJigsawPath(this.engine.pieces, path, r);
+      this.feedback(this.engine.tryJigsaw(path, Math.max(0.15, r)), 'jigsaw');
       return;
     }
 
@@ -287,6 +329,42 @@ export class PointerController {
       this.engine.commitTransform(g.id, t, snapR);
     }
   };
+
+  private feedback(res: CutOutcome, sound: 'cut' | 'jigsaw' | 'chisel') {
+    if (res.ok) {
+      audio.play(sound);
+      haptics.impact('medium');
+    } else if (res.reason !== 'too-short') {
+      audio.play('reject');
+      haptics.notify('warning');
+    }
+  }
+
+  /** Glue tool: the first tap picks a piece, a tap on a second piece glues it on. */
+  private glueTap(p: Point) {
+    const e = this.engine;
+    const hit = hitTestPieces(e.pieces, p, this.renderer.px(6));
+    const first = e.selectedId;
+    if (!hit || hit.id === first) {
+      e.select(null);
+      return;
+    }
+    if (!first) {
+      e.select(hit.id);
+      e.say('Now tap a piece touching it');
+      audio.play('pickup');
+      return;
+    }
+    const res = e.tryGlue(first, hit.id);
+    if (res.ok) {
+      audio.play('glue');
+      haptics.impact('medium');
+    } else {
+      e.select(null);
+      audio.play('reject');
+      haptics.notify('warning');
+    }
+  }
 
   private onCancel = (e: PointerEvent) => {
     this.pointers.delete(e.pointerId);

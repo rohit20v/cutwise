@@ -4,8 +4,10 @@
  * game code.
  */
 import type { LevelResult } from '../engine/scoring';
-import { ALL_LEVELS, LEVELS, LOG_LEVELS } from '../levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, LOG_LEVELS, workshopUnlocked } from '../levels/levelRegistry';
+import { rankForXp } from '../meta/rank';
 import { LOG_TRACK } from '../levels/levelTypes';
+import { emptyMeta, sanitizeMeta, type MetaState } from '../meta/state';
 
 export interface KeyValueStore {
   get(key: string): string | null;
@@ -83,6 +85,8 @@ export interface ProgressData {
   version: 1;
   levels: Record<string, LevelProgress>;
   settings: Settings;
+  /** Wood chips, XP, streaks, achievements and cosmetics (see game/meta). */
+  meta: MetaState;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -101,7 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
 const KEY = 'cutwise.progress.v1';
 
 function emptyData(): ProgressData {
-  return { version: 1, levels: {}, settings: { ...DEFAULT_SETTINGS } };
+  return { version: 1, levels: {}, settings: { ...DEFAULT_SETTINGS }, meta: emptyMeta() };
 }
 
 export function emptyLevelProgress(): LevelProgress {
@@ -174,7 +178,8 @@ export function sanitizeData(parsed: unknown): ProgressData {
       if (lp) levels[id] = lp;
     }
   }
-  return { version: 1, levels, settings: sanitizeSettings(own(parsed, 'settings')) };
+  const completed = Object.keys(levels).filter((id) => levels[id].completed);
+  return { version: 1, levels, settings: sanitizeSettings(own(parsed, 'settings')), meta: sanitizeMeta(own(parsed, 'meta'), completed) };
 }
 
 export class ProgressManager {
@@ -233,6 +238,16 @@ export class ProgressManager {
     return this.data.settings;
   }
 
+  get meta(): MetaState {
+    return this.data.meta;
+  }
+
+  /** Replace the meta section (callers pass a fresh object; see game/meta). */
+  setMeta(meta: MetaState) {
+    this.data.meta = meta;
+    this.save();
+  }
+
   level(id: string): LevelProgress {
     const lp = this.data.levels[id];
     return lp ? { ...emptyLevelProgress(), ...lp, underPar: lp.underPar === true } : emptyLevelProgress();
@@ -240,6 +255,8 @@ export class ProgressManager {
 
   isUnlocked(id: string): boolean {
     if (this.level(id).completed) return true;
+    const workshop = workshopUnlocked(id, rankForXp(this.meta.xp), (l) => this.level(l).completed);
+    if (workshop !== undefined) return workshop;
     const i = LEVELS.findIndex((l) => l.id === id);
     if (i >= 0) return i === 0 || this.level(LEVELS[i - 1].id).completed;
     const j = LOG_LEVELS.findIndex((l) => l.id === id);
