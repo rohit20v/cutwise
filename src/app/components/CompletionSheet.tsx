@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { audio } from '../../game/audio/AudioManager';
+import type { Attempt, BoostSummary } from '../../game/boosters/attempt';
 import type { Rewards } from '../../game/meta/meta';
 import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
@@ -10,6 +11,10 @@ import { useDialog } from '../../hooks/useDialog';
 import { prefersReducedMotion } from '../../hooks/motion';
 import { Icon, type IconName } from './Icon';
 import { Medal } from './Medal';
+import { BoosterIcon } from './boosters/BoosterIcon';
+import { CrateCard } from './boosters/CrateCard';
+import { StreakKeeper } from './boosters/StreakKeeper';
+import '../../styles/boosters.css';
 import '../../styles/juice.css';
 
 export interface CompletionInfo {
@@ -18,6 +23,8 @@ export interface CompletionInfo {
   previousBest: number;
   /** Chips/XP/streak/achievements granted for this completion (meta). */
   rewards: Rewards | null;
+  /** Boosters that shaped this payout (Golden Saw, Par Shield). */
+  boost?: BoostSummary;
 }
 
 /** Choreography (ms after the sheet opens). */
@@ -98,6 +105,7 @@ export function CompletionSheet({
   onWatchSolution,
   share,
   onTrack,
+  boosters,
 }: {
   level: LevelDef;
   levelLabel: string;
@@ -113,9 +121,12 @@ export function CompletionSheet({
   share?: ReactNode;
   /** Open Level select on a track. */
   onTrack?: (track: TrackId) => void;
+  /** Booster offers (Lucky crate, Streak Keeper). Omitted in sessions that opt out of boosters. */
+  boosters?: { attempt: Attempt; crate: boolean };
 }) {
   const r = info.result;
   const rw = info.rewards;
+  const boost = info.boost;
   const [reduced] = useState(prefersReducedMotion);
   const score = useCountUp(r.score, SCORE_AT, SCORE_MS, reduced);
   const chips = useCountUp(rw?.chips ?? 0, REWARDS_AT, REWARDS_MS, reduced);
@@ -200,16 +211,29 @@ export function CompletionSheet({
         <p className="sr-only">Score {r.score}</p>
         {info.newBest && info.previousBest > 0 && <div className="complete__best">New best</div>}
 
-        {rw && (rw.chips > 0 || rw.xp > 0 || rw.streak >= 2) && (
+        {rw && (rw.chips > 0 || rw.xp > 0 || rw.streak >= 2 || boost?.golden || boost?.shield) && (
           <ul className="rewards" aria-label="Rewards">
             {rw.chips > 0 && (
               <li className="reward tabular">
                 <Icon name="chips" size={16} />
-                <span className="sr-only">+{rw.chips} chips</span>
-                <span aria-hidden="true">+{chips} chips</span>
+                <span className="sr-only">
+                  +{rw.chips} chips{rw.chipMult > 1 ? `, multiplied by ${rw.chipMult}` : ''}
+                </span>
+                <span aria-hidden="true">+{chips} chips{rw.chipMult > 1 ? ` ×${rw.chipMult}` : ''}</span>
               </li>
             )}
-            {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP</li>}
+            {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP{boost?.golden ? ' ×2' : ''}</li>}
+            {boost?.golden && (
+              <li className="reward reward--gold" data-testid="golden-badge">
+                <BoosterIcon id="golden" size={16} /> Golden Saw
+              </li>
+            )}
+            {boost?.shield && (
+              <li className="reward" data-testid="shield-badge">
+                <BoosterIcon id="shield" size={16} /> Par Shield used
+                <span className="sr-only">{boost.shield === 'saved' ? '. It kept your three stars.' : '. It was not needed.'}</span>
+              </li>
+            )}
             {rw.streak >= 2 && (
               <li className="reward reward--streak tabular">
                 <Icon name="flame" size={16} /> {rw.streak} in a row
@@ -279,6 +303,9 @@ export function CompletionSheet({
           </div>
         </div>
         <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
+
+        {boosters && rw && rw.brokenStreak >= 3 && <StreakKeeper broken={rw.brokenStreak} />}
+        {boosters?.crate && <CrateCard attempt={boosters.attempt} />}
 
         {(onWatchReplay || onWatchSolution || share) && (
           <div className="sheet__row complete__extras">

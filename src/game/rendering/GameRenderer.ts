@@ -16,6 +16,7 @@ import { DEFAULT_EQUIPPED, equipped, type Equipped } from '../meta/cosmetics';
 import { boardTheme, type BoardTheme } from '../themes/themes';
 import { pickResolution } from '../platform/support';
 import { Effects } from './Effects';
+import { MechanicsView, type Pose } from './MechanicsView';
 import { dashed, PieceView, textureOriginFor } from './WoodRenderer';
 
 const BOARD_PAD_PX = 10;
@@ -53,6 +54,9 @@ export class GameRenderer {
   private overlay = new Graphics();
   private effects = new Effects();
   private effectsMask = new Graphics();
+  private mech = new MechanicsView();
+  /** Reused per piece per frame by `mech.pose`. */
+  private pose: Pose = { tx: 0, ty: 0, rot: 0 };
   private views = new Map<string, PieceView>();
   private engine: GameEngine | null = null;
   private syncedVersion = -1;
@@ -102,7 +106,7 @@ export class GameRenderer {
     host.appendChild(this.app.canvas);
     this.app.canvas.style.touchAction = 'none';
     this.app.canvas.style.display = 'block';
-    this.root.addChild(this.bg, this.targetG, this.shadowLayer, this.pieceLayer, this.overlay, this.effects.layer, this.effectsMask);
+    this.root.addChild(this.bg, this.mech.under, this.targetG, this.shadowLayer, this.pieceLayer, this.mech.over, this.overlay, this.effects.layer, this.effectsMask);
     // Keep the saw guide inside the workbench.
     this.effectsMask.rect(0, 0, BOARD.width, BOARD.height).fill({ color: 0xffffff });
     this.effects.layer.mask = this.effectsMask;
@@ -129,6 +133,7 @@ export class GameRenderer {
     for (const v of this.views.values()) v.setColorSafe(on);
     this.setGhost(!!this.engine?.ghost);
     this.ovKey.on = false;
+    this.mech.setAccent(on ? SAFE.accent : this.theme.accent);
     if (this.engine) this.drawTarget(this.engine.level.target, this.engine.solved);
     this.needsRender = true;
   }
@@ -160,6 +165,8 @@ export class GameRenderer {
     this.setGhost(engine.ghost);
     this.textureOrigin = textureOriginFor(engine.level.plank.shape);
     this.drawTarget(engine.level.target, false);
+    this.targetG.mask = null;
+    this.mech.attach(engine, this.safe ? SAFE.accent : this.theme.accent);
     this.unsub = engine.onEvent((e) => this.onEngineEvent(e));
   }
 
@@ -187,8 +194,18 @@ export class GameRenderer {
     this.needsRender = true;
   }
 
+  /** Night levels: the lamp follows the pointer (the controller also reports hover). */
+  get night(): boolean {
+    return this.mech.night;
+  }
+
+  moveLamp(p: Point) {
+    this.mech.moveLamp(p);
+  }
+
   private onEngineEvent(e: EngineEvent) {
     this.needsRender = true;
+    this.mech.onEvent(e);
     if (e.type === 'cut') {
       const [a, b] = e.chords[0] ?? [
         [0, 0],
@@ -312,14 +329,14 @@ export class GameRenderer {
   // ------------------------------------------------------------------ per-frame
 
   private syncPieces(engine: GameEngine) {
-    const ids = new Set(engine.pieces.map((p) => p.id));
+    const ids = new Set(engine.rawPieces.map((p) => p.id));
     for (const [id, v] of this.views) {
       if (!ids.has(id)) {
         v.destroy();
         this.views.delete(id);
       }
     }
-    engine.pieces.forEach((p, i) => {
+    engine.rawPieces.forEach((p, i) => {
       let v = this.views.get(p.id);
       if (!v) {
         v = new PieceView(p, this.textureOrigin, engine.level.plank.shape);
@@ -336,8 +353,9 @@ export class GameRenderer {
 
   rotateHandle(): RotateHandle | null {
     const e = this.engine;
-    if (!e || e.tool !== 'move' || !e.selectedId || e.solved) return null;
-    const p = e.getPiece(e.selectedId);
+    // Warped boards can't be turned by hand.
+    if (!e || e.tool !== 'move' || !e.selectedId || e.solved || e.level.warp) return null;
+    const p = e.rawPieces.find((q) => q.id === e.selectedId);
     if (!p) return null;
     const t = e.displayTransform(p);
     const c = worldCentroid(p, t);
@@ -406,10 +424,12 @@ export class GameRenderer {
     // Glue shows its first pick like a selection.
     const moveTool = e.tool === 'move' || e.tool === 'glue';
 
-    for (const p of e.pieces) {
+    const pose = this.pose;
+    for (const p of e.rawPieces) {
       const v = this.views.get(p.id);
       if (!v) continue;
       const t = e.displayTransform(p);
+      this.mech.pose(p, pose);
       let ox = 0;
       let oy = 0;
       const anim = this.splitAnims.get(p.id);
@@ -426,7 +446,7 @@ export class GameRenderer {
         }
       }
       const lifted = this.dragging === 'piece' && e.selectedId === p.id;
-      if (v.setPose(t.tx + ox, t.ty + oy, t.rot, lifted, !!t.flip)) dirty = true;
+      if (v.setPose(pose.tx + ox, pose.ty + oy, pose.rot, lifted, !!t.flip)) dirty = true;
       if (v.update({ selected: e.selectedId === p.id && moveTool, fitted: e.fitted.has(p.id), solved: e.solved, hintLines: hint })) dirty = true;
     }
 
@@ -448,6 +468,7 @@ export class GameRenderer {
     if (this.effects.active) dirty = true;
     if (this.drawOverlay()) dirty = true;
     if (this.splitAnims.size) dirty = true;
+    if (this.mech.update(dt, this.reducedMotion, this.targetG)) dirty = true;
 
     // Safety refresh twice a second so a stale canvas can never persist.
     this.sinceRender += dt;

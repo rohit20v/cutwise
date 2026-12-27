@@ -20,7 +20,7 @@ interface AdBreakOptions {
 type W = { adsbygoogle?: unknown[]; adBreak?: (o: AdBreakOptions) => void; adConfig?: (o: object) => void };
 
 export function createWebProvider(consented: () => boolean): AdProvider | null {
-  const { publisherId, sideSlotId, testMode } = adsConfig.web;
+  const { publisherId, sideSlotId, testMode, placementNames } = adsConfig.web;
   if (!/^ca-pub-\d+$/.test(publisherId)) return null;
   const w = globalThis as unknown as W;
   let loaded = false;
@@ -50,7 +50,7 @@ export function createWebProvider(consented: () => boolean): AdProvider | null {
         let viewed = false;
         w.adBreak({
           type: 'reward',
-          name: placement,
+          name: placementNames[placement] || placement,
           beforeReward: (show) => show(),
           adViewed: () => (viewed = true),
           adDismissed: () => {},

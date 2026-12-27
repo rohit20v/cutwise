@@ -21,7 +21,7 @@
 /* Tabs */
 .ws-tabs {
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(5, auto);
   justify-content: space-between;
   margin: var(--sp-3) 0 var(--sp-2);
   border-bottom: 1px solid var(--line);
@@ -29,8 +29,8 @@
 
 .ws-tabs [role='tab'] {
   min-height: var(--touch);
-  padding: 0 var(--sp-2);
-  font-size: 14px;
+  padding: 0 var(--sp-1);
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-2);
   border-bottom: 2px solid transparent;
@@ -306,4 +306,184 @@
   font-weight: 600;
   color: var(--warn);
   animation: fade-in 160ms ease-out;
+}
+
+/* ------------------------------------------------------------------ My Workshop (static SVG, no loop) */
+.dc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--sp-2);
+}
+
+.dc-head .ws-section__title {
+  margin: 0;
+}
+
+.dc-count {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.dc-scene {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  --d-a: var(--oak);
+  --d-b: color-mix(in srgb, var(--oak) 58%, var(--plank-edge));
+  --d-c: color-mix(in srgb, var(--oak) 66%, #fff);
+  --d-ink: color-mix(in srgb, var(--plank-edge) 80%, var(--text) 20%);
+  --d-metal: color-mix(in srgb, var(--text-3) 70%, var(--bg-3));
+  --d-chalk: var(--text-2);
+}
+
+.dc-scene .dc-wall {
+  fill: var(--bg-2);
+}
+
+.dc-scene .dc-floor {
+  fill: var(--bg-3);
+}
+
+.dc-scene .dc-skirt {
+  fill: color-mix(in srgb, var(--bg-3) 70%, var(--text) 8%);
+}
+
+.dc-scene .dc-seam {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.dc-scene :where(rect, path, circle, ellipse) {
+  fill: none;
+  stroke: var(--d-ink);
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.dc-scene .a { fill: var(--d-a); }
+.dc-scene .b { fill: var(--d-b); }
+.dc-scene .c { fill: var(--d-c); }
+.dc-scene .m { fill: var(--d-metal); }
+.dc-scene .p { fill: color-mix(in srgb, var(--oak) 22%, #fff); }
+.dc-scene .s { fill: var(--shadow); stroke: none; opacity: 0.45; }
+.dc-scene .k { fill: var(--accent); }
+.dc-scene .g { fill: color-mix(in srgb, var(--bg-3) 80%, var(--text) 6%); }
+.dc-scene .l { fill: var(--warn); }
+
+/* detail strokes: ink lines only, no fill */
+.dc-scene .x { fill: none; stroke: var(--d-ink); stroke-opacity: 0.55; }
+.dc-scene .peg { stroke-width: 2.4; stroke-dasharray: 0 9.6; stroke-opacity: 0.4; }
+.dc-scene .glint { stroke: var(--text); stroke-opacity: 0.18; stroke-width: 3; }
+.dc-scene .belt { stroke: var(--bg-2); stroke-dasharray: 5 7; stroke-opacity: 0.8; }
+
+/* unearned: the same shapes as faint chalk outlines */
+.dc-scene .dc-off {
+  opacity: 0.5;
+}
+
+.dc-scene .dc-off :is(rect, path, circle) {
+  fill: none;
+  stroke: var(--d-chalk);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 3;
+}
+
+.dc-scene .dc-off :is(.x, .s) {
+  display: none;
+}
+
+/* a newly earned piece is set down once */
+.dc-scene .dc-new {
+  animation: dc-place 460ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes dc-place {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(1.5px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-scene .dc-new {
+    animation: none;
+  }
+}
+
+.dc-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-list li {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  column-gap: var(--sp-2);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.dc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.is-off .dc-dot {
+  background: none;
+  border: 1.5px dashed var(--ui-edge);
+}
+
+.dc-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.is-off .dc-name {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.dc-sub {
+  grid-column: 2;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.dc-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 720px) {
+  .dc-list {
+    grid-template-columns: repeat(3, 1fr);
+    max-width: 720px;
+    margin-inline: auto;
+  }
 }

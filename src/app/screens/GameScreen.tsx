@@ -19,11 +19,19 @@ import { plural } from '../format';
 import { preloadMeta, type GameStart } from '../session';
 import { hintsRemaining, spendFreeHint } from '../../game/meta/meta';
 import { AdBanner } from '../components/ads/AdBanner';
+import { getProvider, subscribeAds } from '../../game/ads/ads';
 import { toolCoach } from '../components/toolCoach';
 import { ShareButton } from '../components/ShareButton';
 import { HintSheet } from '../components/ads/HintSheet';
 import { useSuppressAds } from '../components/ads/suppress';
 import type { TrackId } from '../../game/meta/rank';
+import { attemptOf } from '../../game/boosters/attempt';
+import { BoostSheet } from '../components/boosters/BoostSheet';
+import { useBoost } from '../components/boosters/useBoost';
+import { useHappyUntil } from '../components/boosters/useHappy';
+import { BoosterIcon } from '../components/boosters/BoosterIcon';
+import '../../styles/boosters.css';
+import { MechanicControls } from '../components/MechanicControls';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -67,6 +75,13 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const boardRef = useRef<HTMLDivElement>(null);
   const { message: liveMessage, announce } = useAnnouncer();
   const assisted = useAssistedCutting();
+  // Boosters: one per attempt (Boost button), plus the Happy Hour badge while it runs.
+  const boostersOn = session.boosters !== false && session.mode !== 'custom';
+  const boost = useBoost({ engine, level, mode: session.mode, summary: s, paused: !!replay, announce });
+  const stash = useSyncExternalStore(progress.subscribe, () => progress.meta.boosters);
+  const stashCount = stash.laser + stash.xray + stash.shield + stash.golden;
+  const adsOn = useSyncExternalStore(subscribeAds, () => getProvider().name !== 'none');
+  const happyUntil = useHappyUntil();
   const helpId = useId();
 
   // Reward code is a separate chunk: start loading it now so completion can stay synchronous.
@@ -240,7 +255,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.matches?.('input, select, textarea') || e.altKey) return;
-      if (menuOpen || completion) return;
+      if (menuOpen || completion || boost.open) return;
       const k = e.key.toLowerCase();
       if (replay) {
         if (k === 'escape') {
@@ -284,14 +299,10 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion, replay, announce, tools]);
+  }, [engine, menuOpen, completion, boost.open, replay, announce, tools]);
 
   // Assisted cutting: saw along the most recently revealed hint line (no pointer needed).
-  const sawAlongHint = () => {
-    const lines = engine.hintLines;
-    const line = lines[lines.length - 1];
-    if (line) engine.tryCut(line[0], line[1]);
-  };
+  const sawAlongHint = () => engine.sawAlongHint();
 
   const coach = useMemo((): { icon: IconName; text: string; pointAt?: ToolId } | null => {
     if (s.solved || hintOpen || objective) return null;
@@ -379,6 +390,18 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           </span>
         )}
         {session.Hud && <session.Hud engine={engine} />}
+        {boost.golden && (
+          <span className="chip chip--gold" data-testid="golden-chip">
+            <BoosterIcon id="golden" size={14} />
+            <strong>Golden Saw ×2</strong>
+          </span>
+        )}
+        {happyUntil > 0 && (
+          <span className="chip chip--gold" data-testid="happy-chip">
+            <Icon name="chips" size={14} />
+            <strong>Happy Hour ×2</strong>
+          </span>
+        )}
         {s.solved && <span className="chip chip--good">Solved</span>}
       </div>
 
@@ -389,7 +412,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         dragging, turn on Assisted cutting in Settings, open Hint until pencil lines show, then use Saw along hint line.
       </div>
       <div ref={boardRef} className="board" role="group" aria-label="Cutting board" aria-describedby={helpId} tabIndex={0}>
-        <GameCanvas engine={replay ? replay.engine : engine} />
+        <GameCanvas engine={replay ? replay.engine : engine} onRenderer={boost.onRenderer} />
         {session.Overlay && !replay && <session.Overlay engine={engine} />}
         {replay && (
           <button className="replay-overlay" autoFocus onClick={() => { replay.skip(); setReplay(null); }}>
@@ -441,6 +464,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         )}
       </div>
 
+      <MechanicControls engine={engine} paused={menuOpen || !!completion || boost.open} replaying={!!replay} announce={announce} />
       <div
         className={`tool-switch ${tools.length >= 4 ? 'tool-switch--many' : ''}`}
         role="group"
@@ -456,7 +480,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         ))}
       </div>
 
-      <nav className="toolbar" aria-label="Actions">
+      <nav className={`toolbar ${boostersOn ? 'toolbar--boost' : ''}`} aria-label="Actions">
         <button className="toolbar__btn" onClick={tb(() => engine.undo())} disabled={!s.canUndo || !!replay}>
           <Icon name="undo" />
           Undo
@@ -486,6 +510,20 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
             </>
           )}
         </button>
+        {boostersOn && (
+          <button className="toolbar__btn toolbar__btn--boost" onClick={tb(boost.openSheet)} disabled={s.solved || !!replay || !!boost.used}>
+            <Icon name="bolt" />
+            {boost.used ? 'Boosted' : 'Boost'}
+            {!boost.used && (stashCount > 0 || adsOn) && (
+              <>
+                <span className="hint-badge" aria-hidden="true">
+                  {stashCount > 0 ? stashCount : 'Ad'}
+                </span>
+                <span className="sr-only"> · {stashCount > 0 ? `${stashCount} in your stash` : 'watch an ad'}</span>
+              </>
+            )}
+          </button>
+        )}
         <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved || !!replay}>
           <Icon name="check" />
           Check
@@ -506,6 +544,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           }}
         />
       )}
+      {boost.open && boost.context && <BoostSheet context={boost.context} draw={boost.draw} onApply={boost.apply} onClose={boost.closeSheet} />}
       {menuOpen && (
         <SettingsSheet
           onClose={() => setMenuOpen(false)}
@@ -526,6 +565,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           onWatchReplay={() => startReplay('mine')}
           onWatchSolution={hintsAllowed ? () => startReplay('solution') : undefined}
           onTrack={onTrack}
+          boosters={boostersOn ? { attempt: attemptOf(engine), crate: session.mode === 'campaign' } : undefined}
           share={<ShareButton engine={engine} level={level} label={label} announce={(t) => announce(t, 'share')} />}
         />
       )}

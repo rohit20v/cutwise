@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chiselNotch, mergePolygons, notchSquare, sharedBoundaryLength } from '../../src/game/geometry/joinery';
+import { chiselNotch, mergePolygons, notchShape, sharedBoundaryLength } from '../../src/game/geometry/joinery';
 import { area, bounds, rect } from '../../src/game/geometry/polygon';
 import { polylineSelfIntersects, simplifyPath, splitPolygonByPolyline } from '../../src/game/geometry/polyline';
 import {
@@ -101,13 +101,13 @@ describe('chisel notch', () => {
   });
 
   it('snaps the notch to the 0.5 grid along the edge and keeps it on the edge', () => {
-    expect(bounds(notchSquare(plank, [1.6, 0.05]) as Polygon)).toEqual({ minX: 1.5, minY: 0, maxX: 2, maxY: 0.5 });
-    expect(bounds(notchSquare(plank, [3.99, 2]) as Polygon)).toEqual({ minX: 3.5, minY: 1.5, maxX: 4, maxY: 2 });
+    expect(bounds(notchShape(plank, [1.6, 0.05]) as Polygon)).toEqual({ minX: 1.5, minY: 0, maxX: 2, maxY: 0.5 });
+    expect(bounds(notchShape(plank, [3.99, 2]) as Polygon)).toEqual({ minX: 3.5, minY: 1.5, maxX: 4, maxY: 2 });
   });
 
   it('reaches inwards on slanted edges', () => {
     const tri: Polygon = [[0, 0], [4, 0], [0, 4]];
-    const sq = notchSquare(tri, [2, 2]) as Polygon;
+    const sq = notchShape(tri, [2, 2]) as Polygon;
     expect(area(sq)).toBeCloseTo(0.25, 9);
     const c: Point = [sq.reduce((s, p) => s + p[0], 0) / 4, sq.reduce((s, p) => s + p[1], 0) / 4];
     expect(c[0] + c[1]).toBeLessThan(4);
@@ -119,6 +119,22 @@ describe('chisel notch', () => {
     if (!r.ok) return;
     expect(r.remainder).toHaveLength(2);
     expect(sum([...r.remainder, ...r.offcuts])).toBeCloseTo(2, 9);
+  });
+
+  it('dovetail: a trapezoid wider at depth, its mouth on the grid and a grid step clear of the corners', () => {
+    const d = { flare: 0.125 };
+    const mid = notchShape(plank, [1.6, 0.05], d) as Polygon;
+    expect(mid).toEqual([[1.5, 0], [2, 0], [2.125, 0.5], [1.375, 0.5]]);
+    expect(area(mid)).toBeCloseTo(0.3125, 9);
+    // A tap at the corner moves the mouth in to x = 0.5 (a square notch would sit at 0).
+    expect(bounds(notchShape(plank, [0.1, 0], d) as Polygon)).toEqual({ minX: 0.375, minY: 0, maxX: 1.125, maxY: 0.5 });
+    const r = chiselNotch(plank, [3.9, 2], d);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.remainder).toHaveLength(1);
+    expect(sum([...r.remainder, ...r.offcuts])).toBeCloseTo(8, 9);
+    // The 2-long side edges only just fit a socket; a 1-long edge does not.
+    expect(chiselNotch(rect(0, 0, 1, 3), [0.5, 0], d)).toEqual({ ok: false, reason: 'edge-too-short' });
   });
 
   it('rejects taps away from an edge and edges shorter than the notch', () => {

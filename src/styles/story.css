@@ -1,0 +1,88 @@
+/* Custom Orders: the customer's work order (see StoryCard). A paper slip: ruled lines, a margin rule,
+   a perforation under the header; the thanks version gets a rubber stamp. Colours come from the theme tokens. */
+
+.story-card {
+  position: relative;
+  width: min(100%, 340px);
+  margin-inline: auto;
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) calc(var(--sp-4) + var(--sp-2));
+  background: var(--bg-2);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-s);
+  box-shadow: 0 1px 0 var(--line), 0 14px 26px -16px var(--shadow);
+  transform: rotate(-0.5deg);
+  animation: story-in var(--dur-3) var(--ease-out) both;
+}
+
+.story-card[data-phase='thanks'] {
+  transform: rotate(0.5deg);
+}
+
+.story-card__kind {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-3);
+}
+
+.story-card__client {
+  margin: var(--sp-1) 0 0;
+  padding-bottom: var(--sp-3);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  text-wrap: balance;
+  border-bottom: 1px dashed var(--line-strong);
+}
+
+.story-card__note {
+  margin: var(--sp-3) 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text);
+  text-wrap: pretty;
+  /* ruled paper: one line under every row of text */
+  background-image: repeating-linear-gradient(to bottom, transparent 0 23px, var(--line) 23px 24px);
+}
+
+.story-card__stamp {
+  display: block;
+  width: fit-content;
+  margin: var(--sp-3) 0 0 auto;
+  padding: 2px var(--sp-2);
+  border: 2px solid var(--success);
+  border-radius: 4px;
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 18px;
+  transform: rotate(-6deg);
+  opacity: 0.85;
+  animation: story-stamp var(--dur-3) var(--ease-out) 160ms both;
+}
+
+.story-card__close {
+  margin-top: var(--sp-4);
+  min-height: var(--touch);
+}
+
+@keyframes story-in {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+}
+
+@keyframes story-stamp {
+  from {
+    opacity: 0;
+    scale: 1.35;
+  }
+}
+
+.story-card[data-still],
+.story-card[data-still] .story-card__stamp {
+  animation: none;
+}

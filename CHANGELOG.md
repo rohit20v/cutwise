@@ -7,6 +7,9 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
 - **Native file sharing:** add `@capacitor/share` + `@capacitor/filesystem` so the result card shares as an image inside the iOS/Android apps (the web share sheet handles it in browsers; native WebViews fall back to a download).
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
+- **Friend ghosts:** share a replay code ("beat my Gatehouse in 4 cuts") and race the friend's ghost; serverless — the replay data travels in the link.
+- **Blueprint scanner:** photograph a simple shape (cookie cutter, logo) and turn it into a level (on-device edge tracing → polygon → solvability check).
+- **Speedrun clips:** auto-record the last solve as a short GIF/video with a CUTWISE watermark for social sharing.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
 ## [Unreleased] — 0.9.0 (tools in the campaign, 60 levels)

@@ -14,10 +14,12 @@ declare global {
 let loggedInitError = false;
 
 /** Hosts the PixiJS canvas. React never re-renders this during gameplay. */
-export function GameCanvas({ engine }: { engine: GameEngine }) {
+export function GameCanvas({ engine, onRenderer }: { engine: GameEngine; /** Called with the live renderer once it is ready, and with null when it goes away (booster overlays). */ onRenderer?: (r: GameRenderer | null) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const notify = useRef(onRenderer);
+  notify.current = onRenderer;
 
   useEffect(() => {
     const el = host.current;
@@ -33,6 +35,7 @@ export function GameCanvas({ engine }: { engine: GameEngine }) {
       setFailed(false);
       renderer.attach(engine);
       controller = new PointerController(engine, renderer, { snapping: () => progress.settings.cutSnapping });
+      notify.current?.(renderer);
       if (import.meta.env.DEV) window.__cutwise = { engine, renderer };
     }).catch((err: unknown) => {
       if (cancelled) return;
@@ -54,6 +57,7 @@ export function GameCanvas({ engine }: { engine: GameEngine }) {
     window.addEventListener('blur', onBlur);
     return () => {
       cancelled = true;
+      notify.current?.(null);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('blur', onBlur);
       controller?.destroy();

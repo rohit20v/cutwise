@@ -2,7 +2,8 @@
 import { ALL_LEVELS } from '../levels/levelRegistry';
 import { CHAPTERS } from '../levels/levelTypes';
 import { TOOL_INFO } from '../engine/tools';
-import { clampInt, isRecord, own } from '../util/sanitize';
+import { clampInt, clampNum, isRecord, own } from '../util/sanitize';
+import { BONUS_CHARGES, BOOSTER_IDS, HAPPY_COOLDOWN_MS, HAPPY_MS, MAX_STASH, WHEEL_LOCK_MS, type BoosterId } from '../boosters/ids';
 import { ACHIEVEMENT_IDS } from './achievementIds';
 import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Item, type Slot } from './catalog';
 
@@ -40,6 +41,12 @@ export interface MetaState {
   tools: string[];
   /** Side-track unlock tiers the player has already looked at (see `ProgressManager.newTracks`). */
   seen: { logs: number; workshop: number };
+  /** Booster stash (from crates and the wheel), used from the in-level Boost button. */
+  boosters: Record<BoosterId, number>;
+  /** Bonus wheel: charges so far (a spin happens on the last one) and when it can be charged again (epoch ms). */
+  wheel: { charges: number; readyAt: number };
+  /** Happy Hour: charges so far, when double chips end, and when it can be charged again (epoch ms). */
+  happy: { charges: number; until: number; readyAt: number };
 }
 
 /** Rentals never outlast this, whatever the saved data says (guards clock edits / corrupt data). */
@@ -68,6 +75,9 @@ export function emptyMeta(cleared: string[] = []): MetaState {
     adsConsent: false,
     tools: [],
     seen: { logs: 0, workshop: 0 },
+    boosters: { laser: 0, xray: 0, shield: 0, golden: 0 },
+    wheel: { charges: 0, readyAt: 0 },
+    happy: { charges: 0, until: 0, readyAt: 0 },
   };
 }
 
@@ -139,6 +149,15 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
   const rawSeen = own(raw, 'seen');
   const sn = isRecord(rawSeen) ? rawSeen : {};
   const streak = int(own(raw, 'streak'), 1e6);
+  const stash = own(raw, 'boosters');
+  const boosters = emptyMeta().boosters;
+  if (isRecord(stash)) for (const id of BOOSTER_IDS) boosters[id] = int(own(stash, id), MAX_STASH);
+  const rawWheel = own(raw, 'wheel');
+  const wh = isRecord(rawWheel) ? rawWheel : {};
+  const rawHappy = own(raw, 'happy');
+  const hp = isRecord(rawHappy) ? rawHappy : {};
+  // Timestamps can never lie further ahead than the longest wait/boost; a clock edited forward then back cannot lock a feature for days.
+  const stamp = (v: unknown, ahead: number) => clampNum(v, 0, now + ahead, 0);
   return {
     v: 1,
     chips: int(own(raw, 'chips')),
@@ -159,6 +178,9 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
     adsConsent: own(raw, 'adsConsent') === true,
     tools: idList(own(raw, 'tools'), TOOL_IDS),
     seen: { logs: int(own(sn, 'logs'), 99), workshop: int(own(sn, 'workshop'), 99) },
+    boosters,
+    wheel: { charges: int(own(wh, 'charges'), BONUS_CHARGES - 1), readyAt: stamp(own(wh, 'readyAt'), WHEEL_LOCK_MS) },
+    happy: { charges: int(own(hp, 'charges'), BONUS_CHARGES - 1), until: stamp(own(hp, 'until'), HAPPY_MS), readyAt: stamp(own(hp, 'readyAt'), HAPPY_COOLDOWN_MS) },
   };
 }
 

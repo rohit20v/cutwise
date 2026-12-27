@@ -6,6 +6,7 @@
  * streak untouched, so grinding an easy level earns nothing worth farming. Custom (editor)
  * levels pay nothing at all.
  */
+import { MAX_CHIP_MULT } from '../boosters/ids';
 import { ALL_LEVELS, bossChapter } from '../levels/levelRegistry';
 import { CHAPTERS } from '../levels/levelTypes';
 import { unlockAchievements } from './achievements';
@@ -41,7 +42,7 @@ function baseXp(ctx: CompletionContext, first: boolean): number {
 export const streakBonus = (streak: number): number => (streak >= 2 ? Math.min(10, streak) : 0);
 
 export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: string): { meta: MetaState; rewards: Rewards } {
-  const none: Rewards = { chips: 0, xp: 0, rankUp: null, streak: meta.streak, streakBonus: 0, chapter: null, streakMilestone: null, achievements: [] };
+  const none: Rewards = { chips: 0, xp: 0, rankUp: null, streak: meta.streak, streakBonus: 0, chapter: null, streakMilestone: null, achievements: [], chipMult: 1, brokenStreak: 0 };
   if (ctx.mode === 'custom') return { meta, rewards: none };
 
   const campaign = ctx.mode === 'campaign';
@@ -64,6 +65,10 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
   const boss = track ? bossChapter(ctx.levelId) : undefined;
   const chapter = boss && !meta.chapters.includes(boss.id) ? boss : undefined;
   chips += chapter?.bonus ?? 0;
+  // Golden Saw (×2 chips and XP) and Happy Hour (×2 chips) stack up to ×3 chips, never ×4.
+  const chipMult = Math.min(MAX_CHIP_MULT, (ctx.golden ? 2 : 1) * (ctx.happyHour ? 2 : 1));
+  chips *= chipMult;
+  xp *= ctx.golden ? 2 : 1;
   const milestone = fresh && streak > meta.bestStreak && streak % STREAK_MILESTONE === 0 ? streak : null;
   let next: MetaState = {
     ...meta,
@@ -91,6 +96,8 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
     rewards: { chips, xp, rankUp: to > from ? { from, to } : null, streak, streakBonus: bonus,
       chapter: chapter ? { id: chapter.id, title: chapter.title, number: CHAPTERS.indexOf(chapter) + 1, bonus: chapter.bonus } : null,
       streakMilestone: milestone,
-      achievements: unlocked.unlocked },
+      achievements: unlocked.unlocked,
+      chipMult,
+      brokenStreak: fresh && streak === 0 && meta.streak >= 3 ? meta.streak : 0 },
   };
 }

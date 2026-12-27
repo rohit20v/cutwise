@@ -98,3 +98,13 @@ export function angleDiff(a: number, b: number): number {
   if (d <= -180) d += 360;
   return d;
 }
+
+/** Transform that rotates by `rot` (optionally mirrored first) and puts `anchor` (plank frame) on world point `to`. */
+export function placeByAnchor(rot: number, anchor: Point, to: Point, flip = false): Transform {
+  const r = normalizeDeg(rot);
+  const [c, s] = cosSinDeg(r);
+  const x = flip ? -anchor[0] : anchor[0];
+  const t: Transform = { rot: r, tx: to[0] - (x * c - anchor[1] * s), ty: to[1] - (x * s + anchor[1] * c) };
+  if (flip) t.flip = true;
+  return t;
+}

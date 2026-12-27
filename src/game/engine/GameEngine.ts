@@ -8,22 +8,28 @@
  */
 import { area } from '../geometry/area';
 import { intersect, multiToPC, regionsArea, unionAll } from '../geometry/boolean';
-import { bounds } from '../geometry/polygon';
-import { mirrorAbout, rotateAbout, sameTransform, type Transform } from '../geometry/transforms';
+import { bounds, pointInPolygon } from '../geometry/polygon';
+import { applyTransform, mirrorAbout, rotateAbout, sameTransform, type Transform } from '../geometry/transforms';
 import type { Point } from '../geometry/types';
 import type { AssemblyReport } from '../geometry/validation';
 import { simplifyPath } from '../geometry/polyline';
-import { BOARD, type LevelDef } from '../levels/levelTypes';
+import type { LevelDef } from '../levels/levelTypes';
 import type { EngineEvent, EngineMessage, EngineSnapshot, EngineSummary, ReplayAction, Tool } from './GameState';
 import {
-  chiselPieces,
+  advanceBelt,
+  beltShift,
+  chiselCut,
+  clampToBoard,
   createInitialPieces,
   CUT_REJECTION_MESSAGES,
   CUT_RULES,
-  cutPieces,
   gluePieces,
-  jigsawPieces,
+  jigsawCut,
+  latheCut,
+  latheTurn,
+  placed,
   plankArea,
+  sawCut,
   snapAngle,
   snapPlacement,
   worldCentroid,
@@ -33,7 +39,7 @@ import {
   type GlueOutcome,
   type Piece,
 } from './rules';
-import { solutionCutChords } from './solutionRunner';
+import { solutionCutChords, solutionCuts } from './solutionRunner';
 import { scoreLevel, type LevelResult } from './scoring';
 
 const HISTORY_LIMIT = 100;
@@ -53,9 +59,12 @@ const TOOL_TIPS: Partial<Record<Tool, string>> = {
   glue: 'Tap two pieces whose edges touch to glue them',
 };
 
+/** Levels whose cuts don't land where the authored stroke was drawn (hints are traced through the rules). */
+const tracedHints = (l: LevelDef) => !!(l.lathe || l.mirror || l.conveyor || l.warp);
+
 export class GameEngine {
   readonly level: LevelDef;
-  pieces: Piece[];
+  private stack: Piece[];
   cuts = 0;
   selectedId: string | null = null;
   tool: Tool = 'saw';
@@ -77,6 +86,12 @@ export class GameEngine {
   /** True for replay engines: renderer shows the "ghost" look and uses `ghostPointer` for the saw blade. */
   ghost = false;
   ghostPointer: Point | null = null;
+  /** Assisted-cutting preference, set by the host: keeps a night board lit (the host also holds the belt). */
+  assisted = false;
+  /** Conveyor: seconds the belt has run (advanced only by `tick`; kept across undo, reset by restart). */
+  beltTime = 0;
+  /** Belt time the stored piece transforms are valid for; `pieces` catches them up on read. */
+  private bakedAt = 0;
 
   private log: readonly ReplayAction[] = [];
   private past: EngineSnapshot[] = [];
@@ -93,12 +108,42 @@ export class GameEngine {
 
   constructor(level: LevelDef) {
     this.level = level;
-    this.pieces = createInitialPieces(level);
-    this.nextIdN = this.pieces.length;
+    this.stack = createInitialPieces(level);
+    this.nextIdN = this.stack.length;
     this.targetPC = multiToPC(level.target);
     this.targetArea = Math.max(1e-9, regionsArea(unionAll(level.target)));
     this.plankArea = plankArea(level);
     this.summary = this.buildSummary();
+  }
+
+  /** All pieces, bottom to top, with belt pieces caught up to the current belt time. */
+  get pieces(): Piece[] {
+    if (this.bakedAt !== this.beltTime && this.level.conveyor) {
+      this.stack = advanceBelt(this.stack, this.level.conveyor, this.beltTime - this.bakedAt);
+      this.bakedAt = this.beltTime;
+    }
+    return this.stack;
+  }
+
+  set pieces(v: Piece[]) {
+    this.stack = v;
+  }
+
+  /** Pieces as last caught up, without allocating (renderer): add `beltDelta` to a belt piece's x. */
+  get rawPieces(): readonly Piece[] {
+    return this.stack;
+  }
+
+  /** Conveyor: x distance a raw piece has travelled since it was last caught up (0 off the belt). */
+  beltDelta(p: Piece): number {
+    const c = this.level.conveyor;
+    return c && p.belt ? beltShift(c, p.belt, this.beltTime - this.bakedAt) : 0;
+  }
+
+  /** Conveyor: run the belt for `dt` seconds (the host calls this only while playing). Rounded to 1e-9 s so Step lands exactly. */
+  tick(dt: number) {
+    if (!this.level.conveyor || this.solved || dt <= 0) return;
+    this.beltTime = Math.round((this.beltTime + dt) * 1e9) / 1e9;
   }
 
   // ------------------------------------------------------------------ subscriptions
@@ -149,16 +194,68 @@ export class GameEngine {
   }
 
   get maxHintStep(): number {
-    return 1 + this.level.solution.filter((s) => s.type === 'cut').length;
+    return 1 + this.level.solution.filter((s) => s.type === 'cut' || s.type === 'lathe-cut').length;
   }
 
-  /** Solution cut lines revealed by the hint system (plank frame). */
+  private tracedHintCache: [Point, Point][][] | null = null;
+
+  /** Mechanic levels: the chords each solution saw cut actually makes (plank frame), traced through the rules. */
+  private get tracedHintGroups(): [Point, Point][][] {
+    return (this.tracedHintCache ??= solutionCuts(this.level)
+      .filter((c) => c.type === 'cut' || c.type === 'lathe-cut')
+      .map((c) => c.chords));
+  }
+
+  /**
+   * Solution cut lines revealed by the hint system (plank frame). On mechanic levels (lathe, mirror,
+   * conveyor, warp) they are the traced chords, so turned, sprung or moving boards show the right line.
+   */
   get hintLines(): [Point, Point][] {
     if (this.hintStep < 2) return [];
+    if (tracedHints(this.level)) return this.tracedHintGroups.slice(0, this.hintStep - 1).flat();
     return this.level.solution
       .filter((s): s is Extract<typeof s, { type: 'cut' }> => s.type === 'cut')
       .slice(0, this.hintStep - 1)
       .map((s) => [s.from, s.to]);
+  }
+
+  /**
+   * Assisted cutting: saw along the most recently revealed hint line. On traced levels the step's chords
+   * are mapped to the world through the pieces they cross (as they lie now) and sawn as one stroke along
+   * the first chord's line, spanning every chord on it (a gang cut across lined-up belt boards stays one
+   * stroke; mirror reflections follow by the rules).
+   */
+  sawAlongHint() {
+    if (this.hintStep < 2) return;
+    if (!tracedHints(this.level)) {
+      const lines = this.hintLines;
+      const line = lines[lines.length - 1];
+      if (line) this.tryCut(line[0], line[1]);
+      return;
+    }
+    const groups = this.tracedHintGroups;
+    const world: [Point, Point][] = [];
+    for (const [a, b] of groups[Math.min(this.hintStep - 1, groups.length) - 1] ?? []) {
+      const piece = this.pieces.find((p) => pointInPolygon([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p.shape));
+      if (piece) world.push([applyTransform(piece.transform, a), applyTransform(piece.transform, b)]);
+    }
+    if (!world.length) return;
+    const [o, q] = world[0];
+    const len = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1;
+    const ux = (q[0] - o[0]) / len;
+    const uy = (q[1] - o[1]) / len;
+    let lo = 0;
+    let hi = len;
+    for (const chord of world) {
+      for (const [x, y] of chord) {
+        if (Math.abs((x - o[0]) * uy - (y - o[1]) * ux) > 1e-6) continue;
+        const t = (x - o[0]) * ux + (y - o[1]) * uy;
+        lo = Math.min(lo, t);
+        hi = Math.max(hi, t);
+      }
+    }
+    // Stretch past both ends so the stroke clearly crosses the wood.
+    this.tryCut([o[0] + ux * (lo - 0.3), o[1] + uy * (lo - 0.3)], [o[0] + ux * (hi + 0.3), o[1] + uy * (hi + 0.3)]);
   }
 
   say(text: string, kind: EngineMessage['kind'] = 'info') {
@@ -169,7 +266,17 @@ export class GameEngine {
   // ------------------------------------------------------------------ history
 
   private snapshot(nextId = this.nextIdN): EngineSnapshot {
-    return { pieces: this.pieces, cuts: this.cuts, log: this.log, nextId };
+    return { pieces: this.pieces, cuts: this.cuts, log: this.log, nextId, beltAt: this.bakedAt };
+  }
+
+  /** Append an action to the log; on conveyor levels a wait first records how long the belt ran. */
+  private record(action: ReplayAction) {
+    let log = this.log;
+    if (this.level.conveyor) {
+      const logged = log.reduce((t, a) => (a.type === 'wait' ? t + a.seconds : t), 0);
+      if (this.beltTime - logged > 1e-9) log = [...log, { type: 'wait', seconds: this.beltTime - logged }];
+    }
+    this.log = [...log, action];
   }
 
   private pushHistory(nextId?: number) {
@@ -180,6 +287,7 @@ export class GameEngine {
 
   private restore(s: EngineSnapshot) {
     this.pieces = s.pieces;
+    this.bakedAt = s.beltAt;
     this.cuts = s.cuts;
     this.log = s.log;
     this.nextIdN = s.nextId;
@@ -208,6 +316,8 @@ export class GameEngine {
 
   restart() {
     this.pieces = createInitialPieces(this.level);
+    this.beltTime = 0;
+    this.bakedAt = 0;
     this.cuts = 0;
     this.log = [];
     this.nextIdN = this.pieces.length;
@@ -239,15 +349,16 @@ export class GameEngine {
     this.emit();
   }
 
+  /** Select (and bring to front). Picking a piece up takes it off the conveyor belt. */
   select(id: string | null) {
-    if (id === this.selectedId && (id === null || this.pieces[this.pieces.length - 1]?.id === id)) return;
+    const pieces = this.pieces;
+    if (id === this.selectedId && (id === null || pieces[pieces.length - 1]?.id === id)) return;
     this.selectedId = id;
     if (id) {
-      // Bring to front.
-      const i = this.pieces.findIndex((p) => p.id === id);
-      if (i >= 0 && i !== this.pieces.length - 1) {
-        const p = this.pieces[i];
-        this.pieces = [...this.pieces.slice(0, i), ...this.pieces.slice(i + 1), p];
+      const i = pieces.findIndex((p) => p.id === id);
+      if (i >= 0) {
+        const p = pieces[i];
+        this.pieces = [...pieces.slice(0, i), ...pieces.slice(i + 1), p.belt ? placed(p, p.transform) : p];
       }
     }
     this.emit();
@@ -307,18 +418,42 @@ export class GameEngine {
   }
 
   tryCut(a: Point, b: Point, extension?: number): CutOutcome {
-    return this.applyCut((id) => cutPieces(this.pieces, a, b, id, { extension }), { type: 'cut', a, b, extension });
+    return this.applyCut((id) => sawCut(this.level, this.pieces, a, b, id, extension), { type: 'cut', a, b, extension });
   }
 
   /** Jigsaw: freeform cut along a world path (simplified to ≤ 24 points). One cut. */
   tryJigsaw(path: readonly Point[], extension?: number): CutOutcome {
     const simple = simplifyPath(path, CUT_RULES.maxPathPoints, 0);
-    return this.applyCut((id) => jigsawPieces(this.pieces, simple, id, { extension }), { type: 'jigsaw', path: simple, extension });
+    return this.applyCut((id) => jigsawCut(this.level, this.pieces, simple, id, extension), { type: 'jigsaw', path: simple, extension });
   }
 
   /** Chisel: notch the edge nearest world point `at` (within `radius` units). One cut. */
   tryChisel(at: Point, radius: number): CutOutcome {
-    return this.applyCut((id) => chiselPieces(this.pieces, at, radius, id), { type: 'chisel', at, radius });
+    return this.applyCut((id) => chiselCut(this.level, this.pieces, at, radius, id), { type: 'chisel', at, radius });
+  }
+
+  /** Lathe: saw along the fixed line(s) through the mounted stock. */
+  cutOnLathe(): CutOutcome {
+    const lathe = this.level.lathe;
+    if (!lathe) return { ok: false, reason: 'lathe-empty' };
+    return this.applyCut((id) => latheCut(this.pieces, lathe, id), { type: 'lathe-cut' });
+  }
+
+  /** Lathe: turn the mounted stock one step clockwise. Undoable; no cut. */
+  turnLathe(): boolean {
+    const lathe = this.level.lathe;
+    if (!lathe || this.solved) return false;
+    const next = latheTurn(this.pieces, lathe);
+    if (!next) {
+      this.reject('lathe-empty');
+      return false;
+    }
+    this.pushHistory();
+    this.record({ type: 'turn' });
+    this.pieces = next;
+    this.message = null;
+    this.emit({ type: 'turned', step: lathe.step });
+    return true;
   }
 
   private reject(reason: Extract<CutOutcome, { ok: false }>['reason']) {
@@ -337,7 +472,7 @@ export class GameEngine {
       return res;
     }
     this.pushHistory(idBefore);
-    this.log = [...this.log, action];
+    this.record(action);
     this.pieces = res.pieces;
     this.cuts += res.cuts;
     if (this.selectedId && res.splitPieceIds.includes(this.selectedId)) this.selectedId = null;
@@ -347,7 +482,7 @@ export class GameEngine {
     this.stats.combo = perfect ? this.stats.combo + 1 : 0;
     if (perfect) this.stats.perfectCuts++;
     this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
-    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts, perfect, combo: this.stats.combo });
+    this.emit({ type: 'cut', chords: res.chords, newPieceIds: res.newPieceIds, cuts: res.cuts, perfect, combo: this.stats.combo, sprung: res.sprung });
     this.checkSolved();
     return res;
   }
@@ -363,7 +498,7 @@ export class GameEngine {
       return res;
     }
     this.pushHistory(idBefore);
-    this.log = [...this.log, { type: 'glue', a: aId, b: bId }];
+    this.record({ type: 'glue', a: aId, b: bId });
     this.pieces = res.pieces;
     this.selectedId = null;
     this.message = null;
@@ -383,13 +518,20 @@ export class GameEngine {
     this.preview.delete(id);
   }
 
-  /** Commit a new transform for a piece, applying rotation and vertex snapping. */
+  /**
+   * Commit a new transform for a piece, applying rotation and vertex snapping. Takes it off the lathe
+   * and the belt. On warped levels the hand can't turn wood: the piece keeps its rotation.
+   */
   commitTransform(id: string, t: Transform, snapRadius: number, opts: { snapRotation?: boolean } = {}) {
     this.preview.delete(id);
     const piece = this.getPiece(id);
     if (!piece || this.solved) return;
     let next = t;
-    if (opts.snapRotation !== false) {
+    if (this.level.warp && !next.flip === !piece.transform.flip && next.rot !== piece.transform.rot) {
+      next = rotateAbout(next, piece.transform.rot - next.rot, worldCentroid(piece, next));
+      next = { ...next, rot: piece.transform.rot };
+    }
+    if (opts.snapRotation !== false && !this.level.warp) {
       const snappedRot = snapAngle(next.rot);
       if (snappedRot !== next.rot) {
         next = rotateAbout(next, snappedRot - next.rot, worldCentroid(piece, next));
@@ -397,14 +539,14 @@ export class GameEngine {
       }
     }
     const snap = snapPlacement(piece, next, this.pieces, this.level.target, snapRadius);
-    next = this.clampToBoard(piece, snap.transform);
+    next = clampToBoard(piece, snap.transform);
     if (sameTransform(next, piece.transform)) {
       this.emit();
       return;
     }
     this.pushHistory();
-    this.log = [...this.log, { type: 'place', pieceId: id, transform: next }];
-    this.pieces = this.pieces.map((p) => (p.id === id ? { ...p, transform: next } : p));
+    this.record({ type: 'place', pieceId: id, transform: next });
+    this.pieces = this.pieces.map((p) => (p.id === id ? placed(p, next) : p));
     this.hasMoved = true;
     this.refreshFitted();
     this.emit({ type: 'placed', pieceId: id, snapped: snap.snapped, fitted: this.fitted.has(id) });
@@ -415,6 +557,10 @@ export class GameEngine {
   rotatePiece(id: string, deg: number, snapRadius: number) {
     const piece = this.getPiece(id);
     if (!piece) return;
+    if (this.level.warp) {
+      this.say('Warped boards only turn when they spring', 'warn');
+      return;
+    }
     const before = piece.transform;
     const t = rotateAbout(piece.transform, deg, worldCentroid(piece));
     this.commitTransform(id, t, snapRadius);
@@ -431,15 +577,6 @@ export class GameEngine {
       return;
     }
     this.commitTransform(id, mirrorAbout(piece.transform, worldCentroid(piece)[0]), snapRadius);
-  }
-
-  private clampToBoard(piece: Piece, t: Transform): Transform {
-    const c = worldCentroid(piece, t);
-    const m = 0.4;
-    const cx = Math.min(BOARD.width - m, Math.max(m, c[0]));
-    const cy = Math.min(BOARD.height - m, Math.max(m, c[1]));
-    if (cx === c[0] && cy === c[1]) return t;
-    return { ...t, tx: t.tx + (cx - c[0]), ty: t.ty + (cy - c[1]) };
   }
 
   // ------------------------------------------------------------------ validation

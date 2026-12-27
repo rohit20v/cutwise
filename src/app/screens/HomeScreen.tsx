@@ -13,6 +13,7 @@ interface HomeProps {
   onSettings: () => void;
   onWorkshop: () => void;
   onModes: () => void;
+  onBonus: () => void;
   onEditor: () => void;
 }
 
@@ -22,7 +23,7 @@ const tap = (fn: () => void) => () => {
   fn();
 };
 
-export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, onEditor }: HomeProps) {
+export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, onBonus, onEditor }: HomeProps) {
   const data = useProgress();
   const nextId = useMemo(() => progress.nextPlayable(), [data]);
   const next = getLevel(nextId)!;
@@ -102,6 +103,10 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
           <button className="home__tile" onClick={tap(onEditor)}>
             <Icon name="pencil" />
             Create
+          </button>
+          <button className="home__tile" style={{ gridColumn: '1 / -1' }} onClick={tap(onBonus)}>
+            <Icon name="bolt" />
+            Bonus · wheel, Happy Hour, boosters
           </button>
         </nav>
       </div>

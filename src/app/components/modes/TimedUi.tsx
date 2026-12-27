@@ -1,7 +1,9 @@
 import { useRef, useSyncExternalStore, type ComponentType } from 'react';
 import { audio } from '../../../game/audio/AudioManager';
 import type { GameEngine } from '../../../game/engine/GameEngine';
+import { PRICES, SECOND_CHANCE_MS } from '../../../game/boosters/ids';
 import { useDialog } from '../../../hooks/useDialog';
+import { Offer } from '../boosters/Offer';
 import type { RunState, TimedRun } from './timedRun';
 
 export const formatClock = (ms: number) => {
@@ -81,8 +83,21 @@ function TimesUp({ run, s, panel }: { run: TimedRun; s: RunState; panel: React.R
           {s.newBest && s.solved > 0 ? 'New best' : `Best ${s.best}`}
           {rush && s.bestStreak > 0 ? ` · longest streak ${s.bestStreak}` : ''}
         </p>
+        {!s.relaxed && !s.chanceUsed && (
+          <div className="modes-over__chance">
+            <p className="ad-sheet__text">Need a few more seconds? Add {SECOND_CHANCE_MS / 1000} and finish this puzzle. Once per run.</p>
+            <Offer
+              placement="second-chance"
+              price={PRICES.secondChance}
+              adLabel={`Watch an ad for +${SECOND_CHANCE_MS / 1000} seconds`}
+              payLabel={`+${SECOND_CHANCE_MS / 1000} seconds · ${PRICES.secondChance} wood chips`}
+              focusOnMount
+              onGranted={() => run.secondChance()}
+            />
+          </div>
+        )}
         <div className="sheet__actions">
-          <button className="btn btn-primary btn-block" data-autofocus onClick={() => run.again()}>
+          <button className={`btn btn-block ${s.chanceUsed || s.relaxed ? 'btn-primary' : 'btn-secondary'}`} data-autofocus onClick={() => run.again()}>
             Play again
           </button>
           <button className="btn btn-secondary btn-block" onClick={() => run.exit()}>

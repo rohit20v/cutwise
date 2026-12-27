@@ -6,6 +6,7 @@
  * "Relaxed timing" removes the limit entirely (WCAG 2.2.1): the clock counts up instead.
  */
 import { audio } from '../../../game/audio/AudioManager';
+import { SECOND_CHANCE_MS } from '../../../game/boosters/ids';
 import type { GameEngine } from '../../../game/engine/GameEngine';
 import { generatePuzzle } from '../../../game/modes/generator';
 import { modesStore } from '../../../game/modes/store';
@@ -31,6 +32,8 @@ export interface RunState {
   streak: number;
   bestStreak: number;
   over: boolean;
+  /** Second Chance (+15 s) was taken this run: once per run. */
+  chanceUsed: boolean;
   newBest: boolean;
   best: number;
   /** Text for the screen-reader live region; only changes at milestones. */
@@ -66,7 +69,7 @@ export class TimedRun {
     const limitMs = override ?? (kind === 'rush' ? RUSH_MS : TIME_ATTACK_MS);
     const data = modesStore.get();
     const best = kind === 'rush' ? data.rushBest.solved : data.timeAttackBest;
-    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, streak: 0, bestStreak: 0, over: false, newBest: false, best, announcement: '' };
+    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, streak: 0, bestStreak: 0, over: false, chanceUsed: false, newBest: false, best, announcement: '' };
   }
 
   subscribe = (fn: () => void) => {
@@ -97,6 +100,7 @@ export class TimedRun {
     const session: GameSession = {
       mode: this.kind,
       hints: false,
+      boosters: false,
       complete: (engine) => this.onSolved(engine, lvl),
       next: { label: this.kind === 'rush' ? 'Next cut' : 'Next puzzle', run: () => this.startRound() },
       replay: () => this.startRound(lvl),
@@ -186,6 +190,17 @@ export class TimedRun {
     this.saveBest();
     audio.play('fail');
     this.set({ ms: 0, over: true, announcement: `Time's up. You solved ${this.state.solved}.` });
+  }
+
+  /** Second Chance: after time ran out, add 15 s and carry on with the same puzzle. Once per run, never in relaxed timing. */
+  secondChance() {
+    const s = this.state;
+    if (!s.over || s.chanceUsed || s.relaxed) return;
+    this.last = performance.now();
+    this.lastSecond = -1;
+    this.paused = false;
+    this.timer ||= window.setInterval(this.tick, 200);
+    this.set({ over: false, chanceUsed: true, ms: SECOND_CHANCE_MS, announcement: 'Fifteen seconds added' });
   }
 
   /** Stops the clock and pending work (does not change screens). */

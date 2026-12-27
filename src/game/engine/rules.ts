@@ -21,12 +21,13 @@ import {
   invertPoint,
   normalizeDeg,
   relativePoint,
+  rotateAbout,
   transformPolygon,
   type Transform,
 } from '../geometry/transforms';
 import type { Point, Polygon } from '../geometry/types';
 import { DEFAULT_VALIDATION, validateAssembly, type AssemblyReport, type ValidationIssue, type ValidationOptions } from '../geometry/validation';
-import type { LevelDef, Material } from '../levels/levelTypes';
+import { BOARD, type ConveyorDef, type LatheDef, type LevelDef, type Material, type MirrorDef } from '../levels/levelTypes';
 
 export interface Piece {
   id: string;
@@ -36,6 +37,13 @@ export interface Piece {
   material: Material;
   /** Whole knot outlines (same frame as `shape`) that overlap this piece. Drawn clipped to it. */
   knots?: Polygon[];
+  /** Lathe levels: still on the spindle (turned by Turn, sawn only by the lathe's Cut). */
+  mounted?: true;
+  /**
+   * Conveyor levels: riding lane `lane`. `x` is the wrap anchor of the board it was cut from (world x,
+   * valid for the stored transform), so pieces cut from one board wrap together.
+   */
+  belt?: { lane: number; x: number };
 }
 
 export const CUT_RULES = {
@@ -55,7 +63,16 @@ export const CUT_RULES = {
   notchSize: 0.5,
   /** Glue needs the pieces' edges to touch along at least this length (units). */
   minGlueContact: 0.25,
+  /** Dovetail notches widen by this much on each side at their bottom (units). */
+  dovetailFlare: 0.125,
+  /** Gap left between a sprung (warped) piece and the part that stayed, and between a dropped lathe offcut and the stock's swing (units). */
+  releaseGap: 0.25,
 } as const;
+
+/** Conveyor: belt pieces wrap once their anchor is this far past a board edge (units). */
+export const BELT_MARGIN = 2;
+/** Conveyor: the belt stops on, and Step advances by, multiples of this many seconds. */
+export const BELT_STEP = 0.5;
 
 /** Knots (whole outlines) that overlap `shape`; undefined when none. */
 function knotsOn(knots: readonly Polygon[] | undefined, shape: Polygon): Polygon[] | undefined {
@@ -63,23 +80,52 @@ function knotsOn(knots: readonly Polygon[] | undefined, shape: Polygon): Polygon
   return on?.length ? on : undefined;
 }
 
-/** A new piece cut from `parent`: same placement, material and (overlapping) knots. */
+/** A new piece cut from `parent`: same placement, material, (overlapping) knots, lathe and belt state. */
 function offspring(parent: Piece, id: string, shape: Polygon): Piece {
   const child: Piece = { id, shape, transform: { ...parent.transform }, material: parent.material };
   const knots = knotsOn(parent.knots, shape);
   if (knots) child.knots = knots;
+  if (parent.mounted) child.mounted = true;
+  if (parent.belt) child.belt = parent.belt;
   return child;
 }
 
-/** One piece per plank: `p0` for the main plank, then `p1`, `p2`… for extra planks. */
+/**
+ * One piece per plank: `p0` for the main plank, then `p1`, `p2`… for extra planks. On lathe levels the
+ * main plank starts mounted; on conveyor levels every plank whose centroid lies in a lane rides it.
+ */
 export function createInitialPieces(level: LevelDef): Piece[] {
   return [level.plank, ...(level.extraPlanks ?? [])].map((plank, i) => {
     const shape = normalizeOrientation(plank.shape.map((p) => roundPoint(p)));
     const piece: Piece = { id: `p${i}`, shape, transform: { ...IDENTITY }, material: plank.material };
     const knots = knotsOn(level.knots, shape);
     if (knots) piece.knots = knots;
+    if (level.lathe && i === 0) piece.mounted = true;
+    if (level.conveyor) {
+      const [cx, cy] = centroid(shape);
+      const lane = level.conveyor.lanes.findIndex(({ y }) => cy >= y[0] && cy <= y[1]);
+      if (lane >= 0) piece.belt = { lane, x: cx };
+    }
     return piece;
   });
+}
+
+/** The piece placed at `transform` by hand: picking it up takes it off the lathe and the belt. */
+export function placed(piece: Piece, transform: Transform): Piece {
+  const out: Piece = { ...piece, transform };
+  delete out.mounted;
+  delete out.belt;
+  return out;
+}
+
+/** Keeps a piece's centroid on the board (with a small margin). */
+export function clampToBoard(piece: Piece, t: Transform): Transform {
+  const c = worldCentroid(piece, t);
+  const m = 0.4;
+  const cx = Math.min(BOARD.width - m, Math.max(m, c[0]));
+  const cy = Math.min(BOARD.height - m, Math.max(m, c[1]));
+  if (cx === c[0] && cy === c[1]) return t;
+  return { ...t, tx: t.tx + (cx - c[0]), ty: t.ty + (cy - c[1]) };
 }
 
 export function worldPolygon(piece: Piece, transform: Transform = piece.transform): Polygon {
@@ -120,12 +166,22 @@ export type CutRejection =
   | PolylineSplitFailure
   | NotchFailure
   | MergeFailure
-  | 'same-piece';
+  | 'same-piece'
+  /** Freehand cut on stock that is on the lathe. */
+  | 'on-lathe'
+  /** Lathe Cut with nothing on the lathe. */
+  | 'lathe-empty';
 
 export interface CutOptions {
   /** How far (units) the stroke may stop short of an edge and still count as crossing. */
   extension?: number;
   kerf?: number;
+  /** Pieces the stroke leaves alone. */
+  skip?: (piece: Piece) => boolean;
+  /** Rejection reported when nothing was cut but the stroke touched a skipped piece. */
+  skipped?: CutRejection;
+  /** Warped wood: released parts turn by this many degrees (see WarpDef). */
+  spring?: number;
 }
 
 export type CutOutcome =
@@ -140,6 +196,8 @@ export type CutOutcome =
       chords: [Point, Point][];
       /** The same chords in ORIGINAL PLANK coordinates (for comparing against solutions). */
       sourceChords: [Point, Point][];
+      /** Warped wood: pieces that sprung, with their placement before springing (for the animation). */
+      sprung: { id: string; from: Transform }[];
     }
   | { ok: false; reason: CutRejection };
 
@@ -170,10 +228,46 @@ function strokeInfo(piece: Piece, a: Point, b: Point, extension: number): CrossI
 }
 
 /**
+ * Warped wood: of the parts cut from one piece, the largest stays and the others turn `angle` degrees
+ * about their own centroid, then slide along ±normal (away from the part that stayed) until clear of it.
+ * `normal` is the cut's unit normal in world space.
+ */
+function springApart(children: Piece[], normal: Point, angle: number, sprung: { id: string; from: Transform }[]) {
+  let keep = 0;
+  for (let i = 1; i < children.length; i++) if (area(children[i].shape) > area(children[keep].shape) + 1e-9) keep = i;
+  const held = worldPolygon(children[keep]);
+  const heldC = worldCentroid(children[keep]);
+  children.forEach((child, i) => {
+    if (i === keep) return;
+    const from = child.transform;
+    const turned = rotateAbout(from, angle, worldCentroid(child));
+    const c = worldCentroid(child, turned);
+    const side = (c[0] - heldC[0]) * normal[0] + (c[1] - heldC[1]) * normal[1] >= 0 ? 1 : -1;
+    const dx = normal[0] * side;
+    const dy = normal[1] * side;
+    let heldMax = -Infinity;
+    for (const [x, y] of held) heldMax = Math.max(heldMax, x * dx + y * dy);
+    let childMin = Infinity;
+    for (const [x, y] of worldPolygon(child, turned)) childMin = Math.min(childMin, x * dx + y * dy);
+    const push = Math.max(0, heldMax - childMin) + CUT_RULES.releaseGap;
+    children[i] = { ...child, transform: clampToBoard(child, { ...turned, tx: turned.tx + dx * push, ty: turned.ty + dy * push }) };
+    sprung.push({ id: child.id, from });
+  });
+}
+
+/** Unit normal of the world segment ab. */
+function unitNormal(a: Point, b: Point): Point {
+  const len = dist(a, b) || 1;
+  return [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+}
+
+/**
  * Applies a saw stroke from a to b (world). Every piece the stroke fully crosses is split
  * along the straight line; each split counts as one cut. Pieces only partially crossed are
  * left intact. The cut goes straight through the whole piece (like a real saw), so a single
  * line can produce three or more pieces from a concave board.
+ *
+ * Conveyor gang saw: all the belt pieces one stroke splits count as a single cut together.
  */
 export function cutPieces(
   pieces: readonly Piece[],
@@ -191,11 +285,19 @@ export function cutPieces(
   const newPieceIds: string[] = [];
   const sourceChords: [Point, Point][] = [];
   const chords: [Point, Point][] = [];
+  const sprung: { id: string; from: Transform }[] = [];
   let firstFailure: CutRejection | null = null;
   let anyTouched = false;
+  let skippedTouched = false;
+  let beltSplits = 0;
 
   for (const piece of pieces) {
     const info = strokeInfo(piece, a, b, extension);
+    if (options.skip?.(piece)) {
+      if (info.touched) skippedTouched = true;
+      out.push(piece);
+      continue;
+    }
     if (info.touched) anyTouched = true;
     if (!info.crossed) {
       out.push(piece);
@@ -208,21 +310,26 @@ export function cutPieces(
       continue;
     }
     splitPieceIds.push(piece.id);
+    if (piece.belt) beltSplits++;
     for (const c of res.chords) {
       chords.push([applyTransform(piece.transform, c.p0), applyTransform(piece.transform, c.p1)]);
       sourceChords.push([c.p0, c.p1]);
     }
-    for (const shape of res.pieces) {
+    const children = res.pieces.map((shape) => {
       const id = nextId();
       newPieceIds.push(id);
-      out.push(offspring(piece, id, shape));
-    }
+      return offspring(piece, id, shape);
+    });
+    if (options.spring) springApart(children, unitNormal(a, b), options.spring, sprung);
+    out.push(...children);
   }
 
   if (splitPieceIds.length === 0) {
-    return { ok: false, reason: firstFailure ?? (anyTouched ? 'not-across' : 'missed') };
+    const skipped = skippedTouched ? options.skipped : undefined;
+    return { ok: false, reason: firstFailure ?? skipped ?? (anyTouched ? 'not-across' : 'missed') };
   }
-  return { ok: true, pieces: out, cuts: splitPieceIds.length, splitPieceIds, newPieceIds, chords, sourceChords };
+  const cuts = splitPieceIds.length - beltSplits + (beltSplits ? 1 : 0);
+  return { ok: true, pieces: out, cuts, splitPieceIds, newPieceIds, chords, sourceChords, sprung };
 }
 
 export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
@@ -242,6 +349,8 @@ export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
   hole: 'Gluing those would leave a hole',
   'not-touching': 'Glue needs two pieces with touching edges',
   'same-piece': 'Tap a second piece to glue to',
+  'on-lathe': 'That stock is on the lathe: use Turn and Cut',
+  'lathe-empty': 'Nothing is on the lathe',
 };
 
 // ---------------------------------------------------------------------------------------
@@ -315,7 +424,7 @@ export function jigsawPieces(
   pieces: readonly Piece[],
   path: readonly Point[],
   nextId: () => string,
-  options: { extension?: number } = {},
+  options: { extension?: number; spring?: number } = {},
 ): CutOutcome {
   if (path.length < 2) return { ok: false, reason: 'too-short' };
   let length = 0;
@@ -336,14 +445,18 @@ export function jigsawPieces(
   });
   const sourceChords: [Point, Point][] = [];
   for (let i = 0; i + 1 < span.length; i++) sourceChords.push([span[i], span[i + 1]]);
+  const chords = sourceChords.map(([a, b]): [Point, Point] => [applyTransform(piece.transform, a), applyTransform(piece.transform, b)]);
+  const sprung: { id: string; from: Transform }[] = [];
+  if (options.spring) springApart(children, unitNormal(chords[0][0], chords[chords.length - 1][1]), options.spring, sprung);
   return {
     ok: true,
     pieces: pieces.flatMap((p) => (p === piece ? children : [p])),
     cuts: 1,
     splitPieceIds: [piece.id],
     newPieceIds,
-    chords: sourceChords.map(([a, b]) => [applyTransform(piece.transform, a), applyTransform(piece.transform, b)]),
+    chords,
     sourceChords,
+    sprung,
   };
 }
 
@@ -376,11 +489,11 @@ export function snapJigsawPath(pieces: readonly Piece[], path: readonly Point[],
 // ---------------------------------------------------------------------------------------
 
 /**
- * Chisel: removes an edge-aligned notch (CUT_RULES.notchSize square) at the edge of the topmost
- * piece near world point `at` (within `radius`). The chiselled wood becomes an offcut piece.
- * Counts as one cut.
+ * Chisel: removes an edge-aligned notch (CUT_RULES.notchSize square, or a dovetail flaring by `flare`)
+ * at the edge of the topmost piece near world point `at` (within `radius`). The chiselled wood becomes
+ * an offcut piece. Counts as one cut.
  */
-export function chiselPieces(pieces: readonly Piece[], at: Point, radius: number, nextId: () => string): CutOutcome {
+export function chiselPieces(pieces: readonly Piece[], at: Point, radius: number, nextId: () => string, flare = 0): CutOutcome {
   let failure: CutRejection = 'missed';
   for (let i = pieces.length - 1; i >= 0; i--) {
     const piece = pieces[i];
@@ -390,6 +503,7 @@ export function chiselPieces(pieces: readonly Piece[], at: Point, radius: number
       grid: CUT_RULES.notchSize,
       radius,
       minArea: CUT_RULES.minPieceArea,
+      flare,
     });
     if (!res.ok) {
       // Keep looking below only when the tap wasn't near this piece at all.
@@ -403,7 +517,7 @@ export function chiselPieces(pieces: readonly Piece[], at: Point, radius: number
       newPieceIds.push(id);
       return offspring(piece, id, shape);
     });
-    const [e0, e1, e2, e3] = res.square;
+    const [e0, e1, e2, e3] = res.notch;
     const sourceChords: [Point, Point][] = [
       [e1, e2],
       [e2, e3],
@@ -417,6 +531,7 @@ export function chiselPieces(pieces: readonly Piece[], at: Point, radius: number
       newPieceIds,
       chords: sourceChords.map(([a, b]) => [applyTransform(piece.transform, a), applyTransform(piece.transform, b)]),
       sourceChords,
+      sprung: [],
     };
   }
   return { ok: false, reason: failure };
@@ -466,6 +581,12 @@ function knotAreaShowing(piece: Piece, targetPC: ReturnType<typeof multiToPC>): 
   return total;
 }
 
+/** Area of one chisel notch on this level (square, or the larger dovetail trapezoid). */
+export function notchArea(level: LevelDef): number {
+  const size = CUT_RULES.notchSize;
+  return size * (size + (level.notch === 'dovetail' ? CUT_RULES.dovetailFlare : 0));
+}
+
 /**
  * Chisel levels: a skipped notch must not pass as "close enough", so the coverage tolerance stays
  * below half a notch's area (the default 1.5% of a large target can exceed a whole 0.5 × 0.5 notch).
@@ -473,7 +594,7 @@ function knotAreaShowing(piece: Piece, targetPC: ReturnType<typeof multiToPC>): 
 function validationFor(level: LevelDef): ValidationOptions | undefined {
   if (!level.tools?.includes('chisel')) return level.validation;
   const targetArea = level.target.reduce((sum, poly) => sum + Math.abs(area(poly)), 0);
-  const cap = (CUT_RULES.notchSize * CUT_RULES.notchSize) / 2 / targetArea;
+  const cap = notchArea(level) / 2 / targetArea;
   const tol = level.validation?.coverageTolerance ?? DEFAULT_VALIDATION.coverageTolerance;
   return { ...level.validation, coverageTolerance: Math.min(tol, cap) };
 }
@@ -660,14 +781,7 @@ export function snapPlacement(
  * Transform that (optionally flips and) rotates the piece to `rot` and puts plank-frame point
  * `anchor` on world point `to`.
  */
-export function placeByAnchor(rot: number, anchor: Point, to: Point, flip = false): Transform {
-  const r = normalizeDeg(rot);
-  const [c, s] = cosSinDeg(r);
-  const x = flip ? -anchor[0] : anchor[0];
-  const t: Transform = { rot: r, tx: to[0] - (x * c - anchor[1] * s), ty: to[1] - (x * s + anchor[1] * c) };
-  if (flip) t.flip = true;
-  return t;
-}
+export { placeByAnchor } from '../geometry/transforms';
 
 export function findPieceByPlankPoint(pieces: readonly Piece[], p: Point): Piece | undefined {
   return pieces.find((pc) => pointInPolygon(p, pc.shape) && !pointOnBoundary(p, pc.shape));
@@ -676,4 +790,135 @@ export function findPieceByPlankPoint(pieces: readonly Piece[], p: Point): Piece
 /** Total wood on the bench at the start (all planks). */
 export function plankArea(level: LevelDef): number {
   return [level.plank, ...(level.extraPlanks ?? [])].reduce((s, p) => s + area(p.shape), 0);
+}
+
+// ---------------------------------------------------------------------------------------
+// Level mechanics (chapters 8–13): the level-aware cutting entry points used by the engine
+// and the solution runner alike, so gameplay and verification can't disagree.
+// ---------------------------------------------------------------------------------------
+
+function reflect(m: MirrorDef, p: Point): Point {
+  return 'x' in m ? [2 * m.x - p[0], p[1]] : [p[0], 2 * m.y - p[1]];
+}
+
+const samePoint = (p: Point, q: Point) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9;
+
+/** Mirror: the second outcome continues from the first; together they fail only if both did. */
+function mergeOutcomes(first: CutOutcome, second: CutOutcome): CutOutcome {
+  if (!second.ok) return first;
+  if (!first.ok) return second;
+  return {
+    ok: true,
+    pieces: second.pieces,
+    cuts: first.cuts + second.cuts,
+    splitPieceIds: [...first.splitPieceIds, ...second.splitPieceIds],
+    newPieceIds: [...first.newPieceIds, ...second.newPieceIds],
+    chords: [...first.chords, ...second.chords],
+    sourceChords: [...first.sourceChords, ...second.sourceChords],
+    sprung: [...first.sprung, ...second.sprung],
+  };
+}
+
+/** Lathe: jigsaw and chisel may not touch mounted stock either. */
+function offLathe(pieces: readonly Piece[], res: CutOutcome): CutOutcome {
+  if (res.ok && res.splitPieceIds.some((id) => pieces.find((p) => p.id === id)?.mounted)) return { ok: false, reason: 'on-lathe' };
+  return res;
+}
+
+/** Saw stroke a→b (world) with the level's rules: lathe stock refused, warped boards spring, mirror repeats it. */
+export function sawCut(level: LevelDef, pieces: readonly Piece[], a: Point, b: Point, nextId: () => string, extension?: number): CutOutcome {
+  const opts: CutOptions = { extension, spring: level.warp?.angle };
+  if (level.lathe) {
+    opts.skip = (p) => !!p.mounted;
+    opts.skipped = 'on-lathe';
+  }
+  const first = cutPieces(pieces, a, b, nextId, opts);
+  if (!level.mirror) return first;
+  const ma = reflect(level.mirror, a);
+  const mb = reflect(level.mirror, b);
+  if ((samePoint(ma, a) && samePoint(mb, b)) || (samePoint(ma, b) && samePoint(mb, a))) return first;
+  return mergeOutcomes(first, cutPieces(first.ok ? first.pieces : pieces, ma, mb, nextId, opts));
+}
+
+/** Jigsaw path (world) with the level's rules (lathe, warp, mirror as for the saw). */
+export function jigsawCut(level: LevelDef, pieces: readonly Piece[], path: readonly Point[], nextId: () => string, extension?: number): CutOutcome {
+  const opts = { extension, spring: level.warp?.angle };
+  const first = offLathe(pieces, jigsawPieces(pieces, path, nextId, opts));
+  if (!level.mirror) return first;
+  const m = level.mirror;
+  const base = first.ok ? first.pieces : pieces;
+  return mergeOutcomes(first, offLathe(base, jigsawPieces(base, path.map((p) => reflect(m, p)), nextId, opts)));
+}
+
+/** Chisel tap (world) with the level's notch shape; lathe stock is refused. */
+export function chiselCut(level: LevelDef, pieces: readonly Piece[], at: Point, radius: number, nextId: () => string): CutOutcome {
+  const flare = level.notch === 'dovetail' ? CUT_RULES.dovetailFlare : 0;
+  return offLathe(pieces, chiselPieces(pieces, at, radius, nextId, flare));
+}
+
+/** Lathe Turn: everything mounted turns `times` steps clockwise about the centre. Null when nothing is mounted. */
+export function latheTurn(pieces: readonly Piece[], lathe: LatheDef, times = 1): Piece[] | null {
+  if (!pieces.some((p) => p.mounted)) return null;
+  return pieces.map((p) => (p.mounted ? { ...p, transform: rotateAbout(p.transform, lathe.step * times, lathe.centre) } : p));
+}
+
+/** The lathe angle (degrees, [0, 360)) shown by the spindle: the rotation of the stock still mounted. */
+export function latheAngle(pieces: readonly Piece[]): number {
+  return pieces.find((p) => p.mounted)?.transform.rot ?? 0;
+}
+
+function touches(piece: Piece, p: Point): boolean {
+  const local = invertPoint(piece.transform, p);
+  return pointInPolygon(local, piece.shape) || pointOnBoundary(local, piece.shape, 1e-7);
+}
+
+/**
+ * Lathe Cut: saws along each fixed line in turn, cutting only mounted stock. New pieces that no longer
+ * touch the centre fall off: pushed straight out from the centre until clear of the stock's swing.
+ * The stock stays on top of the stack.
+ */
+export function latheCut(pieces: readonly Piece[], lathe: LatheDef, nextId: () => string): CutOutcome {
+  if (!pieces.some((p) => p.mounted)) return { ok: false, reason: 'lathe-empty' };
+  let res: CutOutcome = { ok: false, reason: 'missed' };
+  for (const [a, b] of lathe.saw) {
+    const next = cutPieces(res.ok ? res.pieces : pieces, a, b, nextId, { skip: (p) => !p.mounted });
+    res = res.ok ? mergeOutcomes(res, next) : next;
+  }
+  if (!res.ok) return res;
+  const c = lathe.centre;
+  const fresh = new Set(res.newPieceIds);
+  const falls = (p: Piece) => p.mounted && fresh.has(p.id) && !touches(p, c);
+  let reach = 0;
+  for (const p of res.pieces) if (p.mounted && !falls(p)) for (const v of worldPolygon(p)) reach = Math.max(reach, dist(v, c));
+  const out = res.pieces.map((p): Piece => {
+    if (!falls(p)) return p;
+    const g = worldCentroid(p);
+    const len = dist(g, c) || 1;
+    const ux = (g[0] - c[0]) / len;
+    const uy = (g[1] - c[1]) / len;
+    let near = Infinity;
+    for (const [x, y] of worldPolygon(p)) near = Math.min(near, (x - c[0]) * ux + (y - c[1]) * uy);
+    const push = Math.max(0, reach + CUT_RULES.releaseGap - near);
+    const moved: Piece = { ...p, transform: clampToBoard(p, { ...p.transform, tx: p.transform.tx + ux * push, ty: p.transform.ty + uy * push }) };
+    delete moved.mounted;
+    return moved;
+  });
+  return { ...res, pieces: [...out.filter((p) => !p.mounted), ...out.filter((p) => p.mounted)] };
+}
+
+/** Conveyor: how far (x) a belt piece travels in `dt` seconds, including the wrap-around jump. */
+export function beltShift(conveyor: ConveyorDef, belt: NonNullable<Piece['belt']>, dt: number): number {
+  const span = BOARD.width + 2 * BELT_MARGIN;
+  const x = belt.x + conveyor.lanes[belt.lane].speed * dt;
+  return ((((x + BELT_MARGIN) % span) + span) % span) - BELT_MARGIN - belt.x;
+}
+
+/** Conveyor: every belt piece after the belt runs `dt` seconds. */
+export function advanceBelt(pieces: Piece[], conveyor: ConveyorDef, dt: number): Piece[] {
+  if (!dt) return pieces;
+  return pieces.map((p) => {
+    if (!p.belt) return p;
+    const s = beltShift(conveyor, p.belt, dt);
+    return { ...p, transform: { ...p.transform, tx: p.transform.tx + s }, belt: { lane: p.belt.lane, x: p.belt.x + s } };
+  });
 }

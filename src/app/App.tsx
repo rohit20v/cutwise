@@ -32,6 +32,7 @@ const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ defa
 // Feature hubs are lazy too: they only load when opened.
 const WorkshopScreen = lazy(() => import('./screens/WorkshopScreen').then((m) => ({ default: m.WorkshopScreen })));
 const ModesScreen = lazy(() => import('./screens/ModesScreen').then((m) => ({ default: m.ModesScreen })));
+const BonusScreen = lazy(() => import('./screens/BonusScreen').then((m) => ({ default: m.BonusScreen })));
 const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ default: m.EditorScreen })));
 
 export type Route =
@@ -42,6 +43,7 @@ export type Route =
   | { name: 'settings'; from: Route }
   | { name: 'workshop' }
   | { name: 'modes' }
+  | { name: 'bonus' }
   | { name: 'editor' };
 
 /** Navigation handed to feature screens. */
@@ -186,6 +188,7 @@ export function App() {
           onSettings={() => navigate({ name: 'settings', from: route })}
           onWorkshop={() => navigate({ name: 'workshop' })}
           onModes={() => navigate({ name: 'modes' })}
+          onBonus={() => navigate({ name: 'bonus' })}
           onEditor={() => navigate({ name: 'editor' })}
         />
       )}
@@ -195,6 +198,7 @@ export function App() {
         {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
         {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
         {route.name === 'modes' && <ModesScreen nav={nav} />}
+        {route.name === 'bonus' && <BonusScreen nav={nav} />}
         {route.name === 'editor' && <EditorScreen nav={nav} />}
       </Suspense>
     </div>

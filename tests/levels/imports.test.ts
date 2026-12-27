@@ -1,0 +1,19 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Level data ships in the main chunk (level select, backdrop), so level files may only import
+ * light, pure modules. Importing the engine or boolean geometry would pull polygon-clipping
+ * (~22 kB gzip) into the first download.
+ */
+const ALLOWED = new Set(['../../geometry/polygon', '../../geometry/types', '../../geometry/transforms', '../levelTypes', '../logShapes']);
+const DIR = join(__dirname, '../../src/game/levels/levels');
+
+describe('level data stays light', () => {
+  it.each(readdirSync(DIR).filter((f) => f.endsWith('.ts')))('%s only imports pure helpers', (file) => {
+    const src = readFileSync(join(DIR, file), 'utf8');
+    const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+    expect(imports.filter((i) => !ALLOWED.has(i))).toEqual([]);
+  });
+});

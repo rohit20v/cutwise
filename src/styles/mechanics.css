@@ -1,0 +1,93 @@
+/* Lathe and conveyor controls: one row between the board and the tool switch. Theme tokens only;
+   transform/opacity transitions on press, nothing animates while idle. */
+.mech {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+}
+
+.mech__btn {
+  min-height: var(--touch);
+  padding: 0 var(--sp-4);
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  transition:
+    background var(--dur-1),
+    transform var(--dur-1) var(--ease-out);
+}
+
+.mech__btn:active:not(:disabled) {
+  transform: scale(0.96);
+  background: var(--bg-3);
+}
+
+.mech__btn--primary {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.mech__btn--primary:active:not(:disabled) {
+  background: var(--accent-press);
+}
+
+.mech__btn:disabled {
+  opacity: 0.45;
+}
+
+.mech__readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 5.5em;
+  justify-content: flex-end;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* Spindle dial: a ring with one spoke, turned to the lathe angle. */
+.mech__dial {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.mech__dial::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* Belt state lamp: filled when moving, hollow when stopped (shape, not just colour). */
+.mech__lamp {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--text-3);
+}
+
+.mech__lamp--on {
+  border-color: var(--success);
+  background: var(--success);
+}

@@ -77,7 +77,7 @@ test('commission: open from home, solve through the engine, order is replaced', 
   await page.goto('/');
   await page.getByRole('button', { name: 'Commissions' }).click();
   await expect(page.getByRole('heading', { name: 'Order board' })).toBeVisible();
-  const orders = page.locator('.orders').first().getByRole('button');
+  const orders = page.locator('section[aria-labelledby="board-h"] .orders').getByRole('button');
   await expect(orders).toHaveCount(3);
   const before = await orders.allTextContents();
 
@@ -173,4 +173,63 @@ test('relaxed timing: switch persists and removes the limit', async ({ page, err
   await page.clock.runFor(10_000);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByTestId('clock')).not.toHaveText('0:00');
+});
+
+const progressChips = async (page: Page) =>
+  (JSON.parse((await page.evaluate(() => localStorage.getItem('cutwise.progress.v1')))!) as { meta: { chips: number } }).meta.chips;
+
+test('zen: solving counts a piece, pays 2 chips once and offers the next plank', async ({ page, errors }) => {
+  void errors;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Commissions' }).click();
+  await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible();
+  await snap(page, 'modes-hub-new.png');
+  await page.getByRole('button', { name: /^Zen/ }).click();
+  await engineReady(page);
+  await expect(page.getByTestId('zen-count')).toContainText('0 pieces made');
+  await expect(page.getByTestId('clock')).toHaveCount(0);
+  await snap(page, 'modes-zen.png');
+  await solve(page);
+  const dialog = page.getByRole('dialog', { name: 'Level complete' });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId('zen-count')).toContainText('1 piece made');
+  expect(await progressChips(page)).toBe(2);
+  const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
+  expect(saved.zen.made).toBe(1);
+  await snap(page, 'modes-zen-done.png');
+  await dialog.getByRole('button', { name: 'Next plank' }).click();
+  await engineReady(page);
+  await expect(page.getByTestId('zen-count')).toContainText('1 piece made');
+});
+
+test('weekly boss plank: clear pays once, best and hall of fame show on the hub', async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript((k) => {
+    if (!localStorage.getItem(k)) {
+      localStorage.setItem(k, JSON.stringify({ weekly: [{ week: 202651, stars: 3, cuts: 4, score: 1000, paid: 3 }, { week: 202650, stars: 2, cuts: 5, score: 880, paid: 1 }, { week: 202649, stars: 1, cuts: 7, score: 700, paid: 1 }] }));
+    }
+  }, MODES_KEY);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Commissions' }).click();
+  await expect(page.getByRole('heading', { name: 'Hall of fame' })).toBeVisible();
+  await expect(page.locator('.hall__row')).toHaveCount(3);
+  await page.getByRole('button', { name: /Weekly boss plank/ }).click();
+  await engineReady(page);
+  await snap(page, 'modes-weekly.png');
+  await solve(page);
+  const dialog = page.getByRole('dialog', { name: 'Level complete' });
+  await expect(dialog).toBeVisible();
+  const first = await progressChips(page);
+  expect(first).toBeGreaterThanOrEqual(20);
+  const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
+  expect(saved.weekly[0].paid & 1).toBe(1);
+  await dialog.getByRole('button', { name: 'Modes' }).click();
+  await expect(page.getByText(/Best ★/)).toBeVisible();
+  await snap(page, 'modes-weekly-hub.png');
+  // Replaying the same plank pays no second clear bonus.
+  await page.getByRole('button', { name: /Weekly boss plank/ }).click();
+  await engineReady(page);
+  await solve(page);
+  await expect(page.getByRole('dialog', { name: 'Level complete' })).toBeVisible();
+  expect(await progressChips(page)).toBe(first);
 });

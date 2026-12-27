@@ -3,7 +3,7 @@
  * runtime — no SDK is bundled or installed. Unusable (returns null) unless the plugin is present
  * AND real IDs are set in config.ts. Without consent for personalised ads, requests are non-personalised.
  */
-import type { AdProvider, BannerSlot } from './ads';
+import type { AdProvider, BannerSlot, RewardPlacement } from './ads';
 import { adsConfig } from './config';
 
 /** The slice of the plugin API this file uses. */
@@ -30,7 +30,7 @@ export function createAdMobProvider(personalised: () => boolean): AdProvider | n
   return {
     name: 'admob',
     rewardedReady: () => !busy,
-    async showRewarded() {
+    async showRewarded(placement: RewardPlacement) {
       if (busy) return 'unavailable';
       busy = true;
       const handles: { remove(): Promise<void> }[] = [];
@@ -42,7 +42,7 @@ export function createAdMobProvider(personalised: () => boolean): AdProvider | n
           void on('onRewardedVideoAdReward', () => (rewarded = true));
           void on('onRewardedVideoAdDismissed', () => resolve(rewarded ? 'rewarded' : 'dismissed'));
         });
-        await plugin.prepareRewardVideoAd({ adId: ids.rewardedId, npa: !personalised() });
+        await plugin.prepareRewardVideoAd({ adId: ids.rewardedUnits[placement] || ids.rewardedId, npa: !personalised() });
         await plugin.showRewardVideoAd();
         return await outcome;
       } catch {

@@ -8,6 +8,9 @@ import { progress } from '../progression/ProgressManager';
 import { rankForXp } from './rank';
 import { applyCompletion } from './rewards';
 import { addHintUnlock, hintsLeft, payChipsForHint, spendHint } from './hints';
+import type { BoosterId } from '../boosters/ids';
+import { rollWheel, type Prize, type PrizeClass } from '../boosters/loot';
+import { applyPrize, chargeHappy, chargeWheel, happyActive, rentableThemes, restoreStreak, spendChips, takeBooster } from './bonus';
 import { buy, equip, rentItem, watchForItem, type BuyResult } from './shop';
 
 export type PlayMode = 'campaign' | 'commission' | 'timeattack' | 'rush' | 'custom';
@@ -23,6 +26,10 @@ export interface CompletionContext {
   maxCombo: number;
   /** Seconds from level start to solve. */
   seconds: number;
+  /** Golden Saw was used this attempt: chips and XP ×2. */
+  golden?: boolean;
+  /** Happy Hour is running (set by `onLevelComplete`): chips ×2. */
+  happyHour?: boolean;
 }
 
 export interface Achievement {
@@ -46,6 +53,10 @@ export interface Rewards {
   streakMilestone: number | null;
   /** Achievements unlocked by this completion. */
   achievements: Achievement[];
+  /** Chip multiplier applied to this completion (Golden Saw / Happy Hour, capped at ×3). 1 = none. */
+  chipMult: number;
+  /** Length of the 3-star streak this completion just broke (≥ 3), else 0. Drives the Streak Keeper offer. */
+  brokenStreak: number;
 }
 
 /** Local calendar date, YYYY-MM-DD. */
@@ -56,7 +67,7 @@ function today(): string {
 
 /** Record a completion and grant rewards. */
 export function onLevelComplete(ctx: CompletionContext): Rewards {
-  const { meta, rewards } = applyCompletion(progress.meta, ctx, today());
+  const { meta, rewards } = applyCompletion(progress.meta, { ...ctx, happyHour: happyActive(progress.meta, Date.now()) }, today());
   if (meta !== progress.meta) progress.setMeta(meta);
   return rewards;
 }
@@ -125,3 +136,60 @@ export function rentFromAd(id: string): boolean {
 
 /** Drop expired rentals and revert equipped rented items to the slot default. Cheap; call on start, resume and Workshop open. */
 export { refreshRentals, setAdsConsent } from './account';
+
+// ---- Booster economy (see bonus.ts for the rules)
+
+/** Pay wood chips for a booster-economy action; false when short (nothing is spent). */
+export function payChips(n: number): boolean {
+  const next = spendChips(progress.meta, n);
+  if (next) progress.setMeta(next);
+  return !!next;
+}
+
+/** Add a prize (crate, wheel) to the save. */
+export function grantPrize(prize: Prize): void {
+  progress.setMeta(applyPrize(progress.meta, prize, Date.now()));
+}
+
+/** Theme ids a prize rental could pick right now. */
+export const rentablePrizeThemes = (): string[] => rentableThemes(progress.meta);
+
+/** Take one booster from the stash; false when there is none. */
+export function takeFromStash(id: BoosterId): boolean {
+  const next = takeBooster(progress.meta, id);
+  if (next) progress.setMeta(next);
+  return !!next;
+}
+
+/** Streak Keeper: restore a streak of `n` that the last solve just broke. */
+export function keepStreak(n: number): void {
+  progress.setMeta(restoreStreak(progress.meta, n));
+}
+
+/** Wheel progress after one charge: still charging, or the spin result (already granted). Null while locked. */
+export type WheelCharge = { spin: false; charges: number } | { spin: true; prize: Prize; cls: PrizeClass };
+
+/** Add a wheel charge; the third spins the wheel, grants the prize and locks the wheel for an hour. */
+export function chargeWheelOnce(): WheelCharge | null {
+  const now = Date.now();
+  const r = chargeWheel(progress.meta, now);
+  if (!r) return null;
+  if (!r.spin) {
+    progress.setMeta(r.meta);
+    return { spin: false, charges: r.meta.wheel.charges };
+  }
+  const won = rollWheel(Math.random, rentableThemes(r.meta));
+  progress.setMeta(applyPrize(r.meta, won.prize, now));
+  return { spin: true, ...won };
+}
+
+/** Add a Happy Hour charge; the third starts 30 minutes of double chips. Null during the cooldown. */
+export function chargeHappyOnce(): { activated: boolean; charges: number } | null {
+  const r = chargeHappy(progress.meta, Date.now());
+  if (!r) return null;
+  progress.setMeta(r.meta);
+  return { activated: r.activated, charges: r.meta.happy.charges };
+}
+
+/** Per-attempt booster state and the Par Shield settlement (re-exported so the session reaches them through this lazy module). */
+export { attemptOf, settle } from '../boosters/attempt';

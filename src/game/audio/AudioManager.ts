@@ -33,6 +33,7 @@ const LEAD_MIN = 0.25;
 const DUCK = 0.56;
 
 import { hasWorker } from '../platform/support';
+import { woodSound, type WoodSound } from './woodSound';
 
 type Ctx = AudioContext;
 type Stems = import('./music').MusicStems;
@@ -144,7 +145,30 @@ export class AudioManager {
   private lastPreview = 0;
   private noise: AudioBuffer | null = null;
   private enabled = true;
+  private wood: WoodSound = woodSound(null);
+  /** Playing loop: context time it started, loop length and beat length (s). Null when music is off. */
+  private loop: { start: number; length: number; beat: number } | null = null;
   private saw: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; lfo: OscillatorNode } | null = null;
+
+  /** Colour the saw / cut / place sounds like this wood species (unknown → neutral). Cheap: swaps a parameter set. */
+  setMaterial(material: string | null | undefined) {
+    this.wood = woodSound(material);
+  }
+
+  /**
+   * Position within the current beat (0..1) of the playing music, from the loop's start time, its tempo and the
+   * audio clock (minus output latency, i.e. what the player is hearing now). Null when no music is playing.
+   */
+  beatPhase(): number | null {
+    const ctx = this.ctx;
+    const loop = this.loop;
+    if (!ctx || !loop || !this.musicSrc || ctx.state !== 'running') return null;
+    const latency = (ctx.outputLatency || 0) || ctx.baseLatency || 0;
+    const t = ctx.currentTime - latency - loop.start;
+    if (t < 0) return null;
+    const phase = (t % loop.length) / loop.beat;
+    return phase - Math.floor(phase);
+  }
 
   /** Set bus levels (0..1). Applied with a short ramp; remembered until the context exists. */
   setVolumes(v: Partial<Volumes>) {
@@ -263,17 +287,20 @@ export class AudioManager {
       this.musicBuffers.set(track, pending);
     }
     const stems = await pending;
+    const { TRACKS } = await import('./music');
     const duck = this.duckGain;
     const lead = this.leadGain;
     if (!stems || !duck || !lead || !this.musicWanted || this.musicSrc || this.ctx !== ctx || this.track !== track) return;
     const t = ctx.currentTime;
+    const startAt = t + 0.02;
+    this.loop = { start: startAt, length: stems.base.duration, beat: 60 / TRACKS[track].bpm };
     // Both stems start at the same context time with the same loop points, so they stay sample-locked.
     this.musicSrc = [stems.base, stems.lead].map((buffer, i) => {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       src.loop = true;
       src.connect(i ? lead : duck);
-      src.start(t + 0.02);
+      src.start(startAt);
       return src;
     });
     bus.gain.cancelScheduledValues(t);
@@ -286,6 +313,7 @@ export class AudioManager {
     const ctx = this.ctx;
     const bus = this.buses?.music;
     this.musicSrc = null;
+    this.loop = null;
     if (!srcs || !ctx || !bus) return;
     const t = ctx.currentTime;
     bus.gain.cancelScheduledValues(t);
@@ -362,6 +390,12 @@ export class AudioManager {
     this.tone(ctx, out, t, freq * 4, 0.12, vol * 0.25, 'sine');
   }
 
+  /** The material's resonant ping (hard woods ring briefly); nothing for profiles without one. */
+  private ping(ctx: Ctx, out: AudioNode, t: number) {
+    const w = this.wood;
+    if (w.pingHz > 0) this.tone(ctx, out, t, w.pingHz, 0.25, w.pingVol, 'sine');
+  }
+
   /** Music intensity 0..1 (share of the outline filled): the lead stem fades from faint to full. */
   setMusicIntensity(v: number) {
     this.intensity = Math.min(1, Math.max(0, v || 0));
@@ -384,22 +418,26 @@ export class AudioManager {
     const { ctx, out } = r;
     const t = ctx.currentTime + 0.005;
     const step = opts.step ?? 0;
+    const w = this.wood;
     switch (name) {
       case 'cut':
-        this.noiseBurst(ctx, out, t, 0.18, 2600, 0.8, 0.5);
-        this.tone(ctx, out, t, 140, 0.18, 0.35, 'triangle', 70);
-        this.noiseBurst(ctx, out, t + 0.03, 0.12, 900, 1.5, 0.25);
+        this.noiseBurst(ctx, out, t, 0.18 * w.decay, 2600 * w.bright, 0.8 * w.q, 0.5);
+        this.tone(ctx, out, t, 140 * w.pitch, 0.18 * w.decay, 0.35 * w.thud, 'triangle', 70 * w.pitch);
+        this.noiseBurst(ctx, out, t + 0.03, 0.12 * w.decay, 900 * w.bright, 1.5 * w.q, 0.25);
+        this.ping(ctx, out, t);
         break;
       case 'place':
-        this.tone(ctx, out, t, 210, 0.09, 0.35, 'sine', 160);
-        this.noiseBurst(ctx, out, t, 0.04, 1800, 2, 0.18);
+        this.tone(ctx, out, t, 210 * w.pitch, 0.09 * w.decay, 0.35 * w.thud, 'sine', 160 * w.pitch);
+        this.noiseBurst(ctx, out, t, 0.04 * w.decay, 1800 * w.bright, 2 * w.q, 0.18);
+        this.ping(ctx, out, t);
         break;
       case 'pickup':
         this.noiseBurst(ctx, out, t, 0.05, 3200, 3, 0.08);
         break;
       case 'snap':
-        this.tone(ctx, out, t, 420, 0.06, 0.3, 'triangle', 300);
-        this.noiseBurst(ctx, out, t, 0.03, 4000, 3, 0.2);
+        this.tone(ctx, out, t, 420 * w.pitch, 0.06 * w.decay, 0.3, 'triangle', 300 * w.pitch);
+        this.noiseBurst(ctx, out, t, 0.03 * w.decay, 4000 * w.bright, 3 * w.q, 0.2);
+        this.ping(ctx, out, t);
         break;
       case 'fit':
         this.woodNote(ctx, out, t, 659.25, 0.22);
@@ -489,8 +527,8 @@ export class AudioManager {
     src.loop = true;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 1800;
-    filter.Q.value = 1.2;
+    filter.frequency.value = 1800 * this.wood.bright;
+    filter.Q.value = 1.2 * this.wood.q;
     const gain = ctx.createGain();
     gain.gain.value = 0;
     // Tremolo gives the back-and-forth "rasp".
@@ -513,7 +551,7 @@ export class AudioManager {
     const t = this.ctx.currentTime;
     const v = overWood ? Math.min(0.32, 0.06 + intensity * 0.3) : 0.02;
     this.saw.gain.gain.setTargetAtTime(v, t, 0.04);
-    this.saw.filter.frequency.setTargetAtTime(1400 + intensity * 1800, t, 0.05);
+    this.saw.filter.frequency.setTargetAtTime((1400 + intensity * 1800) * this.wood.bright, t, 0.05);
     this.saw.lfo.frequency.setTargetAtTime(8 + intensity * 10, t, 0.05);
   }
 

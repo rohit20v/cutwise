@@ -23,6 +23,8 @@ interface GenOptions {
   recipe?: Recipe;
   /** Exactly one cut (Rush). Implies the cut-out recipe. */
   oneCut?: boolean;
+  /** Exact number of cuts (overrides the difficulty curve; the Weekly Boss Plank uses 4). */
+  cuts?: number;
   /** Level display name. */
   name?: string;
   /** Level id (default `gen-<seed>`). */
@@ -136,13 +138,14 @@ function perimeter(poly: Polygon): number {
   return s;
 }
 
-function planFor(r: Rng, difficulty: number, recipe: Recipe, oneCut: boolean) {
+function planFor(r: Rng, difficulty: number, recipe: Recipe, oneCut: boolean, forced?: number) {
   const w = half(r, 4, 8);
   const h = half(r, 2.5, 5.5);
   const plank = rect(half(r, 0.5, 11.5 - w), half(r, 9.5, 17.5 - h), w, h);
   const d = difficulty;
   let cuts: number;
-  if (oneCut) cuts = 1;
+  if (forced) cuts = forced;
+  else if (oneCut) cuts = 1;
   else if (recipe === 'cutout') cuts = d < 3 ? 1 : d < 6 ? int(r, 1, 2) : int(r, 2, 3);
   else cuts = d < 5 ? 1 : d < 7 ? int(r, 1, 2) : 2;
   const rots = d < 3 ? [0] : d < 4.5 && recipe === 'rearrange' ? [0, 180] : [0, 90, 180, 270];
@@ -158,8 +161,8 @@ interface Draft {
   zeroWaste: boolean;
 }
 
-function cutout(r: Rng, difficulty: number, oneCut: boolean): Draft | null {
-  const { plank, cuts, rots, material } = planFor(r, difficulty, 'cutout', oneCut);
+function cutout(r: Rng, difficulty: number, oneCut: boolean, forced?: number): Draft | null {
+  const { plank, cuts, rots, material } = planFor(r, difficulty, 'cutout', oneCut, forced);
   const made = makeCuts(r, plank, material, cuts, true);
   if (!made) return null;
   const piece = made.pieces[made.focus];
@@ -183,8 +186,8 @@ function cutout(r: Rng, difficulty: number, oneCut: boolean): Draft | null {
   };
 }
 
-function rearrange(r: Rng, difficulty: number): Draft | null {
-  const { plank, cuts, rots, material } = planFor(r, difficulty, 'rearrange', false);
+function rearrange(r: Rng, difficulty: number, forced?: number): Draft | null {
+  const { plank, cuts, rots, material } = planFor(r, difficulty, 'rearrange', false, forced);
   const made = makeCuts(r, plank, material, cuts, false);
   if (!made) return null;
   const pieces = [...made.pieces].sort((a, b) => area(b.shape) - area(a.shape));
@@ -246,6 +249,9 @@ function pickRecipe(r: Rng, d: number, opts: GenOptions): Recipe {
   return r() < (d < 5 ? 0.5 : 0.3) ? 'cutout' : 'rearrange';
 }
 
+/** Whether a puzzle is the built-in fallback (every random attempt failed). */
+export const isFallback = (g: Generated) => g.level.plank.shape.length === 4 && g.level.parCuts === 1 && g.level.hint.startsWith('Saw straight down');
+
 /** Guaranteed-valid fallback if every random attempt fails (never expected). */
 function fallback(seed: number, opts: GenOptions): Generated {
   const plank = rect(3, 12, 6, 3);
@@ -272,7 +278,12 @@ export function generatePuzzle(seed: number, difficulty: number, opts: GenOption
   const recipe = pickRecipe(r, d, opts);
   const id = opts.id ?? `gen-${seed >>> 0}`;
   for (let attempt = 0; attempt < 80; attempt++) {
-    const draft = recipe === 'cutout' ? cutout(r, d, !!opts.oneCut) : rearrange(r, d);
+    let draft: Draft | null = null;
+    try {
+      draft = recipe === 'cutout' ? cutout(r, d, !!opts.oneCut, opts.cuts) : rearrange(r, d, opts.cuts);
+    } catch {
+      continue; // a degenerate boolean operation on an unlucky candidate: try the next one
+    }
     if (!draft) continue;
     const level: LevelDef = {
       id,
