@@ -20,6 +20,8 @@ import { intersect, regionsArea, toPC } from '../../src/game/geometry/boolean';
 import { area, dist } from '../../src/game/geometry/polygon';
 import { getLevel } from '../../src/game/levels/levelRegistry';
 import { BOARD, type LevelDef } from '../../src/game/levels/levelTypes';
+import { logPolygon, logVertex } from '../../src/game/levels/logShapes';
+import type { Point } from '../../src/game/geometry/types';
 
 const level = (id: string) => getLevel(id)!;
 const ids = (n: number) => {
@@ -117,6 +119,43 @@ describe('lathe', () => {
     const p = new ReplayPlayer(l, [...e.actionLog]);
     p.skip();
     expect(worlds(p.engine.pieces)).toEqual(worlds(e.pieces));
+  });
+
+  it('a fixed line exactly through rim vertices still cuts cleanly after 45°/60°/120° turns (no authoring inset)', () => {
+    const cases: [string, number, number, [number, number][]][] = [
+      ['c8-plaque', 3, 45, [[15, 18], [3, 6]]],
+      ['c8-pennant', 3, 120, [[20, 4]]],
+      ['c8-bolt', 3, 60, [[16, 20], [4, 8]]],
+      ['c8-boss', 2.5, 60, [[16, 20], [4, 8]]],
+    ];
+    const through = (a: Point, b: Point): [Point, Point] => {
+      const dx = (b[0] - a[0]) * 0.6;
+      const dy = (b[1] - a[1]) * 0.6;
+      return [[a[0] - dx, a[1] - dy], [b[0] + dx, b[1] + dy]];
+    };
+    for (const [id, r, step, pairs] of cases) {
+      const base = level(id);
+      const c = base.lathe!.centre;
+      const v = (k: number) => logVertex(c[0], c[1], r, k);
+      const exact: LevelDef = { ...base, plank: { ...base.plank, shape: logPolygon(c[0], c[1], r) }, lathe: { centre: c, step, saw: pairs.map(([a, b]) => through(v(a), v(b))) } };
+      const total = area(logPolygon(c[0], c[1], r)) + (base.extraPlanks ?? []).reduce((s, p) => s + area(p.shape), 0);
+      const bad: string[] = [];
+      const walk = (seq: string) => {
+        if (seq.length >= 5) return;
+        for (const op of ['T', 'C']) {
+          const s = seq + op;
+          const e = new GameEngine(exact);
+          let last: ReturnType<GameEngine['cutOnLathe']> | boolean = true;
+          for (const ch of s) last = ch === 'T' ? e.turnLathe() : e.cutOnLathe();
+          if (typeof last === 'object' && !last.ok && last.reason !== 'missed') bad.push(`${id} ${s}: ${last.reason}`);
+          const sum = e.pieces.reduce((q, p) => q + area(p.shape), 0);
+          if (Math.abs(sum - total) > 1e-8) bad.push(`${id} ${s}: wood drift ${sum - total}`);
+          walk(s);
+        }
+      };
+      walk('');
+      expect(bad).toEqual([]);
+    }
   });
 
   it('hints show the lathe cuts in plank frame, one step per cut', () => {
@@ -220,15 +259,62 @@ describe('conveyor', () => {
     expect(worlds(e.pieces)).toEqual(worlds(new GameEngine(l).pieces));
   });
 
-  it('picking a piece up takes it off the belt for good', () => {
+  it('putting a piece down takes it off the belt for good (selecting alone does not)', () => {
     const e = new GameEngine(l);
     e.setTool('move');
     e.select('p0');
+    expect(e.getPiece('p0')!.belt).toBeDefined();
+    const t = e.getPiece('p0')!.transform;
+    e.commitTransform('p0', { ...t, ty: t.ty - 4 }, 0);
     expect(e.getPiece('p0')!.belt).toBeUndefined();
     const x = e.getPiece('p0')!.transform.tx;
     e.tick(2);
     expect(e.getPiece('p0')!.transform.tx).toBe(x);
     expect(e.getPiece('p1')!.transform.tx).toBe(-2);
+  });
+
+  it('tapping (selecting) a belt board neither takes it off the belt nor breaks replay or undo', () => {
+    const e = new GameEngine(l);
+    e.tick(1);
+    e.setTool('move');
+    e.select('p0'); // tap, no drag
+    e.select(null);
+    expect(e.getPiece('p0')!.belt).toBeDefined();
+    expect(e.actionLog).toEqual([]);
+    e.tick(2);
+    const res = e.tryCut([6, 10.5], [6, 16.5]);
+    expect(res.ok).toBe(true);
+    expect(e.cuts).toBe(1);
+    expect(e.pieces).toHaveLength(4); // the tapped board rode on and was gang-cut with the other
+    const p = new ReplayPlayer(l, [...e.actionLog]);
+    p.skip();
+    expect(p.engine.cuts).toBe(e.cuts);
+    expect(worlds(p.engine.pieces)).toEqual(worlds(e.pieces));
+    // Undo goes back to both boards riding the belt (nothing unrecorded to lose).
+    e.undo();
+    const fresh = new GameEngine(l);
+    fresh.tick(3);
+    expect(worlds(e.pieces)).toEqual(worlds(fresh.pieces));
+  });
+
+  it('dragging a belt board: the preview follows the pointer, the drop takes it off the belt and is logged', () => {
+    const e = new GameEngine(l);
+    e.setTool('move');
+    e.tick(1);
+    e.select('p0');
+    const start = e.getPiece('p0')!.transform;
+    const drag = { ...start, tx: start.tx + 1, ty: start.ty - 5 };
+    e.setPreview('p0', drag);
+    e.tick(1); // the belt keeps running under the held piece
+    expect(e.displayTransform(e.getPiece('p0')!)).toEqual(drag);
+    e.commitTransform('p0', drag, 0);
+    const placedPiece = e.getPiece('p0')!;
+    expect(placedPiece.belt).toBeUndefined();
+    expect(placedPiece.transform).toEqual(drag);
+    expect(e.actionLog.map((a) => a.type)).toEqual(['wait', 'place']);
+    const p = new ReplayPlayer(l, [...e.actionLog]);
+    p.skip();
+    expect(worlds(p.engine.pieces)).toEqual(worlds(e.pieces));
   });
 
   it('stops when solved', () => {
@@ -244,6 +330,26 @@ describe('conveyor', () => {
 
 describe('warped wood', () => {
   const l = level('c12-spring-back');
+
+  it('an equal-area split springs the same part whichever way the stroke is drawn (upper part stays)', () => {
+    const tie: LevelDef = { ...l, plank: { shape: [[2, 2], [8, 2], [8, 4], [2, 4]], material: 'pine' }, extraPlanks: undefined };
+    const outcome = (a: [number, number], b: [number, number]) => {
+      const res = sawCut(tie, createInitialPieces(tie), a, b, ids(1));
+      if (!res.ok) throw new Error(res.reason);
+      const moved = res.pieces.find((p) => res.sprung.some((s) => s.id === p.id))!;
+      const stayed = res.pieces.find((p) => !res.sprung.some((s) => s.id === p.id))!;
+      return { moved: worldPolygon(moved), stayed: worldPolygon(stayed) };
+    };
+    const lr = outcome([1, 3], [9, 3]);
+    const rl = outcome([9, 3], [1, 3]);
+    expect(lr.stayed).toEqual(rl.stayed);
+    expect(Math.max(...lr.stayed.map((v) => v[1]))).toBeCloseTo(3, 9); // the top half (lower y) stayed
+    // Same tie across a vertical stroke: the left half stays, both directions.
+    const ud = outcome([5, 1], [5, 5]);
+    const du = outcome([5, 5], [5, 1]);
+    expect(ud.stayed).toEqual(du.stayed);
+    expect(Math.max(...ud.stayed.map((v) => v[0]))).toBeCloseTo(5, 9);
+  });
 
   it('the largest part stays; the smaller springs by the angle and lands clear of it', () => {
     const e = new GameEngine(l);
@@ -311,6 +417,28 @@ describe('assisted cutting on traced levels', () => {
     const run = runSolution({ ...l, solution: l.solution.slice(0, 2) });
     expect(worlds(e.pieces)).toEqual(worlds(run.pieces));
     expect(validateLevel(l, e.pieces).solved).toBe(false); // still needs arranging
+  });
+
+  it('on a lathe level presses Cut when the stock lines up with the hint, and explains Turn + Cut when it does not', () => {
+    const l = level('c8-squaring');
+    const e = new GameEngine(l);
+    const events: string[] = [];
+    e.onEvent((ev) => events.push(ev.type === 'cut-rejected' ? `rejected:${ev.reason}` : ev.type));
+    e.nextHint();
+    e.nextHint();
+    const first = e.sawAlongHint();
+    expect(first?.ok).toBe(true);
+    expect(e.cuts).toBe(1);
+    expect(e.actionLog.map((a) => a.type)).toEqual(['lathe-cut']);
+    e.nextHint(); // the second facet: the solution turns the stock first
+    const refused = e.sawAlongHint();
+    expect(refused).toEqual({ ok: false, reason: 'lathe-align' });
+    expect(events).toContain('rejected:lathe-align');
+    expect(e.cuts).toBe(1);
+    e.turnLathe();
+    expect(e.sawAlongHint()?.ok).toBe(true);
+    expect(e.cuts).toBe(2);
+    expect(worlds(e.pieces)).toEqual(worlds(runSolution({ ...l, solution: l.solution.slice(0, 3) }).pieces));
   });
 
   it('saws along the hint after the belt has moved, as one gang stroke', () => {

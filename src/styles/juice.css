@@ -264,7 +264,7 @@
 
 .complete__goal svg {
   flex: none;
-  color: var(--brass);
+  color: var(--accent-text);
 }
 
 .complete__goal strong {
@@ -272,5 +272,5 @@
 }
 
 .stamp-chip svg {
-  color: var(--brass);
+  color: var(--accent-text);
 }

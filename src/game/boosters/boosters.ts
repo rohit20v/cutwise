@@ -62,15 +62,26 @@ export interface BoostContext {
   xray: boolean;
   /** Finishing this level pays full chips/XP (a first clear, or a generated level). */
   paysFull: boolean;
+  /** Campaign level: the only place Par Shield is applied (other modes pay out without `settle`). */
+  campaign: boolean;
+  /** Conveyor level: the laser is a fixed line, the boards are moving. */
+  conveyor: boolean;
+}
+
+/** Why a booster cannot be used here (shown on the stash button), or null. */
+export function boostBlockedReason(id: BoosterId, c: BoostContext): string | null {
+  if (id === 'shield' && !c.campaign) return 'Only works in the campaign';
+  if (id === 'laser' && c.conveyor) return 'Not on conveyor levels';
+  return null;
 }
 
 /** How useful each booster is right now (0 = not offered). Keeps the random pick on the job at hand. */
 export function boostWeights(c: BoostContext): Record<BoosterId, number> {
   return {
-    laser: c.laser ? (c.cuts < c.parCuts ? 3 : 2) : 0,
+    laser: c.laser && !c.conveyor ? (c.cuts < c.parCuts ? 3 : 2) : 0,
     xray: c.xray ? (c.cuts > 0 ? 3 : 1) : 0,
     // Only worth it near par: from one cut short of par to one over. Two over is already beyond saving.
-    shield: c.cuts > c.parCuts + 1 ? 0 : c.cuts >= c.parCuts ? 3 : c.cuts === c.parCuts - 1 ? 2 : 1,
+    shield: !c.campaign ? 0 : c.cuts > c.parCuts + 1 ? 0 : c.cuts >= c.parCuts ? 3 : c.cuts === c.parCuts - 1 ? 2 : 1,
     golden: c.paysFull ? 2 : 0,
   };
 }

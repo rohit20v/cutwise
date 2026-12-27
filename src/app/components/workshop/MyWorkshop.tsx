@@ -69,7 +69,7 @@ export function MyWorkshop({ meta }: { meta: MetaState }) {
             <span className="dc-dot" aria-hidden="true" />
             <span className="dc-name">{d.name}</span>
             <span className="dc-sub">
-              <span className="dc-vh">{have.has(d.id) ? 'Placed. ' : 'Locked. '}</span>
+              <span className="sr-only">{have.has(d.id) ? 'Placed. ' : 'Locked. '}</span>
               {have.has(d.id) ? d.placed : d.hint}
             </span>
           </li>

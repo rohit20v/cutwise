@@ -95,8 +95,9 @@ export function Offer({
           This costs {price} wood chips (you have {meta.chips}).
         </p>
       )}
-      <p key={status.k} className="ad-sheet__status" role="status">
-        {status.text}
+      {/* One persistent region (never keyed): a status that mounts with its text is not announced. */}
+      <p className="ad-sheet__status" role="status">
+        {status.text && status.text + (status.k % 2 ? '' : '\u00a0')}
       </p>
     </div>
   );

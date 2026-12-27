@@ -8,6 +8,7 @@ import { haptics } from '../../../game/platform/haptics';
 import { useDialog } from '../../../hooks/useDialog';
 import { useExit } from '../../../hooks/useExit';
 import { Icon } from '../Icon';
+import { Say } from '../LiveRegion';
 import { Preview } from '../workshop/UnlockReveal';
 import '../../../styles/unlock.css';
 import '../../../styles/boosters.css';
@@ -42,7 +43,8 @@ export function PrizeCard({ prize, kicker }: { prize: Prize; kicker: string }) {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <div className="prize" role="status">
+    <div className="prize">
+      <Say text={`${kicker}. ${t.kicker}: ${t.name}. ${t.detail}`} />
       <div className="unlock__stage prize__stage" aria-hidden="true">
         <span className="unlock__rays" />
         {SHAVINGS.map(([x, y, r], i) => (

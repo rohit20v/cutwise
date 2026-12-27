@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { attemptOf, attemptRng, CRATE_SALT, settle, shieldSaves } from '../../src/game/boosters/attempt';
-import { boostWeights, nextLaserCut, pickBooster, xrayPolygons, type BoostContext } from '../../src/game/boosters/boosters';
+import { boostBlockedReason, boostWeights, nextLaserCut, pickBooster, xrayPolygons, type BoostContext } from '../../src/game/boosters/boosters';
 import { GameEngine } from '../../src/game/engine/GameEngine';
 import { findPieceByPlankPoint, placeByAnchor, worldPolygon } from '../../src/game/engine/rules';
 import { solutionCutChords } from '../../src/game/engine/solutionRunner';
 import { getLevel } from '../../src/game/levels/levelRegistry';
 
-const ctx = (over: Partial<BoostContext> = {}): BoostContext => ({ cuts: 0, parCuts: 3, laser: true, xray: true, paysFull: true, ...over });
+const ctx = (over: Partial<BoostContext> = {}): BoostContext => ({ cuts: 0, parCuts: 3, laser: true, xray: true, paysFull: true, campaign: true, conveyor: false, ...over });
+
+describe('mode and mechanic restrictions', () => {
+  it('Par Shield is only offered in the campaign', () => {
+    expect(boostWeights(ctx({ campaign: false, cuts: 3 })).shield).toBe(0);
+    expect(boostBlockedReason('shield', ctx({ campaign: false }))).toMatch(/campaign/);
+    expect(boostBlockedReason('shield', ctx())).toBeNull();
+    expect(pickBooster(ctx({ campaign: false, laser: false, xray: false, paysFull: false, cuts: 3 }), 0.5)).toBeNull();
+  });
+  it('Laser Guide is not offered on conveyor levels', () => {
+    expect(boostWeights(ctx({ conveyor: true })).laser).toBe(0);
+    expect(boostBlockedReason('laser', ctx({ conveyor: true }))).toMatch(/conveyor/i);
+    expect(boostBlockedReason('laser', ctx())).toBeNull();
+    for (let i = 0; i < 100; i++) expect(pickBooster(ctx({ conveyor: true }), i / 100)).not.toBe('laser');
+  });
+});
 
 describe('contextual weighting', () => {
   it('never offers Laser or X-Ray when they cannot show anything', () => {
@@ -112,6 +127,14 @@ describe('attempt + Par Shield', () => {
     expect(attemptOf(a)).toBe(attemptOf(a));
     expect(attemptOf(a)).not.toBe(attemptOf(b));
     expect(attemptRng(attemptOf(a), CRATE_SALT)()).toBe(attemptRng(attemptOf(a), CRATE_SALT)());
+  });
+
+  it('remembers the Streak Keeper outcome, so a replay (sheet remount) never re-offers it', () => {
+    const a = new GameEngine(getLevel('first-cut')!);
+    expect(attemptOf(a).streak).toBeNull();
+    attemptOf(a).streak = 'kept';
+    expect(attemptOf(a).streak).toBe('kept');
+    expect(attemptOf(new GameEngine(getLevel('first-cut')!)).streak).toBeNull();
   });
 
   it('shield saves exactly one cut over par', () => {

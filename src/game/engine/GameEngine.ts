@@ -200,13 +200,17 @@ export class GameEngine {
     return 1 + this.level.solution.filter((s) => s.type === 'cut' || s.type === 'lathe-cut').length;
   }
 
-  private tracedHintCache: [Point, Point][][] | null = null;
+  private tracedHintCache: { type: 'cut' | 'lathe-cut'; chords: [Point, Point][] }[] | null = null;
 
-  /** Mechanic levels: the chords each solution saw cut actually makes (plank frame), traced through the rules. */
+  /** Mechanic levels: each solution saw / lathe cut and the chords it actually makes (plank frame), traced through the rules. */
+  private get tracedHintSteps(): { type: 'cut' | 'lathe-cut'; chords: [Point, Point][] }[] {
+    return (this.tracedHintCache ??= solutionCuts(this.level).filter(
+      (c): c is { type: 'cut' | 'lathe-cut'; chords: [Point, Point][] } => c.type === 'cut' || c.type === 'lathe-cut',
+    ));
+  }
+
   private get tracedHintGroups(): [Point, Point][][] {
-    return (this.tracedHintCache ??= solutionCuts(this.level)
-      .filter((c) => c.type === 'cut' || c.type === 'lathe-cut')
-      .map((c) => c.chords));
+    return this.tracedHintSteps.map((c) => c.chords);
   }
 
   /**
@@ -227,22 +231,32 @@ export class GameEngine {
    * are mapped to the world through the pieces they cross (as they lie now) and sawn as one stroke along
    * the first chord's line, spanning every chord on it (a gang cut across lined-up belt boards stays one
    * stroke; mirror reflections follow by the rules).
+   *
+   * Lathe: when the revealed step is a lathe cut it is made with the lathe's Cut (mounted stock can't be
+   * sawn freehand), but only if the stock is turned so the hint lies on the fixed saw line(s); otherwise
+   * it is refused with 'lathe-align' ("turn the stock, then press Cut"). Returns the outcome (null when
+   * no line is revealed or the hint no longer crosses any piece).
    */
-  sawAlongHint() {
-    if (this.hintStep < 2) return;
+  sawAlongHint(): CutOutcome | null {
+    if (this.hintStep < 2) return null;
     if (!tracedHints(this.level)) {
       const lines = this.hintLines;
       const line = lines[lines.length - 1];
-      if (line) this.tryCut(line[0], line[1]);
-      return;
+      return line ? this.tryCut(line[0], line[1]) : null;
     }
-    const groups = this.tracedHintGroups;
+    const steps = this.tracedHintSteps;
+    const step = steps[Math.min(this.hintStep - 1, steps.length) - 1];
+    if (!step) return null;
     const world: [Point, Point][] = [];
-    for (const [a, b] of groups[Math.min(this.hintStep - 1, groups.length) - 1] ?? []) {
+    const crossed: Piece[] = [];
+    for (const [a, b] of step.chords) {
       const piece = this.pieces.find((p) => pointInPolygon([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p.shape));
-      if (piece) world.push([applyTransform(piece.transform, a), applyTransform(piece.transform, b)]);
+      if (!piece) continue;
+      crossed.push(piece);
+      world.push([applyTransform(piece.transform, a), applyTransform(piece.transform, b)]);
     }
-    if (!world.length) return;
+    if (step.type === 'lathe-cut') return this.latheAlongHint(world, crossed);
+    if (!world.length) return null;
     const [o, q] = world[0];
     const len = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1;
     const ux = (q[0] - o[0]) / len;
@@ -258,7 +272,25 @@ export class GameEngine {
       }
     }
     // Stretch past both ends so the stroke clearly crosses the wood.
-    this.tryCut([o[0] + ux * (lo - 0.3), o[1] + uy * (lo - 0.3)], [o[0] + ux * (hi + 0.3), o[1] + uy * (hi + 0.3)]);
+    return this.tryCut([o[0] + ux * (lo - 0.3), o[1] + uy * (lo - 0.3)], [o[0] + ux * (hi + 0.3), o[1] + uy * (hi + 0.3)]);
+  }
+
+  /** Assisted cutting, lathe step: press Cut when every hint chord lies (now) on mounted stock along a saw line. */
+  private latheAlongHint(world: [Point, Point][], crossed: Piece[]): CutOutcome {
+    const lathe = this.level.lathe;
+    const onSaw = (p: Point) =>
+      !!lathe &&
+      lathe.saw.some(([a, b]) => {
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / len < 0.03;
+      });
+    const lined = world.length > 0 && crossed.every((p) => p.mounted) && world.every(([a, b]) => onSaw(a) && onSaw(b));
+    if (this.solved || !lined) {
+      const res = { ok: false as const, reason: 'lathe-align' as const };
+      if (!this.solved) this.reject(res.reason);
+      return res;
+    }
+    return this.cutOnLathe();
   }
 
   say(text: string, kind: EngineMessage['kind'] = 'info') {
@@ -353,17 +385,17 @@ export class GameEngine {
     this.emit();
   }
 
-  /** Select (and bring to front). Picking a piece up takes it off the conveyor belt. */
+  /**
+   * Select (and bring to front). Selecting alone changes no placement: a conveyor piece keeps riding the
+   * belt until it is actually put down (`commitTransform`) or glued, which are recorded and undoable.
+   */
   select(id: string | null) {
     const pieces = this.pieces;
     if (id === this.selectedId && (id === null || pieces[pieces.length - 1]?.id === id)) return;
     this.selectedId = id;
     if (id) {
       const i = pieces.findIndex((p) => p.id === id);
-      if (i >= 0) {
-        const p = pieces[i];
-        this.pieces = [...pieces.slice(0, i), ...pieces.slice(i + 1), p.belt ? placed(p, p.transform) : p];
-      }
+      if (i >= 0) this.pieces = [...pieces.slice(0, i), ...pieces.slice(i + 1), pieces[i]];
     }
     this.emit();
   }

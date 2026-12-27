@@ -61,8 +61,8 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
           <Stars count={lp.stars} />
           {lp.underPar && <Medal size="sm" decorative />}
           {stamped && (
-            <span className="level-tile__stamp">
-              <Icon name="stamp" size={13} /> Stamp
+            <span className="level-tile__stamp" aria-hidden="true">
+              <Icon name="stamp" size={14} />
             </span>
           )}
         </span>

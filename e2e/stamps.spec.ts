@@ -105,7 +105,7 @@ test('hidden goal, revealed after the first clear, earned on a replay, marked on
   await again.getByRole('button', { name: 'All levels' }).click();
   const tile = page.getByRole('button', { name: /^Level 1, First Cut.*Master Craftsman stamp earned/ });
   await expect(tile).toBeVisible();
-  await expect(tile).toContainText('Stamp');
+  await expect(tile.locator('.level-tile__stamp')).toBeVisible();
   await snap(page, `stamps-level-select-${test.info().project.name}.png`);
 });
 

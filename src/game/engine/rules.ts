@@ -170,7 +170,9 @@ export type CutRejection =
   /** Freehand cut on stock that is on the lathe. */
   | 'on-lathe'
   /** Lathe Cut with nothing on the lathe. */
-  | 'lathe-empty';
+  | 'lathe-empty'
+  /** Assisted cutting: the hint is a lathe cut but the stock isn't turned to line it up with the saw. */
+  | 'lathe-align';
 
 export interface CutOptions {
   /** How far (units) the stroke may stop short of an edge and still count as crossing. */
@@ -182,6 +184,11 @@ export interface CutOptions {
   skipped?: CutRejection;
   /** Warped wood: released parts turn by this many degrees (see WarpDef). */
   spring?: number;
+  /**
+   * The stroke in a piece's own (plank) frame, computed exactly by the caller instead of inverting the
+   * piece's world transform and rounding (lathe: the fixed saw line turned back about the centre).
+   */
+  localLine?: (piece: Piece) => [Point, Point];
 }
 
 export type CutOutcome =
@@ -209,10 +216,10 @@ interface CrossInfo {
   sb: Point;
 }
 
-function strokeInfo(piece: Piece, a: Point, b: Point, extension: number): CrossInfo {
+function strokeInfo(piece: Piece, a: Point, b: Point, extension: number, local?: [Point, Point]): CrossInfo {
   // Round in source frame so snapped cuts land exactly on authored coordinates.
-  const sa = roundPoint(invertPoint(piece.transform, a), 1e-6);
-  const sb = roundPoint(invertPoint(piece.transform, b), 1e-6);
+  const sa = local ? local[0] : roundPoint(invertPoint(piece.transform, a), 1e-6);
+  const sb = local ? local[1] : roundPoint(invertPoint(piece.transform, b), 1e-6);
   const len = dist(sa, sb);
   if (len < 1e-9) return { crossed: false, touched: false, sa, sb };
   const chords = linePolygonChords(piece.shape, sa, sb).filter((c) => c.length >= CUT_RULES.minChord);
@@ -230,11 +237,23 @@ function strokeInfo(piece: Piece, a: Point, b: Point, extension: number): CrossI
 /**
  * Warped wood: of the parts cut from one piece, the largest stays and the others turn `angle` degrees
  * about their own centroid, then slide along ±normal (away from the part that stayed) until clear of it.
- * `normal` is the cut's unit normal in world space.
+ * `normal` is the cut's unit normal in world space. Equal areas (within 1e-9) are settled independently
+ * of the stroke direction: the part whose world centroid is higher on the board (lower y) stays, then
+ * the one further left (lower x).
  */
 function springApart(children: Piece[], normal: Point, angle: number, sprung: { id: string; from: Transform }[]) {
+  const EPS = 1e-9;
+  const stays = (i: number, j: number): boolean => {
+    const ai = area(children[i].shape);
+    const aj = area(children[j].shape);
+    if (Math.abs(ai - aj) > EPS) return ai > aj;
+    const [xi, yi] = worldCentroid(children[i]);
+    const [xj, yj] = worldCentroid(children[j]);
+    if (Math.abs(yi - yj) > EPS) return yi < yj;
+    return xi < xj - EPS;
+  };
   let keep = 0;
-  for (let i = 1; i < children.length; i++) if (area(children[i].shape) > area(children[keep].shape) + 1e-9) keep = i;
+  for (let i = 1; i < children.length; i++) if (stays(i, keep)) keep = i;
   const held = worldPolygon(children[keep]);
   const heldC = worldCentroid(children[keep]);
   children.forEach((child, i) => {
@@ -253,6 +272,12 @@ function springApart(children: Piece[], normal: Point, angle: number, sprung: { 
     children[i] = { ...child, transform: clampToBoard(child, { ...turned, tx: turned.tx + dx * push, ty: turned.ty + dy * push }) };
     sprung.push({ id: child.id, from });
   });
+}
+
+/** Creation order of a piece id (`p12` → 12); ids of another form sort after, by name. */
+function pieceOrder(id: string): number {
+  const m = /^p(\d+)$/.exec(id);
+  return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
 }
 
 /** Unit normal of the world segment ab. */
@@ -290,14 +315,15 @@ export function cutPieces(
   let anyTouched = false;
   let skippedTouched = false;
   let beltSplits = 0;
+  const splits: { piece: Piece; shapes: Polygon[]; slot: number }[] = [];
 
   for (const piece of pieces) {
-    const info = strokeInfo(piece, a, b, extension);
     if (options.skip?.(piece)) {
-      if (info.touched) skippedTouched = true;
+      if (strokeInfo(piece, a, b, extension).touched) skippedTouched = true;
       out.push(piece);
       continue;
     }
+    const info = strokeInfo(piece, a, b, extension, options.localLine?.(piece));
     if (info.touched) anyTouched = true;
     if (!info.crossed) {
       out.push(piece);
@@ -315,21 +341,31 @@ export function cutPieces(
       chords.push([applyTransform(piece.transform, c.p0), applyTransform(piece.transform, c.p1)]);
       sourceChords.push([c.p0, c.p1]);
     }
-    const children = res.pieces.map((shape) => {
+    splits.push({ piece, shapes: res.pieces, slot: out.length });
+    out.push(piece);
+  }
+
+  // New ids go to the split pieces in creation order (`p<n>`), not stack order: selecting a piece raises it
+  // (an unrecorded, display-only change), and a replay of the log must hand out the same ids.
+  splits.sort((x, y) => pieceOrder(x.piece.id) - pieceOrder(y.piece.id) || (x.piece.id < y.piece.id ? -1 : x.piece.id > y.piece.id ? 1 : 0));
+  const placedChildren = new Map<number, Piece[]>();
+  for (const { piece, shapes, slot } of splits) {
+    const children = shapes.map((shape) => {
       const id = nextId();
       newPieceIds.push(id);
       return offspring(piece, id, shape);
     });
     if (options.spring) springApart(children, unitNormal(a, b), options.spring, sprung);
-    out.push(...children);
+    placedChildren.set(slot, children);
   }
+  const result = out.flatMap((p, i) => placedChildren.get(i) ?? [p]);
 
   if (splitPieceIds.length === 0) {
     const skipped = skippedTouched ? options.skipped : undefined;
     return { ok: false, reason: firstFailure ?? skipped ?? (anyTouched ? 'not-across' : 'missed') };
   }
   const cuts = splitPieceIds.length - beltSplits + (beltSplits ? 1 : 0);
-  return { ok: true, pieces: out, cuts, splitPieceIds, newPieceIds, chords, sourceChords, sprung };
+  return { ok: true, pieces: result, cuts, splitPieceIds, newPieceIds, chords, sourceChords, sprung };
 }
 
 export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
@@ -351,6 +387,7 @@ export const CUT_REJECTION_MESSAGES: Record<CutRejection, string> = {
   'same-piece': 'Tap a second piece to glue to',
   'on-lathe': 'That stock is on the lathe: use Turn and Cut',
   'lathe-empty': 'Nothing is on the lathe',
+  'lathe-align': 'Turn the stock until the hint lines up with the saw, then press Cut',
 };
 
 // ---------------------------------------------------------------------------------------
@@ -880,12 +917,22 @@ function touches(piece: Piece, p: Point): boolean {
 export function latheCut(pieces: readonly Piece[], lathe: LatheDef, nextId: () => string): CutOutcome {
   if (!pieces.some((p) => p.mounted)) return { ok: false, reason: 'lathe-empty' };
   let res: CutOutcome = { ok: false, reason: 'missed' };
+  const c = lathe.centre;
+  // Mounted stock is only ever turned about the centre, so a saw line in its own frame is the authored line
+  // turned back by the stock's angle. Computed directly (no inversion of the accumulated transform, no
+  // rounding), rim vertices the line passes through land within float noise of it and get snapped onto it.
+  const back = (p: Piece, q: Point): Point => {
+    const [cs, sn] = cosSinDeg(-p.transform.rot);
+    const x = q[0] - c[0];
+    const y = q[1] - c[1];
+    return [c[0] + x * cs - y * sn, c[1] + x * sn + y * cs];
+  };
   for (const [a, b] of lathe.saw) {
-    const next = cutPieces(res.ok ? res.pieces : pieces, a, b, nextId, { skip: (p) => !p.mounted });
+    const localLine = (p: Piece): [Point, Point] => [back(p, a), back(p, b)];
+    const next = cutPieces(res.ok ? res.pieces : pieces, a, b, nextId, { skip: (p) => !p.mounted, localLine });
     res = res.ok ? mergeOutcomes(res, next) : next;
   }
   if (!res.ok) return res;
-  const c = lathe.centre;
   const fresh = new Set(res.newPieceIds);
   const falls = (p: Piece) => p.mounted && fresh.has(p.id) && !touches(p, c);
   let reach = 0;

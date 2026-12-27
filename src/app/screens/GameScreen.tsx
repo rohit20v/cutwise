@@ -127,7 +127,8 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           const n = rhythm.record(hit);
           if (hit) {
             engine.stats.onBeat++;
-            announce(n > 1 ? `On beat, ${n} in a row` : 'On beat', 'beat');
+            // The label shows every hit; speech only at streak milestones (3, 6, ...), so it never talks over the cuts.
+            if (n % 3 === 0) announce(`On beat, ${n} in a row`, 'beat');
             setBeat((b) => ({ id: (b?.id ?? 0) + 1, n }));
             window.clearTimeout(beatTimer);
             beatTimer = window.setTimeout(() => setBeat(null), PERFECT_LABEL_MS);
@@ -285,7 +286,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.matches?.('input, select, textarea') || e.altKey) return;
-      if (menuOpen || completion || boost.open) return;
+      if (menuOpen || completion || boost.open || storyOpen || hintSheet) return;
       const k = e.key.toLowerCase();
       if (replay) {
         if (k === 'escape') {
@@ -329,7 +330,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion, boost.open, replay, announce, tools]);
+  }, [engine, menuOpen, completion, boost.open, storyOpen, hintSheet, replay, announce, tools]);
 
   // Assisted cutting: saw along the most recently revealed hint line (no pointer needed).
   const sawAlongHint = () => engine.sawAlongHint();
@@ -490,7 +491,11 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
             Perfect ×{perfect.combo}
           </div>
         )}
-        {storyOpen && level.story && <StoryIntro story={level.story} onClose={() => setStoryOpen(false)} />}
+        {storyOpen && level.story && <StoryIntro story={level.story} onClose={() => {
+          setStoryOpen(false);
+          // The "Under N seconds" stamp clock starts when the work order is closed, not when it opened.
+          engine.stats.startedAt = Date.now();
+        }} />}
         {beat && (
           <div key={`b${beat.id}`} className="perfect-label beat-label" aria-hidden="true">
             On beat{beat.n > 1 ? ` ×${beat.n}` : ''}
@@ -523,7 +528,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         )}
       </div>
 
-      <MechanicControls engine={engine} paused={menuOpen || !!completion || boost.open} replaying={!!replay} announce={announce} />
+      <MechanicControls engine={engine} paused={menuOpen || !!completion || boost.open || hintSheet || hintOpen || storyOpen} replaying={!!replay} announce={announce} />
       <div
         className={`tool-switch ${tools.length >= 4 ? 'tool-switch--many' : ''}`}
         role="group"

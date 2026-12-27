@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { audio } from '../../../game/audio/AudioManager';
-import { BOOSTER_INFO, boostWeights, pickBooster, type BoostContext } from '../../../game/boosters/boosters';
+import { BOOSTER_INFO, boostBlockedReason, boostWeights, pickBooster, type BoostContext } from '../../../game/boosters/boosters';
 import { BOOSTER_IDS, PRICES, type BoosterId } from '../../../game/boosters/ids';
 import { takeFromStash } from '../../../game/meta/meta';
 import { useDialog } from '../../../hooks/useDialog';
@@ -79,7 +79,9 @@ export function BoostSheet({
             <p className="ad-sheet__text">One boost per level. It takes effect the moment you get it.</p>
             {stash.length > 0 && (
               <ul className="stash-pick" aria-label="Your boosters">
-                {stash.map((id, i) => (
+                {stash.map((id, i) => {
+                  const blocked = boostBlockedReason(id, context);
+                  return (
                   <li key={id}>
                     <button
                       type="button"
@@ -95,12 +97,13 @@ export function BoostSheet({
                       <BoosterIcon id={id} />
                       <span className="stash-pick__text">
                         <strong>{BOOSTER_INFO[id].name}</strong>
-                        <span>{weights[id] === 0 ? 'Not useful right now' : BOOSTER_INFO[id].text}</span>
+                        <span>{weights[id] === 0 ? (blocked ?? 'Not useful right now') : BOOSTER_INFO[id].text}</span>
                       </span>
                       <span className="stash-pick__count tabular">×{meta.boosters[id]}</span>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
             {anyUseful ? (

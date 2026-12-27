@@ -67,19 +67,21 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
   const track = first && KNOWN.has(ctx.levelId);
   const boss = track ? bossChapter(ctx.levelId) : undefined;
   const chapter = boss && !meta.chapters.includes(boss.id) ? boss : undefined;
-  chips += chapter?.bonus ?? 0;
+  // Golden Saw (×2) and Happy Hour (×2) stack up to ×3 chips, never ×4. They multiply the level's own
+  // chips only: the chapter bonus and the stamp reward are paid as listed.
+  const chipMult = Math.min(MAX_CHIP_MULT, (ctx.golden ? 2 : 1) * (ctx.happyHour ? 2 : 1));
+  chips *= chipMult;
+  let flat = chapter?.bonus ?? 0;
   // Master Craftsman stamp: judged on every campaign completion, paid once per level.
   const stampLevel = campaign ? getLevel(ctx.levelId) : undefined;
   const stamp = stampLevel && stampFor(stampLevel);
   const stamped = !!stampLevel && meta.stamps.includes(ctx.levelId);
   const earnedStamp = !!stamp && !stamped && stampMet(stamp, { ...ctx, wastePct: result.wastePct });
   if (earnedStamp) {
-    chips += STAMP_CHIPS;
+    flat += STAMP_CHIPS;
     xp += STAMP_XP;
   }
-  // Golden Saw (×2 chips and XP) and Happy Hour (×2 chips) stack up to ×3 chips, never ×4.
-  const chipMult = Math.min(MAX_CHIP_MULT, (ctx.golden ? 2 : 1) * (ctx.happyHour ? 2 : 1));
-  chips *= chipMult;
+  chips += flat;
   xp *= ctx.golden ? 2 : 1;
   const milestone = fresh && streak > meta.bestStreak && streak % STREAK_MILESTONE === 0 ? streak : null;
   let next: MetaState = {
@@ -111,6 +113,7 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
       streakMilestone: milestone,
       achievements: unlocked.unlocked,
       chipMult,
+      flatChips: flat,
       stamp: stamp ? { goal: stamp.goal, status: earnedStamp ? 'earned' : stamped ? 'done' : 'open', chips: STAMP_CHIPS } : null,
       brokenStreak: fresh && streak === 0 && meta.streak >= 3 ? meta.streak : 0 },
   };

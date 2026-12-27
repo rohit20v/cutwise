@@ -220,9 +220,9 @@ export function CompletionSheet({
               <li className="reward tabular">
                 <Icon name="chips" size={16} />
                 <span className="sr-only">
-                  +{rw.chips} chips{rw.chipMult > 1 ? `, multiplied by ${rw.chipMult}` : ''}
+                  +{rw.chips} chips{rw.chipMult > 1 ? `, level chips multiplied by ${rw.chipMult}` : ''}
                 </span>
-                <span aria-hidden="true">+{chips} chips{rw.chipMult > 1 ? ` ×${rw.chipMult}` : ''}</span>
+                <span aria-hidden="true">+{chips} chips{rw.chipMult > 1 ? ` (level ×${rw.chipMult})` : ''}</span>
               </li>
             )}
             {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP{boost?.golden ? ' ×2' : ''}</li>}
@@ -312,7 +312,7 @@ export function CompletionSheet({
         </div>
         <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
 
-        {boosters && rw && rw.brokenStreak >= 3 && <StreakKeeper broken={rw.brokenStreak} />}
+        {boosters && rw && rw.brokenStreak >= 3 && <StreakKeeper broken={rw.brokenStreak} attempt={boosters.attempt} />}
         {boosters?.crate && <CrateCard attempt={boosters.attempt} />}
 
         {(onWatchReplay || onWatchSolution || share) && (

@@ -80,6 +80,8 @@ function focusHeading() {
 
 export function App() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
+  /** A level was tapped before the lazy level chunk arrived: busy, or the fetch failed. */
+  const [levelsLoad, setLevelsLoad] = useState<'loading' | 'failed' | null>(null);
   const current = useRef(route);
   const latest = useRef<ViewTransition | null>(null);
   current.current = route;
@@ -161,6 +163,12 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  useEffect(() => {
+    if (levelsLoad !== 'failed') return;
+    const t = window.setTimeout(() => setLevelsLoad(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [levelsLoad]);
+
   const startGame = (start: GameStart) => navigate({ name: 'game', start, run: Date.now() });
   const play = (levelId: string) => {
     if (!progress.isUnlocked(levelId)) return;
@@ -172,8 +180,17 @@ export function App() {
     };
     // The level data is preloaded when idle, so this is normally synchronous.
     const ready = loadedLevels();
-    if (ready) go(ready);
-    else loadLevels().then(go, () => {});
+    if (ready) return go(ready);
+    if (levelsLoad === 'loading') return;
+    setLevelsLoad('loading');
+    // A failed fetch resets the cached promise (loadLevels.ts), so tapping again retries.
+    loadLevels().then(
+      (data) => {
+        setLevelsLoad(null);
+        go(data);
+      },
+      () => setLevelsLoad('failed'),
+    );
   };
   const nav: Nav = {
     home: () => navigate({ name: 'home' }),
@@ -184,7 +201,15 @@ export function App() {
   const fallback = <div className="screen" aria-busy="true" />;
 
   return (
-    <div className="app">
+    <div className="app" aria-busy={levelsLoad === 'loading' || undefined}>
+      <div className="sr-only" role="status">
+        {levelsLoad === 'loading' ? 'Loading levels…' : levelsLoad === 'failed' ? 'Couldn’t load levels — check your connection and try again' : ''}
+      </div>
+      {levelsLoad && (
+        <div className={`toast toast--fixed ${levelsLoad === 'failed' ? 'toast--warn' : ''}`} aria-hidden="true">
+          {levelsLoad === 'loading' ? 'Loading levels…' : 'Couldn’t load levels — check your connection and try again'}
+        </div>
+      )}
       <MusicToggle />
       {/* Side banner: right gutter, menus and game only (never Settings, Workshop or the editor). */}
       {(route.name === 'home' || route.name === 'levels' || route.name === 'game') && <AdBanner slot="side" />}

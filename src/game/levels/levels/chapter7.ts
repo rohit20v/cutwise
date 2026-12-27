@@ -1,7 +1,7 @@
 import { rect } from '../../geometry/polygon';
 import type { Point, Polygon } from '../../geometry/types';
-import { placeByAnchor, transformPolygon } from '../../geometry/transforms';
-import type { LevelDef, SolutionStep } from '../levelTypes';
+import type { LevelDef } from '../levelTypes';
+import { place } from '../place';
 
 /*
  * Chapter 7 · Custom Orders: customer jobs (story) using everything learned so far: saw, move, jigsaw,
@@ -16,19 +16,6 @@ import type { LevelDef, SolutionStep } from '../levelTypes';
  * polygon (for the target) and the matching solution step, so the two can't drift apart.
  * Planks sit in the lower half of the bench, targets in the upper half.
  */
-
-function place(
-  shape: Polygon,
-  pick: Point,
-  anchor: Point,
-  to: Point,
-  opts: { rot?: number; flip?: boolean } = {},
-): { poly: Polygon; step: SolutionStep } {
-  const { rot = 0, flip = false } = opts;
-  const poly = transformPolygon(placeByAnchor(rot, anchor, to, flip), shape);
-  const step: SolutionStep = { type: 'move', pick, anchor, to, ...(rot ? { rotate: rot } : {}), ...(flip ? { flip: true } : {}) };
-  return { poly, step };
-}
 
 /** Knot outline: a 12-sided oval. */
 function knot(cx: number, cy: number, rx: number, ry: number): Polygon {

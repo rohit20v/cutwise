@@ -4,7 +4,7 @@ import { modesStore, useModes } from '../../../game/modes/store';
 import { makeWeekly, weekLabel, weekOf, type WeekId } from '../../../game/modes/weekly';
 import type { Nav } from '../../App';
 import type { GameSession } from '../../session';
-import { payChips } from './payout';
+import { awardChips } from './payout';
 
 export const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);
 
@@ -35,7 +35,7 @@ export function startWeekly(nav: Nav) {
     complete: (engine) => {
       const result = engine.result!;
       const { chips, newBest, previous } = modesStore.weeklyCleared(week, { stars: result.stars, cuts: result.cuts, score: result.score });
-      return { result, newBest, previousBest: previous?.score ?? 0, rewards: payChips(chips) };
+      return { result, newBest, previousBest: previous?.score ?? 0, rewards: awardChips(chips) };
     },
     next: null,
     replay: again,

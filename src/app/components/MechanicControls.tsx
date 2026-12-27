@@ -41,6 +41,17 @@ export function MechanicControls({ engine, paused, replaying, announce }: Props)
     if (assisted) setRunning(false);
   }, [engine, assisted]);
 
+  // Restart: the engine puts the belt back at 0, so the controls start over too.
+  useEffect(
+    () =>
+      engine.onEvent((e) => {
+        if (e.type !== 'reset') return;
+        setGoal(null);
+        setRunning(!engine.assisted && !prefersReducedMotion());
+      }),
+    [engine],
+  );
+
   // Belt clock: only while the belt is moving and the game is in play.
   useEffect(() => {
     if (!conveyor || paused || !active || (!running && goal === null)) return;

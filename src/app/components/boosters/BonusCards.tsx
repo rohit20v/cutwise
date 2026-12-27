@@ -137,7 +137,7 @@ export function HappyCard() {
       <h2 id={titleId} ref={heading} tabIndex={-1} className="bonus__title">
         Happy Hour
       </h2>
-      <p className="bonus__text">Double wood chips from every level for 30 minutes.</p>
+      <p className="bonus__text">Double wood chips on campaign, commission and timed levels for 30 minutes. Not Zen or the weekly boss.</p>
       {active && (
         <p className="bonus__state bonus__state--on" data-testid="happy-active">
           <Icon name="chips" size={16} /> Active · {minutesUntil(h.until, now)} min left

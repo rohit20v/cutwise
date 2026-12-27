@@ -149,7 +149,9 @@ export interface ConveyorDef {
  * Warped Wood. Boards spring when a saw stroke or jigsaw path releases them: of each piece the cut splits,
  * the largest part stays put and every other part turns `angle` degrees (clockwise; negative =
  * anticlockwise) about its own centroid, then slides straight out along the cut's normal until clear of
- * the part that stayed. Pieces can't be turned by hand on these levels (moves keep their rotation), so
+ * the part that stayed. When parts tie on area (within 1e-9 units²) the one whose centroid sits higher on
+ * the board (lower world y) stays, then the one further left (lower x), whatever direction the stroke was
+ * drawn in. Pieces can't be turned by hand on these levels (moves keep their rotation), so
  * springing is the only way to turn wood: plan which part is smaller and pre-angle cuts to compensate.
  * Solution `move` steps must give the piece's current rotation. Don't combine with `flippable`.
  */

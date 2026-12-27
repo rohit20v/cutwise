@@ -10,4 +10,4 @@
 .complete__medal p { margin: 0; font-size: 0.875rem; color: var(--text-2); }
 .complete__medal strong { color: var(--accent); }
 .levels__medals { margin-left: var(--sp-3); display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
-.level-tile__stars { display: inline-flex; align-items: center; gap: 4px; }
+.level-tile__stars { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 4px; max-width: 100%; }

@@ -13,6 +13,8 @@ export interface Attempt {
   shield: boolean;
   golden: boolean;
   crateOpened: boolean;
+  /** Streak Keeper outcome, so watching a replay (which unmounts the sheet) never offers or charges it again. */
+  streak: 'kept' | 'declined' | null;
 }
 
 const attempts = new WeakMap<GameEngine, Attempt>();
@@ -20,7 +22,7 @@ const attempts = new WeakMap<GameEngine, Attempt>();
 /** The attempt record of an engine (one engine = one GameScreen mount = one attempt, across Restart). */
 export function attemptOf(engine: GameEngine): Attempt {
   let a = attempts.get(engine);
-  if (!a) attempts.set(engine, (a = { seed: (Math.random() * 0xffffffff) >>> 0, used: null, shield: false, golden: false, crateOpened: false }));
+  if (!a) attempts.set(engine, (a = { seed: (Math.random() * 0xffffffff) >>> 0, used: null, shield: false, golden: false, crateOpened: false, streak: null }));
   return a;
 }
 

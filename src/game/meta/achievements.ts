@@ -11,7 +11,10 @@ export interface AchievementDef extends Achievement {
   test: (meta: MetaState, ctx: CompletionContext | null) => boolean;
 }
 
-const has = (meta: MetaState, ids: readonly string[], set: 'cleared' | 'unaided' = 'cleared') => ids.every((id) => meta[set].includes(id));
+/** True when every id is in the set. An empty list never counts (a chapter with no levels can't be cleared). */
+export const hasAll = (meta: Pick<MetaState, 'cleared' | 'unaided'>, ids: readonly string[], set: 'cleared' | 'unaided' = 'cleared') =>
+  ids.length > 0 && ids.every((id) => meta[set].includes(id));
+const has = hasAll;
 const chapterIds = (from: number, to: number) => CAMPAIGN_INFO.slice(from - 1, to).map((l) => l.id);
 const owned = (meta: MetaState) => SHOP_SPECIES.filter((id) => meta.owned.includes(id)).length;
 

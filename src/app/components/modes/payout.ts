@@ -5,7 +5,7 @@ import { progress } from '../../../game/progression/ProgressManager';
  * Pays a flat chip amount for modes with their own economy (Zen, Weekly boss). No XP, streak or
  * achievements. The sheet shows what was paid; null when nothing is due.
  */
-export function payChips(chips: number): Rewards | null {
+export function awardChips(chips: number): Rewards | null {
   if (chips <= 0) return null;
   const m = progress.meta;
   progress.setMeta({ ...m, chips: Math.min(1e9, m.chips + chips), earned: Math.min(1e9, m.earned + chips) });

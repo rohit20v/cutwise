@@ -7,7 +7,7 @@ import { makeZen, ZEN_CHIPS, zenNext } from '../../../game/modes/zen';
 import { progress } from '../../../game/progression/ProgressManager';
 import type { Nav } from '../../App';
 import type { GameSession } from '../../session';
-import { payChips } from './payout';
+import { awardChips } from './payout';
 
 /** The quiet counter. A polite live region: it changes once per solved plank. */
 const ZenHud: ComponentType<{ engine: GameEngine }> = () => {
@@ -42,7 +42,7 @@ export function startZen(nav: Nav) {
         if (!counted) {
           counted = true;
           modesStore.zenSolved(zenNext(modesStore.get().zen.level, result.stars, engine.stats.hintsUsed));
-          rewards = payChips(ZEN_CHIPS);
+          rewards = awardChips(ZEN_CHIPS);
         }
         return { result, newBest: false, previousBest: 0, rewards };
       },

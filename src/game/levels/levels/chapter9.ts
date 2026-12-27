@@ -1,7 +1,7 @@
 import { rect } from '../../geometry/polygon';
 import type { Point, Polygon } from '../../geometry/types';
-import { placeByAnchor, transformPolygon } from '../../geometry/transforms';
-import type { LevelDef, SolutionStep } from '../levelTypes';
+import type { LevelDef } from '../levelTypes';
+import { place } from '../place';
 
 /*
  * Chapter 9 · Mirror Shop: every cut is mirrored across the mirror line, and every split counts. Campaign
@@ -16,19 +16,6 @@ import type { LevelDef, SolutionStep } from '../levelTypes';
  * the way the game's `move` does and returns the placed polygon plus the matching solution step.
  * Planks sit in the lower half of the bench, targets in the upper half.
  */
-
-function place(
-  shape: Polygon,
-  pick: Point,
-  anchor: Point,
-  to: Point,
-  opts: { rot?: number } = {},
-): { poly: Polygon; step: SolutionStep } {
-  const { rot = 0 } = opts;
-  const poly = transformPolygon(placeByAnchor(rot, anchor, to, false), shape);
-  const step: SolutionStep = { type: 'move', pick, anchor, to, ...(rot ? { rotate: rot } : {}) };
-  return { poly, step };
-}
 
 /* 82 · Stop Block: four corners off a square, two strokes. */
 const OCTAGON: Polygon = [[4.5, 11], [7.5, 11], [9, 12.5], [9, 15.5], [7.5, 17], [4.5, 17], [3, 15.5], [3, 12.5]];

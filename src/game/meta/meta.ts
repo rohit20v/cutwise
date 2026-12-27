@@ -59,8 +59,10 @@ export interface Rewards {
   streakMilestone: number | null;
   /** Achievements unlocked by this completion. */
   achievements: Achievement[];
-  /** Chip multiplier applied to this completion (Golden Saw / Happy Hour, capped at ×3). 1 = none. */
+  /** Chip multiplier applied to this completion's own chips (not the chapter bonus or stamp) (Golden Saw / Happy Hour, capped at ×3). 1 = none. */
   chipMult: number;
+  /** Chips in `chips` that the multiplier did not touch (chapter bonus, stamp reward). */
+  flatChips?: number;
   /** Length of the 3-star streak this completion just broke (≥ 3), else 0. Drives the Streak Keeper offer. */
   brokenStreak: number;
   /** The level's Master Craftsman stamp (campaign levels only): `earned` just now, `done` before, `open` = goal still to meet. */

@@ -2,6 +2,7 @@ import { bounds, pointInPolygon, rect } from '../../geometry/polygon';
 import type { Point, Polygon } from '../../geometry/types';
 import { placeByAnchor, transformPolygon } from '../../geometry/transforms';
 import type { LevelDef, SolutionStep } from '../levelTypes';
+import { place } from '../place';
 
 /*
  * Chapter 13 · Dovetail Dojo: dovetail chisel notches and interlocking joints. Campaign slots 121–130;
@@ -11,7 +12,7 @@ import type { LevelDef, SolutionStep } from '../levelTypes';
  * a tail with the narrow end where the edge was.
  *
  * Targets are built from the pieces the intended solution produces (as in chapter 7): `carve` writes a
- * board with its sockets and the matching tails, `dock` / `put` place a board / a tail (same transform code
+ * board with its sockets and the matching tails, `dock` / `putTail` place a board / a tail (same transform code
  * as the game's `move`) and return the placed polygon plus the solution step, so the two can't drift apart.
  * Planks sit in the lower half of the bench, targets in the upper half.
  */
@@ -64,29 +65,17 @@ function carve(poly: Polygon, sockets: [number, number][]): { shape: Polygon; ta
   return { shape, tails };
 }
 
-function place(
-  shape: Polygon,
-  pick: Point,
-  anchor: Point,
-  to: Point,
-  rot = 0,
-): { poly: Polygon; step: SolutionStep } {
-  const poly = transformPolygon(placeByAnchor(rot, anchor, to), shape);
-  const step: SolutionStep = { type: 'move', pick, anchor, to, ...(rot ? { rotate: rot } : {}) };
-  return { poly, step };
-}
-
 /** Moves a board (turned by `rot`) so the corner of its bounding box lands on (minX, minY). */
 function dock(shape: Polygon, pick: Point, rot: number, minX: number, minY: number) {
   const anchor = shape[0];
   const b = bounds(transformPolygon(placeByAnchor(rot, anchor, [0, 0]), shape));
-  return place(shape, pick, anchor, [r9(minX - b.minX), r9(minY - b.minY)], rot);
+  return place(shape, pick, anchor, [r9(minX - b.minX), r9(minY - b.minY)], { rot: rot });
 }
 
 /** Moves a tail so its narrow end sits at `at` and it reaches along `out` (a unit axis vector). */
-function put(t: Tail, at: Point, out: Point) {
+function putTail(t: Tail, at: Point, out: Point) {
   const deg = ((Math.atan2(out[1], out[0]) - Math.atan2(t.n[1], t.n[0])) * 180) / Math.PI;
-  return place(t.shape, t.pick, t.mouth, at, (Math.round(deg) + 360) % 360);
+  return place(t.shape, t.pick, t.mouth, at, { rot: (Math.round(deg) + 360) % 360 });
 }
 
 const L: Point = [-1, 0];
@@ -107,31 +96,31 @@ const chisel = (t: Tail): SolutionStep => ({ type: 'chisel', at: t.mouth });
 /* 122 · Peg Rail: three sockets in the top edge; the tails hang from the bottom edge, wide end down. */
 const railBoard = carve(rect(3, 13, 6, 2), [[0, 1], [0, 2.5], [0, 4]]);
 const railPlace = dock(railBoard.shape, [6, 14.5], 0, 3, 3);
-const railPegs = [4, 6, 8].map((x, k) => put(railBoard.tails[k], pt(x, 5), D));
+const railPegs = [4, 6, 8].map((x, k) => putTail(railBoard.tails[k], pt(x, 5), D));
 
 /* 123 · Butterfly Key: two sockets, then one saw cut. The halves go a gap apart; both tails, wide ends together, bridge it. */
 const keyHalfL = carve(rect(3, 13, 3, 2), [[0, 1]]);
 const keyHalfR = carve(rect(6, 13, 3, 2), [[0, 1]]);
 const keyL = dock(keyHalfL.shape, [4.5, 14.5], 0, 2, 3);
 const keyR = dock(keyHalfR.shape, [8, 14.5], 0, 6, 3);
-const keyT1 = put(keyHalfL.tails[0], pt(5, 4), R);
-const keyT2 = put(keyHalfR.tails[0], pt(6, 4), L);
+const keyT1 = putTail(keyHalfL.tails[0], pt(5, 4), R);
+const keyT2 = putTail(keyHalfR.tails[0], pt(6, 4), L);
 
 /* 124 · Double Block: two glued boards, two sockets in the top and two in the bottom; the tails stand out of the sides. */
 const blockCarved = carve(rect(3, 12, 5, 4), [[0, 1], [0, 3], [2, 1], [2, 3]]);
 const blockPlace = dock(blockCarved.shape, [5.5, 14], 0, 4, 3);
 const blockPegs = [
-  put(blockCarved.tails[0], pt(4, 4), L),
-  put(blockCarved.tails[1], pt(4, 6), L),
-  put(blockCarved.tails[2], pt(9, 4), R),
-  put(blockCarved.tails[3], pt(9, 6), R),
+  putTail(blockCarved.tails[0], pt(4, 4), L),
+  putTail(blockCarved.tails[1], pt(4, 6), L),
+  putTail(blockCarved.tails[2], pt(9, 4), R),
+  putTail(blockCarved.tails[3], pt(9, 6), R),
 ];
 
 /* 125 · Coat Rack: saw a post off the top, chisel three sockets in the bottom of the rest, stand the tails up as pegs. */
 const rackPost = dock(rect(2, 12, 7, 1), [5.5, 12.5], 90, 2, 2);
 const rackShelf = carve(rect(2, 13, 7, 2), [[2, 1.5], [2, 3.5], [2, 5.5]]);
 const rackShelfPlace = dock(rackShelf.shape, [5.5, 13.5], 0, 3, 7);
-const rackPegs = [4, 6.5, 9].map((x, k) => put(rackShelf.tails[k], pt(x, 7), U));
+const rackPegs = [4, 6.5, 9].map((x, k) => putTail(rackShelf.tails[k], pt(x, 7), U));
 
 /* 126 · Side Pegs: three boards (grain along the length, so nothing may turn) with a socket in one end each; the tails slide to other boards' ends. */
 const sideT = carve(rect(2, 12, 8, 2), [[3, 0.5]]);
@@ -140,14 +129,14 @@ const sideB = carve(rect(2, 16, 8, 2), [[3, 0.5]]);
 const sideTP = dock(sideT.shape, [6, 13], 0, 3, 3);
 const sideMP = dock(sideM.shape, [6, 15], 0, 3, 5);
 const sideBP = dock(sideB.shape, [6, 17], 0, 3, 7);
-const sideTail0 = put(sideT.tails[0], pt(11, 6), R);
-const sideTail1 = put(sideM.tails[0], pt(3, 4), L);
-const sideTail2 = put(sideB.tails[0], pt(11, 4), R);
+const sideTail0 = putTail(sideT.tails[0], pt(11, 6), R);
+const sideTail1 = putTail(sideM.tails[0], pt(3, 4), L);
+const sideTail2 = putTail(sideB.tails[0], pt(11, 4), R);
 
 /* 127 · Knotty Pillar: a knot spoils the left of the plank. Saw a clear board, stand it up (grain runs up and down), socket one side and peg the other. */
 const pillarBoard = carve(rect(5, 12, 6, 2), [[0, 1.5], [0, 3.5]]);
 const pillarPlace = dock(pillarBoard.shape, [8, 13.5], 90, 4, 3);
-const pillarPegs = [4, 7].map((y, k) => put(pillarBoard.tails[k], pt(4, y), L));
+const pillarPegs = [4, 7].map((y, k) => putTail(pillarBoard.tails[k], pt(4, y), L));
 
 /* 128 · Pegged Chain: three sockets, three saw cuts; four boards with a tail between each pair. */
 const chainPlank = [rect(1, 12, 2.5, 2), rect(3.5, 12, 2, 2), rect(5.5, 12, 2.5, 2), rect(8, 12, 2, 2)];
@@ -158,7 +147,7 @@ const chainAP = dock(chainA.shape, [2, 13.5], 0, 1, 3);
 const chainBP = dock(chainB.shape, [4.5, 13.5], 0, 4, 3);
 const chainCP = dock(chainC.shape, [6.5, 13.5], 0, 6.5, 3);
 const chainDP = dock(chainPlank[3], [9, 13], 0, 9.5, 3);
-const chainT = [put(chainA.tails[0], pt(3.5, 4), R), put(chainB.tails[0], pt(6, 4), R), put(chainC.tails[0], pt(9, 4), R)];
+const chainT = [putTail(chainA.tails[0], pt(3.5, 4), R), putTail(chainB.tails[0], pt(6, 4), R), putTail(chainC.tails[0], pt(9, 4), R)];
 
 /* 129 · Dovetail Box: two sides stand either end of a base, a tail joining each corner; the sides' own sockets give them feet. */
 const boxBase = carve(rect(7, 12, 5, 2), [[0, 1], [0, 3]]);
@@ -167,8 +156,8 @@ const boxSideR = carve(rect(1, 14, 5, 2), [[3, 0.5]]);
 const boxBaseP = dock(boxBase.shape, [9.5, 13.5], 0, 3.5, 6);
 const boxL = dock(boxSideL.shape, [3.5, 13], 90, 1, 3);
 const boxR = dock(boxSideR.shape, [3.5, 15], 90, 9, 3);
-const boxJoin = [put(boxBase.tails[0], pt(3, 7), R), put(boxBase.tails[1], pt(8.5, 7), R)];
-const boxFeet = [put(boxSideL.tails[0], pt(2, 8), D), put(boxSideR.tails[0], pt(10, 8), D)];
+const boxJoin = [putTail(boxBase.tails[0], pt(3, 7), R), putTail(boxBase.tails[1], pt(8.5, 7), R)];
+const boxFeet = [putTail(boxSideL.tails[0], pt(2, 8), D), putTail(boxSideR.tails[0], pt(10, 8), D)];
 
 /* 130 · Grand Finale: glue two oak/walnut boards, three saw cuts leave two 4 × 4 blocks (the knots sit in the offcuts). Each block gets two sockets
    in its top edge. Stood up with the grain vertical they make a gate: a peg on each outer side and a butterfly key between them. */
@@ -176,10 +165,10 @@ const gateBlockA = carve(rect(2, 12, 4, 4), [[0, 0.5], [0, 2.5]]);
 const gateBlockB = carve(rect(6, 12, 4, 4), [[0, 0.5], [0, 2.5]]);
 const gateA = dock(gateBlockA.shape, [4, 14], 270, 1.5, 3);
 const gateB = dock(gateBlockB.shape, [8, 14], 90, 6.5, 3);
-const gatePegL = put(gateBlockA.tails[1], pt(1.5, 5), L);
-const gateKeyL = put(gateBlockA.tails[0], pt(5.5, 5), R);
-const gateKeyR = put(gateBlockB.tails[0], pt(6.5, 5), L);
-const gatePegR = put(gateBlockB.tails[1], pt(10.5, 5), R);
+const gatePegL = putTail(gateBlockA.tails[1], pt(1.5, 5), L);
+const gateKeyL = putTail(gateBlockA.tails[0], pt(5.5, 5), R);
+const gateKeyR = putTail(gateBlockB.tails[0], pt(6.5, 5), L);
+const gatePegR = putTail(gateBlockB.tails[1], pt(10.5, 5), R);
 
 export const chapter13Levels: LevelDef[] = [
   /* 121 · Drawer Front: two sockets in the top edge; their tails turn a quarter each way and stand out

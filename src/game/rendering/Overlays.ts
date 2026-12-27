@@ -13,7 +13,11 @@ import { dashed } from './WoodRenderer';
 const COOL = 0x6fdcea;
 const PAPER = 0xf6fbfb;
 const LASER_FADE_IN = 0.18;
-const PULSE_RATE = 4.2;
+/** The laser pulses for 3 cycles in 1.8 s, then holds still (WCAG 2.2.2) and stops forcing a render every frame. */
+const PULSE_CYCLES = 3;
+const PULSE_SECONDS = 1.8;
+const PULSE_RATE = (2 * Math.PI * PULSE_CYCLES) / PULSE_SECONDS;
+const PULSE_END = 2 * Math.PI * PULSE_CYCLES;
 const SCAN_SECONDS = 0.5;
 const XRAY_FADE_OUT = 0.25;
 
@@ -148,13 +152,15 @@ export class BoosterOverlays {
       else {
         this.laserIn = Math.min(LASER_FADE_IN, this.laserIn + dt);
         this.laser.alpha = this.laserIn / LASER_FADE_IN;
-        this.pulse += dt * PULSE_RATE;
-        const w = Math.sin(this.pulse);
+        const pulsing = this.pulse < PULSE_END;
+        this.pulse = Math.min(PULSE_END, this.pulse + dt * PULSE_RATE);
+        const w = Math.sin(this.pulse); // ends at 0: the resting state
         this.halo.alpha = 0.7 + 0.3 * w;
         const k = 1 + 0.12 * w;
         this.capA.scale.set(k);
         this.capB.scale.set(k);
-        active = true;
+        // Still fading in or pulsing: keep rendering; once both are done the frame is static.
+        active = pulsing || this.laserIn < LASER_FADE_IN;
       }
     }
     if (this.scan > 0) {

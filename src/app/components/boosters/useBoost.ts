@@ -50,6 +50,8 @@ export function useBoost({
       parCuts: level.parCuts,
       laser: nextLaserCut(level, engine.pieces, chords()) !== null,
       xray: xrayPolygons(level).length > 0,
+      campaign: mode === 'campaign',
+      conveyor: !!level.conveyor,
       paysFull: mode === 'campaign' ? !progress.meta.cleared.includes(level.id) : mode !== 'custom',
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

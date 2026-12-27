@@ -170,6 +170,17 @@ describe('payout multipliers', () => {
     expect(r.chipMult).toBe(3);
   });
 
+  it('multipliers apply to the level chips only, not the chapter bonus or stamp reward', () => {
+    const boss = (over = {}) => ctx({ levelId: 'c13-boss', result: { score: 1000, stars: 3 }, ...over });
+    const b = applyCompletion(emptyMeta(), boss(), '2026-06-01').rewards;
+    const g = applyCompletion(emptyMeta(), boss({ golden: true, happyHour: true }), '2026-06-01').rewards;
+    expect(b.chapter).not.toBeNull();
+    const flat = (b.chapter?.bonus ?? 0) + (b.stamp?.status === 'earned' ? b.stamp.chips : 0);
+    expect(g.flatChips).toBe(flat);
+    expect(b.chips - flat).toBeGreaterThan(0);
+    expect(g.chips).toBe((b.chips - flat) * 3 + flat);
+  });
+
   it('reports the streak a clear just broke, only from 3 up and only on fresh clears', () => {
     const m = { ...emptyMeta(), streak: 4, bestStreak: 4 };
     const broke = applyCompletion(m, sc({ result: { stars: 2 } }), '2026-06-01').rewards;

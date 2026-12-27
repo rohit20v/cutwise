@@ -1,7 +1,7 @@
 import { rect } from '../../geometry/polygon';
 import type { Point, Polygon } from '../../geometry/types';
-import { placeByAnchor, transformPolygon } from '../../geometry/transforms';
-import type { LevelDef, SolutionStep } from '../levelTypes';
+import type { LevelDef } from '../levelTypes';
+import { place } from '../place';
 
 /*
  * Chapter 12 · Warped Wood: boards spring when a cut releases them. On a cut the largest part stays and
@@ -14,69 +14,63 @@ import type { LevelDef, SolutionStep } from '../levelTypes';
  * the rotation the piece has at that moment (the sum of its springs), which moves must repeat.
  */
 
-function place(shape: Polygon, pick: Point, rot: number, anchor: Point, to: Point): { poly: Polygon; step: SolutionStep } {
-  const poly = transformPolygon(placeByAnchor(rot, anchor, to), shape);
-  const step: SolutionStep = { type: 'move', pick, anchor, to, ...(rot ? { rotate: rot } : {}) };
-  return { poly, step };
-}
-
 const H = Math.SQRT1_2;
 
 /* 111 · Spring Back (the two end blocks lie flat as the base) */
 const springTarget: Polygon[] = [[[4, 2], [8, 2], [8, 5], [9, 5], [9, 7], [3, 7], [3, 5], [4, 5]]];
 
 /* 112 · Fence Post: one cut; the 3-wide end is the smaller part and stands up as a post. */
-const fpPost = place(rect(2, 13, 3, 2), [3.5, 14], 90, [2, 13], [5, 3]);
-const fpBase = place(rect(5, 13, 5, 2), [7.5, 14], 0, [5, 13], [3, 6]);
+const fpPost = place(rect(2, 13, 3, 2), [3.5, 14], [2, 13], [5, 3], { rot: 90 });
+const fpBase = place(rect(5, 13, 5, 2), [7.5, 14], [5, 13], [3, 6]);
 
 /* 113 · Banner: the triangle at the slanted end springs 45° and hangs point-down under the flat board. */
 const BANNER_PLANK: Polygon = [[2, 15], [5, 12], [10, 12], [10, 15]];
-const banBody = place(rect(5, 12, 5, 3), [7.5, 13.5], 0, [5, 12], [3, 3]);
-const banTip = place([[2, 15], [5, 12], [5, 15]], [4.2, 14.2], 45, [5, 15], [5.5, 6 + 3 * H - 3e-8]);
+const banBody = place(rect(5, 12, 5, 3), [7.5, 13.5], [5, 12], [3, 3]);
+const banTip = place([[2, 15], [5, 12], [5, 15]], [4.2, 14.2], [5, 15], [5.5, 6 + 3 * H - 3e-8], { rot: 45 });
 
 /* 114 · Reverse Slope: the wedge springs half a turn, so its slope faces the other way. */
 const REV_PLANK: Polygon = [[1, 16], [4, 12], [11, 12], [11, 16]];
-const revBody = place(rect(4, 12, 7, 4), [7, 14], 0, [4, 12], [1, 5]);
-const revWedge = place([[1, 16], [4, 12], [4, 16]], [3.5, 15], 180, [4, 16], [8, 5]);
+const revBody = place(rect(4, 12, 7, 4), [7, 14], [4, 12], [1, 5]);
+const revWedge = place([[1, 16], [4, 12], [4, 16]], [3.5, 15], [4, 16], [8, 5], { rot: 180 });
 
 /* 115 · Staircase: two cuts; each of the two end pieces is the smaller part in turn. */
-const stBase = place(rect(7, 13, 4, 2), [9, 14], 0, [7, 13], [4, 8]);
-const stLow = place(rect(1, 13, 2.5, 2), [2, 14], 90, [1, 13], [6, 5.5]);
-const stHigh = place(rect(3.5, 13, 3.5, 2), [5, 14], 90, [3.5, 13], [8, 4.5]);
+const stBase = place(rect(7, 13, 4, 2), [9, 14], [7, 13], [4, 8]);
+const stLow = place(rect(1, 13, 2.5, 2), [2, 14], [1, 13], [6, 5.5], { rot: 90 });
+const stHigh = place(rect(3.5, 13, 3.5, 2), [5, 14], [3.5, 13], [8, 4.5], { rot: 90 });
 
 /* 116 · Gatehouse: the left end springs into a post; the post is moved clear, cut again, and its small top
    springs a second time (turned 180° in all). */
-const ghBase = place(rect(5, 14, 5, 2), [7.5, 15], 0, [5, 14], [3, 7]);
-const ghSquare = place(rect(3, 14, 2, 2), [4, 15], 90, [3, 14], [5, 5]);
-const ghChimney = place(rect(2, 14, 1, 2), [2.5, 15], 180, [2, 14], [8, 7]);
+const ghBase = place(rect(5, 14, 5, 2), [7.5, 15], [5, 14], [3, 7]);
+const ghSquare = place(rect(3, 14, 2, 2), [4, 15], [3, 14], [5, 5], { rot: 90 });
+const ghChimney = place(rect(2, 14, 1, 2), [2.5, 15], [2, 14], [8, 7], { rot: 180 });
 
 /* 117 · Corner Turn: both corner wedges spring a quarter turn anticlockwise and meet as a square. */
 const ctBody: Polygon = [[4, 13], [9, 13], [9, 14], [7, 16], [2, 16], [2, 15]];
 const ctWedgeA: Polygon = [[2, 13], [4, 13], [2, 15]];
 const ctWedgeB: Polygon = [[9, 14], [9, 16], [7, 16]];
-const ctBodyP = place(ctBody, [5, 15], 0, [4, 13], [2, 7]);
-const ctA = place(ctWedgeA, [2.5, 13.5], 270, [2, 13], [4, 6]);
-const ctB = place(ctWedgeB, [8.5, 15.5], 270, [9, 14], [4, 4]);
+const ctBodyP = place(ctBody, [5, 15], [4, 13], [2, 7]);
+const ctA = place(ctWedgeA, [2.5, 13.5], [2, 13], [4, 6], { rot: 270 });
+const ctB = place(ctWedgeB, [8.5, 15.5], [9, 14], [4, 4], { rot: 270 });
 
 /* 118 · Counterweight: a second board is glued on so the right-hand side outweighs the tower. */
-const cwBase = place(rect(7.5, 13, 4, 2), [9.5, 14], 0, [7.5, 13], [4, 8]);
-const cwTower = place(rect(1, 13, 4, 2), [3, 14], 90, [1, 13], [6, 4]);
-const cwPost = place(rect(5, 13, 2.5, 2), [6, 14], 90, [5, 13], [8, 5.5]);
+const cwBase = place(rect(7.5, 13, 4, 2), [9.5, 14], [7.5, 13], [4, 8]);
+const cwTower = place(rect(1, 13, 4, 2), [3, 14], [1, 13], [6, 4], { rot: 90 });
+const cwPost = place(rect(5, 13, 2.5, 2), [6, 14], [5, 13], [8, 5.5], { rot: 90 });
 
 /* 119 · Battlements: one jigsaw path takes two merlons out of the top edge; both spring a quarter turn. */
 const BT_WALL: Polygon = [[2, 13], [3, 13], [3, 14.5], [5, 14.5], [5, 13], [7, 13], [7, 15], [8, 15], [8, 13], [10, 13], [10, 16], [2, 16]];
 const BT_PATH: Point[] = [[3, 12.5], [3, 14.5], [5, 14.5], [5, 13], [7, 13], [7, 15], [8, 15], [8, 12.5]];
-const btWall = place(BT_WALL, [6, 15], 0, [2, 13], [2, 8]);
-const btTall = place(rect(3, 13, 2, 1.5), [4, 13.7], 90, [3, 13], [6.5, 6]);
-const btFlat = place(rect(7, 13, 1, 2), [7.5, 14], 90, [7, 13], [10, 7]);
+const btWall = place(BT_WALL, [6, 15], [2, 13], [2, 8]);
+const btTall = place(rect(3, 13, 2, 1.5), [4, 13.7], [3, 13], [6.5, 6], { rot: 90 });
+const btFlat = place(rect(7, 13, 1, 2), [7.5, 14], [7, 13], [10, 7], { rot: 90 });
 
 /* 120 · The Crooked Keep (boss): glue a counterweight on, spring a lean-to tower and a post, then cut the
    tower again so its sloping top springs a second time (180° in all) and becomes a corbel. */
 const KEEP_A: Polygon = [[1, 14], [3, 12], [7, 12], [7, 14]];
-const kpBase = place(rect(7.5, 12, 4, 2), [9.5, 13], 0, [7.5, 12], [4, 8]);
-const kpPost = place(rect(5, 12, 2.5, 2), [6, 13], 90, [5, 12], [8, 5.5]);
-const kpSquare = place(rect(3, 12, 2, 2), [4, 13], 90, [3, 12], [6, 6]);
-const kpCorbel = place([[1, 14], [3, 12], [3, 14]], [2.5, 13.5], 180, [3, 14], [8, 5.5]);
+const kpBase = place(rect(7.5, 12, 4, 2), [9.5, 13], [7.5, 12], [4, 8]);
+const kpPost = place(rect(5, 12, 2.5, 2), [6, 13], [5, 12], [8, 5.5], { rot: 90 });
+const kpSquare = place(rect(3, 12, 2, 2), [4, 13], [3, 12], [6, 6], { rot: 90 });
+const kpCorbel = place([[1, 14], [3, 12], [3, 14]], [2.5, 13.5], [3, 14], [8, 5.5], { rot: 180 });
 
 export const chapter12Levels: LevelDef[] = [
   /* 111 · Spring Back: two 2-wide end cuts; each end is the smaller part, springs a quarter turn and

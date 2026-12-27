@@ -179,9 +179,11 @@ describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level
     expect(run.cuts).toBe(level.parCuts);
     expect(run.report.issues).toEqual([]);
     expect(run.report.solved).toBe(true);
-    // Material is conserved by every cut.
+    // Material is conserved by every cut. Lathe lines cross the round stock at irrational points, which the
+    // boolean engine rounds to its 1e-9 grid on every cut, so a few cuts may drift by ~1e-9 there.
     const total = run.pieces.reduce((s, p) => s + area(p.shape), 0);
-    expect(total).toBeCloseTo(plankArea(level), 9);
+    if (level.lathe) expect(Math.abs(total - plankArea(level))).toBeLessThan(2e-9);
+    else expect(total).toBeCloseTo(plankArea(level), 9);
     // The assembly matches essentially exactly, not just within tolerance.
     expect(run.report.missingArea).toBeLessThan(1e-6);
     expect(run.report.extraArea).toBeLessThan(1e-6);
