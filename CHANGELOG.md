@@ -30,6 +30,7 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Load safety net:** a failed screen download shows "Couldn't load this screen" with Retry instead of a blank app.
 
 ### Changed
+- **Music starts the instant you first tap:** the loop is built in a background worker right after the page appears (browsers allow sound only after a gesture), and the fade-in is ~0.5 s instead of ~2.5 s.
 - The board stops rendering entirely while idle (was ~240 frames/s on an idle level).
 - Settings and the interactive Home plank load on demand: main bundle 96.2 kB gzip (was 97.5 kB in 1.0).
 

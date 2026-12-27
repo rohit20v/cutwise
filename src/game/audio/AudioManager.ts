@@ -78,12 +78,27 @@ function renderInWorker(sampleRate: number, track: MusicTrack): Promise<Float32A
 /** The tracks are lowpassed below ~5.5 kHz, so 22.05 kHz loses nothing audible and halves memory and synthesis time. */
 const MUSIC_RATE = 22050;
 
+/**
+ * Worker renders at MUSIC_RATE, started early (`prewarmMusic`, before the first tap) and shared with the
+ * first play. Rendering needs no AudioContext, so the loop can be ready the moment the browser allows sound.
+ */
+const prerendered = new Map<MusicTrack, Promise<Float32Array[]>>();
+function prerender(track: MusicTrack): Promise<Float32Array[]> {
+  let p = prerendered.get(track);
+  if (!p) {
+    p = renderInWorker(MUSIC_RATE, track);
+    prerendered.set(track, p);
+    p.catch(() => prerendered.delete(track)); // a failed render may be retried on demand
+  }
+  return p;
+}
+
 async function renderTrack(ctx: BaseAudioContext, sampleRate: number, track: MusicTrack): Promise<Stems> {
   const music = await import('./music');
   let chans: Float32Array[] | null = null;
   if (hasWorker()) {
     try {
-      chans = await renderInWorker(sampleRate, track);
+      chans = await (sampleRate === MUSIC_RATE ? prerender(track) : renderInWorker(sampleRate, track));
     } catch (e) {
       if (e instanceof WorkerTimeout) throw e; // slow device: skip music rather than freeze the page
     }
@@ -262,6 +277,16 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Render the current track in the background before any gesture, so music can start the instant the
+   * first tap unlocks audio. Only when music is wanted (sound on, music volume up); worker-only, so it
+   * never blocks the page.
+   */
+  prewarmMusic() {
+    if (!this.enabled || this.vol.music <= 0.001 || !hasWorker()) return;
+    prerender(this.track).catch(() => {});
+  }
+
   /** Switch the generated track; restarts the loop (each track renders once, then is cached). */
   setMusicTrack(track: MusicTrack) {
     if (track === this.track) return;
@@ -314,7 +339,7 @@ export class AudioManager {
     });
     bus.gain.cancelScheduledValues(t);
     bus.gain.setValueAtTime(0, t);
-    bus.gain.setTargetAtTime(Math.min(1, this.vol.music), t, 0.8); // gentle fade-in
+    bus.gain.setTargetAtTime(Math.min(1, this.vol.music), t, 0.15); // short fade-in (~0.5 s)
   }
 
   private stopMusic() {

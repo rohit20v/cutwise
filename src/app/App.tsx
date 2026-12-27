@@ -139,6 +139,15 @@ export function App() {
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
 
+  // Build the music loop in a worker right after first paint, so it plays the instant the first tap
+  // unlocks audio (browsers forbid sound before a gesture). Skipped when music is off or saving power.
+  const musicOn = data.settings.sound && !data.settings.musicMuted && data.settings.musicVolume > 0 && !saving;
+  useEffect(() => {
+    if (!musicOn) return;
+    const id = window.setTimeout(() => audio.prewarmMusic(), 0);
+    return () => window.clearTimeout(id);
+  }, [musicOn, data.settings.musicTrack]);
+
   // Ads: pick the provider once; expire finished theme rentals on start.
   useEffect(() => {
     void initAds();
