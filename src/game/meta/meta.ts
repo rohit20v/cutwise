@@ -11,6 +11,7 @@ import { addHintUnlock, hintsLeft, payChipsForHint, spendHint } from './hints';
 import type { BoosterId } from '../boosters/ids';
 import { rollWheel, type Prize, type PrizeClass } from '../boosters/loot';
 import { applyPrize, chargeHappy, chargeWheel, happyActive, rentableThemes, restoreStreak, spendChips, takeBooster } from './bonus';
+import { titleUnlocked } from './titles';
 import { buy, equip, rentItem, watchForItem, type BuyResult } from './shop';
 
 export type PlayMode = 'campaign' | 'commission' | 'timeattack' | 'rush' | 'custom';
@@ -26,6 +27,9 @@ export interface CompletionContext {
   maxCombo: number;
   /** Seconds from level start to solve. */
   seconds: number;
+  /** Hand turns and undo presses this attempt (Master Craftsman stamps). */
+  rotations: number;
+  undos: number;
   /** Golden Saw was used this attempt: chips and XP ×2. */
   golden?: boolean;
   /** Happy Hour is running (set by `onLevelComplete`): chips ×2. */
@@ -57,6 +61,8 @@ export interface Rewards {
   chipMult: number;
   /** Length of the 3-star streak this completion just broke (≥ 3), else 0. Drives the Streak Keeper offer. */
   brokenStreak: number;
+  /** The level's Master Craftsman stamp (campaign levels only): `earned` just now, `done` before, `open` = goal still to meet. */
+  stamp?: { goal: string; status: 'earned' | 'done' | 'open'; chips: number } | null;
 }
 
 /** Local calendar date, YYYY-MM-DD. */
@@ -189,6 +195,11 @@ export function chargeHappyOnce(): { activated: boolean; charges: number } | nul
   if (!r) return null;
   progress.setMeta(r.meta);
   return { activated: r.activated, charges: r.meta.happy.charges };
+}
+
+/** Equip a title (or '' for none); ignored unless it is unlocked. */
+export function equipTitle(id: string): void {
+  if (id !== progress.meta.title && (id === '' || titleUnlocked(progress.meta, id))) progress.setMeta({ ...progress.meta, title: id });
 }
 
 /** Per-attempt booster state and the Par Shield settlement (re-exported so the session reaches them through this lazy module). */

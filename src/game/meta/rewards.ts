@@ -7,11 +7,12 @@
  * levels pay nothing at all.
  */
 import { MAX_CHIP_MULT } from '../boosters/ids';
-import { ALL_LEVELS, bossChapter } from '../levels/levelRegistry';
+import { ALL_LEVELS, bossChapter, getLevel } from '../levels/levelRegistry';
 import { CHAPTERS } from '../levels/levelTypes';
 import { unlockAchievements } from './achievements';
 import type { CompletionContext, Rewards } from './meta';
 import { rankForXp } from './rank';
+import { STAMP_CHIPS, STAMP_XP, stampFor, stampMet } from './stamps';
 import type { MetaState } from './state';
 
 export const REPLAY_CHIPS = 3;
@@ -65,6 +66,15 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
   const boss = track ? bossChapter(ctx.levelId) : undefined;
   const chapter = boss && !meta.chapters.includes(boss.id) ? boss : undefined;
   chips += chapter?.bonus ?? 0;
+  // Master Craftsman stamp: judged on every campaign completion, paid once per level.
+  const stampLevel = campaign ? getLevel(ctx.levelId) : undefined;
+  const stamp = stampLevel && stampFor(stampLevel);
+  const stamped = !!stampLevel && meta.stamps.includes(ctx.levelId);
+  const earnedStamp = !!stamp && !stamped && stampMet(stamp, { ...ctx, wastePct: result.wastePct });
+  if (earnedStamp) {
+    chips += STAMP_CHIPS;
+    xp += STAMP_XP;
+  }
   // Golden Saw (×2 chips and XP) and Happy Hour (×2 chips) stack up to ×3 chips, never ×4.
   const chipMult = Math.min(MAX_CHIP_MULT, (ctx.golden ? 2 : 1) * (ctx.happyHour ? 2 : 1));
   chips *= chipMult;
@@ -83,6 +93,7 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
       commissions: meta.stats.commissions + (fresh && ctx.mode === 'commission' ? 1 : 0),
     },
     chapters: chapter ? [...meta.chapters, chapter.id] : meta.chapters,
+    stamps: earnedStamp ? [...meta.stamps, ctx.levelId] : meta.stamps,
     cleared: track ? [...meta.cleared, ctx.levelId] : meta.cleared,
     unaided: track && ctx.hintsUsed === 0 ? [...meta.unaided, ctx.levelId] : meta.unaided,
   };
@@ -98,6 +109,7 @@ export function applyCompletion(meta: MetaState, ctx: CompletionContext, today: 
       streakMilestone: milestone,
       achievements: unlocked.unlocked,
       chipMult,
+      stamp: stamp ? { goal: stamp.goal, status: earnedStamp ? 'earned' : stamped ? 'done' : 'open', chips: STAMP_CHIPS } : null,
       brokenStreak: fresh && streak === 0 && meta.streak >= 3 ? meta.streak : 0 },
   };
 }

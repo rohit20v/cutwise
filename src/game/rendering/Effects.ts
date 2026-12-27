@@ -229,6 +229,19 @@ export class Effects {
     }
   }
 
+  /** Perfect-solve burst: slow brass flecks and shavings radiating from a target piece. */
+  flourishBurst(cx: number, cy: number, spread: number) {
+    const colors = this.palette.dust;
+    for (let i = 0; i < 44; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = Math.random() * spread * 0.8;
+      const sp = 0.9 + Math.random() * 2;
+      const size = 0.03 + Math.random() * 0.045;
+      const brass = i % 3 !== 0;
+      this.spawn(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, Math.cos(ang) * sp, Math.sin(ang) * sp - 0.8, 0.7 + Math.random() * 0.5, size, brass ? size * 0.6 : 0.022, brass ? BRASS[i % BRASS.length] : colors[(Math.random() * colors.length) | 0]);
+    }
+  }
+
   private updateSweeps(dt: number) {
     const g = this.sweeps;
     const list = this.sweepList;

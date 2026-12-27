@@ -37,9 +37,9 @@ const REWARDS_MS = 700;
 const MOMENT_GAP = 450;
 const ACHIEVEMENT_GAP = 700;
 
-/** A milestone folded into the sheet: chapter complete, rank up, streak record. */
+/** A milestone folded into the sheet: chapter complete, rank up, streak record, Master Craftsman stamp. */
 interface Moment {
-  kind: 'chapter' | 'rank' | 'streak';
+  kind: 'chapter' | 'rank' | 'streak' | 'stamp';
   title: string;
   detail: string;
   /** What the badge shows: an icon, or the new rank number. */
@@ -63,6 +63,7 @@ function momentsOf(rw: Rewards | null): Moment[] {
     });
   }
   if (rw.streakMilestone) out.push({ kind: 'streak', title: `${rw.streakMilestone} in a row`, detail: 'A new best streak of three-star clears', badge: 'flame' });
+  if (rw.stamp?.status === 'earned') out.push({ kind: 'stamp', title: `Stamp earned · ${rw.stamp.goal}`, detail: `Master Craftsman · +${rw.stamp.chips} chips`, badge: 'stamp' });
   return out;
 }
 
@@ -240,6 +241,11 @@ export function CompletionSheet({
               </li>
             )}
           </ul>
+        )}
+        {rw?.stamp?.status === 'open' && (
+          <p className="complete__goal" data-testid="stamp-goal">
+            <Icon name="stamp" size={16} /> <span>Stamp goal: <strong>{rw.stamp.goal}</strong> — try it</span>
+          </p>
         )}
         {moments.length > 0 && (
           <>

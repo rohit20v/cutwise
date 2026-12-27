@@ -26,12 +26,13 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
     const unlocked = workshopUnlocked(l.id, rank, completed) ?? progress.isUnlocked(l.id);
     const needsRank = !unlocked && requiredRank(l) > rank ? requiredRank(l) : 0;
     const boss = bossChapter(l.id);
+    const stamped = data.meta.stamps.includes(l.id);
     return (
       <button
         key={l.id}
         className={`level-tile ${boss ? 'level-tile--boss' : ''} ${unlocked ? '' : 'level-tile--locked'} ${l.id === current ? 'level-tile--current' : ''}`}
         disabled={!unlocked}
-        aria-label={`Level ${label}, ${l.name}${boss ? ', boss plank' : ''}${unlocked ? '' : ', locked'}${needsRank ? `, reach rank ${needsRank} in the Workshop` : ''}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}`}
+        aria-label={`Level ${label}, ${l.name}${boss ? ', boss plank' : ''}${unlocked ? '' : ', locked'}${needsRank ? `, reach rank ${needsRank} in the Workshop` : ''}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}${stamped ? ', Master Craftsman stamp earned' : ''}`}
         aria-current={l.id === current ? 'true' : undefined}
         onClick={() => {
           audio.unlock();
@@ -56,14 +57,15 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
           )}
         </span>
         <span className="level-tile__name">{l.name}</span>
-        {lp.underPar ? (
-          <span className="level-tile__stars">
-            <Stars count={lp.stars} />
-            <Medal size="sm" decorative />
-          </span>
-        ) : (
+        <span className="level-tile__stars">
           <Stars count={lp.stars} />
-        )}
+          {lp.underPar && <Medal size="sm" decorative />}
+          {stamped && (
+            <span className="level-tile__stamp">
+              <Icon name="stamp" size={13} /> Stamp
+            </span>
+          )}
+        </span>
       </button>
     );
   };

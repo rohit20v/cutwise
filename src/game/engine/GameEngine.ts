@@ -62,6 +62,9 @@ const TOOL_TIPS: Partial<Record<Tool, string>> = {
 /** Levels whose cuts don't land where the authored stroke was drawn (hints are traced through the rules). */
 const tracedHints = (l: LevelDef) => !!(l.lathe || l.mirror || l.conveyor || l.warp);
 
+/** Per-attempt counters. `rotations` = committed hand turns, `undos` = undo presses that took something back (both feed Master Craftsman stamps). */
+const freshStats = () => ({ perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, rotations: 0, undos: 0, startedAt: Date.now() });
+
 export class GameEngine {
   readonly level: LevelDef;
   private stack: Piece[];
@@ -72,7 +75,7 @@ export class GameEngine {
   result: LevelResult | null = null;
   hintStep = 0;
   /** Per-attempt stats (for rewards and achievements). */
-  stats = { perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, startedAt: Date.now() };
+  stats = freshStats();
   fitProgress = 0;
   private solutionLines: [Point, Point][] | null = null;
   fitted = new Set<string>();
@@ -300,6 +303,7 @@ export class GameEngine {
     if (this.solved) return;
     const s = this.past.pop();
     if (!s) return;
+    this.stats.undos++;
     this.future.push(this.snapshot());
     this.restore(s);
     this.emit({ type: 'history' });
@@ -331,7 +335,7 @@ export class GameEngine {
     this.tool = 'saw';
     this.fitted.clear();
     this.fitProgress = 0;
-    this.stats = { perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, startedAt: Date.now() };
+    this.stats = freshStats();
     this.hasMoved = false;
     this.message = null;
     this.emit({ type: 'reset' });
@@ -544,6 +548,7 @@ export class GameEngine {
       this.emit();
       return;
     }
+    if (!next.flip === !piece.transform.flip && next.rot !== piece.transform.rot) this.stats.rotations++;
     this.pushHistory();
     this.record({ type: 'place', pieceId: id, transform: next });
     this.pieces = this.pieces.map((p) => (p.id === id ? placed(p, next) : p));

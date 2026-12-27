@@ -5,6 +5,7 @@ import { TOOL_INFO } from '../engine/tools';
 import { clampInt, clampNum, isRecord, own } from '../util/sanitize';
 import { BONUS_CHARGES, BOOSTER_IDS, HAPPY_COOLDOWN_MS, HAPPY_MS, MAX_STASH, WHEEL_LOCK_MS, type BoosterId } from '../boosters/ids';
 import { ACHIEVEMENT_IDS } from './achievementIds';
+import { TITLE_IDS } from './titleIds';
 import { CATALOG, DEFAULT_IDS, itemById, SLOTS, type Item, type Slot } from './catalog';
 
 export interface MetaState {
@@ -22,6 +23,10 @@ export interface MetaState {
   cleared: string[];
   /** Subset of `cleared` that was first cleared without hints. */
   unaided: string[];
+  /** Levels whose Master Craftsman stamp goal was met (a subset of `cleared`; the goal itself is derived, see stamps.ts). */
+  stamps: string[];
+  /** Equipped title id ('' = none). Unlocked state is checked where it is shown (titles.ts). */
+  title: string;
   /** Chapters whose boss bonus was paid (once each). */
   chapters: string[];
   /** Achievement id → date unlocked (YYYY-MM-DD). */
@@ -65,6 +70,8 @@ export function emptyMeta(cleared: string[] = []): MetaState {
     stats: { zeroWaste: 0, underPar: 0, commissions: 0 },
     cleared,
     unaided: [],
+    stamps: [],
+    title: '',
     chapters: [],
     achievements: {},
     owned: [],
@@ -95,6 +102,7 @@ const OWNABLE_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.price >
 const AD_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'ads').map((i) => i.id));
 const RENTAL_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'rental').map((i) => i.id));
 const CHAPTER_IDS: ReadonlySet<string> = new Set(CHAPTERS.map((c) => c.id));
+const KNOWN_TITLES: ReadonlySet<string> = new Set(TITLE_IDS);
 const KNOWN_ACHIEVEMENTS: ReadonlySet<string> = new Set(ACHIEVEMENT_IDS);
 const TOOL_IDS: ReadonlySet<string> = new Set(Object.keys(TOOL_INFO));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -148,6 +156,7 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
   }
   const rawSeen = own(raw, 'seen');
   const sn = isRecord(rawSeen) ? rawSeen : {};
+  const title = own(raw, 'title');
   const streak = int(own(raw, 'streak'), 1e6);
   const stash = own(raw, 'boosters');
   const boosters = emptyMeta().boosters;
@@ -168,6 +177,8 @@ export function sanitizeMeta(raw: unknown, completed: string[], now = Date.now()
     stats: { zeroWaste: int(own(st, 'zeroWaste')), underPar: int(own(st, 'underPar')), commissions: int(own(st, 'commissions')) },
     cleared,
     unaided: idList(own(raw, 'unaided'), new Set(cleared)),
+    stamps: idList(own(raw, 'stamps'), new Set(cleared)),
+    title: typeof title === 'string' && KNOWN_TITLES.has(title) ? title : '',
     chapters: idList(own(raw, 'chapters'), CHAPTER_IDS),
     achievements,
     owned,

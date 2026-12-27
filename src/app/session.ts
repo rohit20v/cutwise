@@ -78,6 +78,8 @@ export function rewardCompletion(
       perfectCuts: engine.stats.perfectCuts,
       maxCombo: engine.stats.maxCombo,
       seconds: (Date.now() - engine.stats.startedAt) / 1000,
+      rotations: engine.stats.rotations,
+      undos: engine.stats.undos,
     });
   return metaModule ? pay(metaModule) : loadMeta().then(pay, () => null);
 }

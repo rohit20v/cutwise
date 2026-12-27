@@ -5,6 +5,7 @@ import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer'
 import { haptics } from '../../game/platform/haptics';
 import { availableTools, TOOL_INFO, type ToolId } from '../../game/engine/tools';
 import { progress } from '../../game/progression/ProgressManager';
+import { prefersReducedMotion } from '../../hooks/motion';
 import { useEngineSummary } from '../../hooks/useStores';
 import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
 import { CompletionSheet, type CompletionInfo } from '../components/CompletionSheet';
@@ -12,7 +13,7 @@ import { GameCanvas } from '../components/GameCanvas';
 import { LiveRegion, useAnnouncer, useAssistedCutting } from '../components/LiveRegion';
 import { Icon, type IconName } from '../components/Icon';
 import { SettingsSheet } from '../components/SettingsSheet';
-import { PERFECT_EVENT, type PerfectDetail } from '../../game/rendering/GameRenderer';
+import { PERFECT_EVENT, type GameRenderer, type PerfectDetail } from '../../game/rendering/GameRenderer';
 import '../../styles/juice.css';
 import '../../styles/replay.css';
 import { plural } from '../format';
@@ -32,6 +33,7 @@ import { useHappyUntil } from '../components/boosters/useHappy';
 import { BoosterIcon } from '../components/boosters/BoosterIcon';
 import '../../styles/boosters.css';
 import { MechanicControls } from '../components/MechanicControls';
+import { stampFor } from '../../game/meta/stamps';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -59,6 +61,11 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const tools = useMemo(() => availableTools(level), [level]);
   const usedTools = useSyncExternalStore(progress.subscribe, () => progress.meta.tools);
   const [engine] = useState(() => new GameEngine(level));
+  // Master Craftsman stamp: its goal stays hidden until the level has been cleared once.
+  const stampOn = session.mode === 'campaign';
+  const stamped = useSyncExternalStore(progress.subscribe, () => progress.meta.stamps).includes(level.id);
+  const revealed = useSyncExternalStore(progress.subscribe, () => progress.meta.cleared).includes(level.id);
+  const stampGoal = useMemo(() => (stampOn && revealed ? stampFor(level).goal : ''), [stampOn, revealed, level]);
   const s = useEngineSummary(engine);
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -73,6 +80,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const [replay, setReplay] = useState<ReplayPlayer | null>(null);
   const [perfect, setPerfect] = useState<{ id: number; x: number; y: number; combo: number } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<GameRenderer | null>(null);
   const { message: liveMessage, announce } = useAnnouncer();
   const assisted = useAssistedCutting();
   // Boosters: one per attempt (Boost button), plus the Happy Hour badge while it runs.
@@ -135,6 +143,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
         audio.play('solve');
         haptics.pattern('solve');
+        if (e.result.stars === 3 && engine.cuts > 0 && engine.stats.perfectCuts === engine.cuts && !prefersReducedMotion()) rendererRef.current?.flourish();
         const showSheet = (info: CompletionInfo) => {
           if (cancelled) return;
           const earned = rewardsAnnouncement(info.rewards);
@@ -382,6 +391,23 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         <span className="chip">
           Pieces <strong>{s.pieceCount}</strong>
         </span>
+        {stampOn && (
+          <span className="chip stamp-chip" data-testid="stamp-chip">
+            <Icon name="stamp" size={14} />
+            {stampGoal ? (
+              <>
+                <span className="sr-only">Master Craftsman stamp goal{stamped ? ', earned' : ''}: </span>
+                {stamped && 'Stamped · '}
+                <strong>{stampGoal}</strong>
+              </>
+            ) : (
+              <>
+                <span className="sr-only">Master Craftsman stamp goal, hidden until you finish this level</span>
+                <strong aria-hidden="true">Stamp ?</strong>
+              </>
+            )}
+          </span>
+        )}
         {streak >= 2 && (
           <span className="chip chip--streak">
             <Icon name="flame" size={14} />
@@ -412,7 +438,13 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         dragging, turn on Assisted cutting in Settings, open Hint until pencil lines show, then use Saw along hint line.
       </div>
       <div ref={boardRef} className="board" role="group" aria-label="Cutting board" aria-describedby={helpId} tabIndex={0}>
-        <GameCanvas engine={replay ? replay.engine : engine} onRenderer={boost.onRenderer} />
+        <GameCanvas
+          engine={replay ? replay.engine : engine}
+          onRenderer={(r) => {
+            rendererRef.current = r;
+            boost.onRenderer(r);
+          }}
+        />
         {session.Overlay && !replay && <session.Overlay engine={engine} />}
         {replay && (
           <button className="replay-overlay" autoFocus onClick={() => { replay.skip(); setReplay(null); }}>

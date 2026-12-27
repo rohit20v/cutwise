@@ -138,6 +138,10 @@
   border: 2px solid var(--accent);
 }
 
+.moment--stamp {
+  border-style: dashed;
+}
+
 .moment__badge {
   flex: none;
   display: grid;
@@ -234,4 +238,32 @@
   .complete .complete__stars .on {
     animation: none;
   }
+}
+
+/* Master Craftsman stamp goal, revealed after the first clear. Text + icon, never colour alone. */
+.complete__goal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
+  font-size: 13.5px;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.complete__goal svg {
+  flex: none;
+  color: var(--brass);
+}
+
+.complete__goal strong {
+  color: var(--text);
+}
+
+.stamp-chip svg {
+  color: var(--brass);
 }

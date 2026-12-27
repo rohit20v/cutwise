@@ -22,6 +22,8 @@ export interface CardInfo {
   target: Polygon[];
   pieces: CardPiece[];
   result: LevelResult;
+  /** Equipped title, shown under the level label. */
+  title?: string;
 }
 
 const FONT = "'Archivo Variable', Archivo, system-ui, -apple-system, 'Segoe UI', sans-serif";
@@ -198,6 +200,7 @@ export function drawCard(ctx: Ctx, info: CardInfo): void {
   ctx.fillStyle = c.accent;
   ctx.fillRect(M, M + 62, 56, 6);
   text(ctx, info.label, CARD_W - M, M + 44, 40, 700, c.text2, 'right');
+  if (info.title) text(ctx, info.title, CARD_W - M, M + 90, 30, 600, c.text2, 'right');
 
   text(ctx, info.levelName, M, 270, 76, 800, c.text, 'left', -1);
 

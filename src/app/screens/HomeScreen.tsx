@@ -41,6 +41,19 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
       live = false;
     };
   }, []);
+  // The equipped title's name lives in the lazy titles module (it also checks the title is still unlocked).
+  const titleId = data.meta.title;
+  const [nameplate, setNameplate] = useState('');
+  useEffect(() => {
+    if (!titleId) return;
+    let live = true;
+    import('../../game/meta/titles')
+      .then((m) => live && setNameplate(m.equippedTitleName(progress.meta)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [titleId]);
   const plankStyle = { backgroundColor: 'var(--oak)', ...(wood && { backgroundImage: `url(${wood})` }) };
 
   return (
@@ -54,6 +67,7 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
         <h1 className="home__title">
           <Wordmark />
         </h1>
+        {titleId && nameplate && <div className="home__nameplate">{nameplate}</div>}
         <div className="home__tagline">Cut smart. Waste less.</div>
         <div className="home__plank" aria-hidden="true">
           <div className="home__plank-piece home__plank-piece--a" style={plankStyle} />
