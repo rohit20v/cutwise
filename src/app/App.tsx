@@ -2,7 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
-import { LOG_LEVELS, WORKSHOP_LEVELS } from '../game/levels/levelRegistry';
+import { trackOf } from '../game/levels/levelIndex';
+import { loadedLevels, loadLevels, preloadLevels, type LevelData } from '../game/levels/loadLevels';
 import { progress } from '../game/progression/ProgressManager';
 import { useProgress } from '../hooks/useStores';
 import { prefersReducedMotion } from '../hooks/motion';
@@ -129,6 +130,9 @@ export function App() {
     refreshRentals();
   }, []);
 
+  // Full level data (geometry, solutions) is its own chunk: fetched once the first screen is up and idle.
+  useEffect(preloadLevels, []);
+
   // Visual theme (shop item, slot 'theme'). Layout effect: applied before React's first paint.
   useLayoutEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
 
@@ -161,9 +165,15 @@ export function App() {
   const play = (levelId: string) => {
     if (!progress.isUnlocked(levelId)) return;
     // Leaving a level lands on its own track.
-    const track = WORKSHOP_LEVELS.some((l) => l.id === levelId) ? 'workshop' : LOG_LEVELS.some((l) => l.id === levelId) ? 'logs' : 'campaign';
-    const start = campaignStart(levelId, { play, levels: () => navigate({ name: 'levels', track }) });
-    if (start) startGame(start);
+    const track = trackOf(levelId);
+    const go = ({ getLevel }: LevelData) => {
+      const level = getLevel(levelId);
+      if (level) startGame(campaignStart(level, { play, levels: () => navigate({ name: 'levels', track }) }));
+    };
+    // The level data is preloaded when idle, so this is normally synchronous.
+    const ready = loadedLevels();
+    if (ready) go(ready);
+    else loadLevels().then(go, () => {});
   };
   const nav: Nav = {
     home: () => navigate({ name: 'home' }),

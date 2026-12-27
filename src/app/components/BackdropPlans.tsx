@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { solutionCutChords } from '../../game/engine/solutionRunner';
 import { bounds } from '../../game/geometry/polygon';
 import type { Point, Polygon } from '../../game/geometry/types';
-import { LEVELS } from '../../game/levels/levelRegistry';
+import type { LevelDef } from '../../game/levels/levelTypes';
+import { useLevels } from '../../hooks/useLevels';
 import '../../styles/backdrop.css';
 
 /**
@@ -30,8 +31,8 @@ const REDUCED = '(prefers-reduced-motion: reduce)';
 const path = (poly: readonly Point[]) => `M${poly.map(([x, y]) => `${+x.toFixed(3)} ${+y.toFixed(3)}`).join('L')}Z`;
 const line = ([a, b]: [Point, Point]) => `M${+a[0].toFixed(3)} ${+a[1].toFixed(3)}L${+b[0].toFixed(3)} ${+b[1].toFixed(3)}`;
 
-function buildPlans(): Plan[] {
-  return LEVELS.map((level, i) => {
+function buildPlans(levels: readonly LevelDef[]): Plan[] {
+  return levels.map((level, i) => {
     const boards = [level.plank, ...(level.extraPlanks ?? [])].map((p) => p.shape);
     const all: Polygon = [...boards.flat(), ...level.target.flat()];
     const b = bounds(all);
@@ -119,7 +120,12 @@ function Side({ plans, start, delay, still }: { plans: Plan[]; start: number; de
 }
 
 export default function Plans() {
-  const plans = useMemo(buildPlans, []);
+  const data = useLevels();
+  return data && <PlanBoard levels={data.LEVELS} />;
+}
+
+function PlanBoard({ levels }: { levels: readonly LevelDef[] }) {
+  const plans = useMemo(() => buildPlans(levels), [levels]);
   const still = useMedia(REDUCED);
   const ref = useRef<HTMLDivElement>(null);
 

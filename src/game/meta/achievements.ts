@@ -1,6 +1,6 @@
 /** Achievements as data: a pure predicate over the latest completion (if any) and meta state. */
 import { CHAPTERS } from '../levels/levelTypes';
-import { LEVELS, LOG_LEVELS } from '../levels/levelRegistry';
+import { CAMPAIGN_INFO, LOG_INFO } from '../levels/levelIndex';
 import { SHOP_SPECIES } from './catalog';
 import { rankForXp } from './rank';
 import type { Achievement, CompletionContext } from './meta';
@@ -12,7 +12,7 @@ export interface AchievementDef extends Achievement {
 }
 
 const has = (meta: MetaState, ids: readonly string[], set: 'cleared' | 'unaided' = 'cleared') => ids.every((id) => meta[set].includes(id));
-const chapterIds = (from: number, to: number) => LEVELS.slice(from - 1, to).map((l) => l.id);
+const chapterIds = (from: number, to: number) => CAMPAIGN_INFO.slice(from - 1, to).map((l) => l.id);
 const owned = (meta: MetaState) => SHOP_SPECIES.filter((id) => meta.owned.includes(id)).length;
 
 const chapterAchievements: AchievementDef[] = CHAPTERS.map((c) => ({
@@ -37,7 +37,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
     description: 'Clear a whole chapter without using a hint.',
     test: (m) => CHAPTERS.some((c) => has(m, chapterIds(c.from, c.to), 'unaided')),
   },
-  { id: 'round-logs', title: 'Heart of the log', description: 'Clear every Round Logs level.', test: (m) => has(m, LOG_LEVELS.map((l) => l.id)) },
+  { id: 'round-logs', title: 'Heart of the log', description: 'Clear every Round Logs level.', test: (m) => has(m, LOG_INFO.map((l) => l.id)) },
   { id: 'clears-25', title: 'Regular', description: 'Clear 25 different levels.', test: (m) => m.cleared.length >= 25 },
   { id: 'streak-5', title: 'Steady hand', description: 'Earn 3 stars on 5 levels in a row.', test: (m) => m.bestStreak >= 5 },
   { id: 'streak-10', title: 'On a roll', description: 'Earn 3 stars on 10 levels in a row.', test: (m) => m.bestStreak >= 10 },

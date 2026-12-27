@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getLevel, levelLabel } from '../../game/levels/levelRegistry';
+import { levelInfo, levelLabel } from '../../game/levels/levelIndex';
 import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
 import { audio } from '../../game/audio/AudioManager';
@@ -26,7 +26,7 @@ const tap = (fn: () => void) => () => {
 export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, onBonus, onEditor }: HomeProps) {
   const data = useProgress();
   const nextId = useMemo(() => progress.nextPlayable(), [data]);
-  const next = getLevel(nextId)!;
+  const next = levelInfo(nextId)!;
   // A side track with content the player has not opened yet.
   const fresh = useMemo(() => progress.newTracks()[0], [data]);
   const started = progress.completedCount() > 0;

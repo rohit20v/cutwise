@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
 import { unionAll, regionsArea, intersect, multiToPC } from '../../src/game/geometry/boolean';
-import { ALL_LEVELS, LEVELS, bossChapter, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, LOG_LEVELS, WORKSHOP_LEVELS } from '../../src/game/levels/levelRegistry';
+import { bossChapter, chapters, WORKSHOP_INFO, workshopUnlocked } from '../../src/game/levels/levelIndex';
 import { LOG_SIDES } from '../../src/game/levels/logShapes';
 import { BOARD, CHAPTERS, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
 import { runSolution, solutionCutChords } from '../../src/game/engine/solutionRunner';
@@ -98,7 +99,7 @@ describe('campaign', () => {
     expect(WORKSHOP_LEVELS.length).toBeGreaterThanOrEqual(12);
     const d = WORKSHOP_LEVELS.map((l) => l.difficulty);
     for (let i = 1; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1]);
-    const ranks = WORKSHOP_LEVELS.map(requiredRank);
+    const ranks = WORKSHOP_INFO.map((l) => l.rank);
     for (let i = 1; i < ranks.length; i++) expect(ranks[i]).toBeGreaterThanOrEqual(ranks[i - 1]);
     expect(ranks[0]).toBe(WORKSHOP_TRACK.rank);
     const uses = (pred: (l: LevelDef) => boolean) => WORKSHOP_LEVELS.filter(pred).length;

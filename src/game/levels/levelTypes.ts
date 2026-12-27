@@ -211,3 +211,19 @@ export interface LevelDef {
    */
   notch?: 'square' | 'dovetail';
 }
+
+/**
+ * The small, always-loaded face of a level: all that progress, unlocks, chapter maths, the Home
+ * "continue" line and the meta rules need. Generated (levelIndex.gen.ts) from the full data, which
+ * loads lazily (loadLevels.ts).
+ */
+export interface LevelInfo {
+  id: string;
+  name: string;
+  /** Authored difficulty, 1–10. */
+  difficulty: number;
+  /** Plank material (the wood library marks species as met from it). */
+  material: Material;
+  /** Workshop rank the level needs: 1, or its track's rank / the rank of the tools it uses. */
+  rank: number;
+}

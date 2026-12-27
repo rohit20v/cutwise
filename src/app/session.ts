@@ -5,7 +5,7 @@
  */
 import type { ComponentType } from 'react';
 import type { GameEngine } from '../game/engine/GameEngine';
-import { bossChapter, getLevel, levelLabel, nextLevel } from '../game/levels/levelRegistry';
+import { bossChapter, levelLabel, nextLevelInfo } from '../game/levels/levelIndex';
 import type { LevelDef } from '../game/levels/levelTypes';
 import type { LevelResult } from '../game/engine/scoring';
 import type { PlayMode, Rewards } from '../game/meta/meta';
@@ -86,13 +86,11 @@ export function rewardCompletion(
 }
 
 /** Campaign / round-log levels: progress is saved, rewards granted, next level offered. */
-export function campaignStart(levelId: string, nav: { play: (id: string) => void; levels: () => void }): GameStart | null {
-  const level = getLevel(levelId);
-  if (!level) return null;
-  const next = nextLevel(levelId);
+export function campaignStart(level: LevelDef, nav: { play: (id: string) => void; levels: () => void }): GameStart {
+  const next = nextLevelInfo(level.id);
   return {
     level,
-    label: `${bossChapter(levelId) ? 'Boss plank · ' : ''}Level ${levelLabel(levelId)}`,
+    label: `${bossChapter(level.id) ? 'Boss plank · ' : ''}Level ${levelLabel(level.id)}`,
     session: {
       mode: 'campaign',
       complete: (engine) => {

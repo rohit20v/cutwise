@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { requiredRank, WORKSHOP_LEVELS } from '../../src/game/levels/levelRegistry';
+import { WORKSHOP_INFO } from '../../src/game/levels/levelIndex';
 import { opensWorkshop, rankXp, workshopTiers } from '../../src/game/meta/rank';
 import { emptyMeta, sanitizeMeta } from '../../src/game/meta/state';
 import { MemoryStore, ProgressManager } from '../../src/game/progression/ProgressManager';
@@ -30,7 +30,7 @@ describe('seen tools', () => {
 });
 
 describe('side track discovery', () => {
-  const tiers = [...new Set(WORKSHOP_LEVELS.map(requiredRank))].sort((a, b) => a - b);
+  const tiers = [...new Set(WORKSHOP_INFO.map((l) => l.rank))].sort((a, b) => a - b);
 
   it('workshop tiers follow rank', () => {
     expect(workshopTiers(1)).toBe(0);

@@ -1,5 +1,5 @@
 /** Persisted meta-progression state and its sanitiser (saved data is never trusted). */
-import { ALL_LEVELS } from '../levels/levelRegistry';
+import { ALL_INFO } from '../levels/levelIndex';
 import { CHAPTERS } from '../levels/levelTypes';
 import { TOOL_INFO } from '../engine/tools';
 import { clampInt, clampNum, isRecord, own } from '../util/sanitize';
@@ -96,7 +96,7 @@ function idList(v: unknown, known: ReadonlySet<string>): string[] {
   return [...new Set(v.filter((x): x is string => typeof x === 'string' && known.has(x)))];
 }
 
-const LEVEL_IDS: ReadonlySet<string> = new Set(ALL_LEVELS.map((l) => l.id));
+const LEVEL_IDS: ReadonlySet<string> = new Set(ALL_INFO.map((l) => l.id));
 /** Items that can be owned permanently: bought with chips or earned by watching ads. */
 const OWNABLE_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.price > 0 || i.unlock?.kind === 'ads').map((i) => i.id));
 const AD_IDS: ReadonlySet<string> = new Set(CATALOG.filter((i) => i.unlock?.kind === 'ads').map((i) => i.id));

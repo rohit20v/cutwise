@@ -7,7 +7,8 @@
  * levels pay nothing at all.
  */
 import { MAX_CHIP_MULT } from '../boosters/ids';
-import { ALL_LEVELS, bossChapter, getLevel } from '../levels/levelRegistry';
+import { ALL_INFO, bossChapter } from '../levels/levelIndex';
+import { getLevel } from '../levels/levelRegistry';
 import { CHAPTERS } from '../levels/levelTypes';
 import { unlockAchievements } from './achievements';
 import type { CompletionContext, Rewards } from './meta';
@@ -19,7 +20,7 @@ export const REPLAY_CHIPS = 3;
 /** Streak lengths that are celebrated (every multiple, once, when it is a new best). */
 export const STREAK_MILESTONE = 7;
 const REPLAY_XP = 5;
-const KNOWN = new Set(ALL_LEVELS.map((l) => l.id));
+const KNOWN = new Set(ALL_INFO.map((l) => l.id));
 
 /** Chips: round(score / 50) plus bonuses (first clear +5, 3★ +3, under par +4, zero waste +3, +1 per perfect cut up to 5). */
 export function baseChips(ctx: CompletionContext, first: boolean): number {

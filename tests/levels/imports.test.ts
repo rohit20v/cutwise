@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Level data ships in the main chunk (level select, backdrop), so level files may only import
- * light, pure modules. Importing the engine or boolean geometry would pull polygon-clipping
- * (~22 kB gzip) into the first download.
+ * Level data is its own lazy chunk (loadLevels.ts), downloaded right after first paint, so level files
+ * may only import light, pure modules. Importing the engine or boolean geometry would pull
+ * polygon-clipping (~22 kB gzip) into that download and the startup path of anything that shares it.
  */
 const ALLOWED = new Set(['../../geometry/polygon', '../../geometry/types', '../../geometry/transforms', '../levelTypes', '../logShapes']);
 const DIR = join(__dirname, '../../src/game/levels/levels');
