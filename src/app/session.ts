@@ -76,6 +76,7 @@ export function rewardCompletion(
       result,
       hintsUsed: engine.stats.hintsUsed,
       perfectCuts: engine.stats.perfectCuts,
+      onBeat: engine.stats.onBeat,
       maxCombo: engine.stats.maxCombo,
       seconds: (Date.now() - engine.stats.startedAt) / 1000,
       rotations: engine.stats.rotations,

@@ -62,8 +62,8 @@ const TOOL_TIPS: Partial<Record<Tool, string>> = {
 /** Levels whose cuts don't land where the authored stroke was drawn (hints are traced through the rules). */
 const tracedHints = (l: LevelDef) => !!(l.lathe || l.mirror || l.conveyor || l.warp);
 
-/** Per-attempt counters. `rotations` = committed hand turns, `undos` = undo presses that took something back (both feed Master Craftsman stamps). */
-const freshStats = () => ({ perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, rotations: 0, undos: 0, startedAt: Date.now() });
+/** Per-attempt counters. `rotations` = committed hand turns, `undos` = undo presses that took something back (both feed Master Craftsman stamps), `onBeat` = cuts on the music's beat (counted by the game screen). */
+const freshStats = () => ({ perfectCuts: 0, combo: 0, maxCombo: 0, hintsUsed: 0, rotations: 0, undos: 0, onBeat: 0, startedAt: Date.now() });
 
 export class GameEngine {
   readonly level: LevelDef;

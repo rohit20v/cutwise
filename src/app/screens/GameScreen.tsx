@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { RhythmStreak } from '../../game/rhythm';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
@@ -23,6 +24,7 @@ import { AdBanner } from '../components/ads/AdBanner';
 import { getProvider, subscribeAds } from '../../game/ads/ads';
 import { toolCoach } from '../components/toolCoach';
 import { ShareButton } from '../components/ShareButton';
+import { StoryIntro } from '../components/StoryCard';
 import { HintSheet } from '../components/ads/HintSheet';
 import { useSuppressAds } from '../components/ads/suppress';
 import type { TrackId } from '../../game/meta/rank';
@@ -70,6 +72,8 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
+  /** Custom Orders: the customer's work order shows before play starts. */
+  const [storyOpen, setStoryOpen] = useState(() => !!level.story);
   // One hint unlock covers every hint step of this attempt (also across Restart).
   const [hintUnlocked, setHintUnlocked] = useState(false);
   const [hintSheet, setHintSheet] = useState(false);
@@ -79,6 +83,8 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const [rotatedOnce, setRotatedOnce] = useState(false);
   const [replay, setReplay] = useState<ReplayPlayer | null>(null);
   const [perfect, setPerfect] = useState<{ id: number; x: number; y: number; combo: number } | null>(null);
+  /** Rhythm bonus: cuts on the music's beat. `n` = consecutive on-beat cuts. */
+  const [beat, setBeat] = useState<{ id: number; n: number } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<GameRenderer | null>(null);
   const { message: liveMessage, announce } = useAnnouncer();
@@ -110,9 +116,23 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   // Engine events → sound, haptics, progress.
   useEffect(() => {
     let completeTimer = 0;
+    let beatTimer = 0;
     let cancelled = false;
+    const rhythm = new RhythmStreak();
     const off = engine.onEvent((e) => {
+      if (e.type === 'reset') rhythm.reset();
       if (e.type === 'cut') {
+        const hit = audio.onBeat();
+        if (hit !== null) {
+          const n = rhythm.record(hit);
+          if (hit) {
+            engine.stats.onBeat++;
+            announce(n > 1 ? `On beat, ${n} in a row` : 'On beat', 'beat');
+            setBeat((b) => ({ id: (b?.id ?? 0) + 1, n }));
+            window.clearTimeout(beatTimer);
+            beatTimer = window.setTimeout(() => setBeat(null), PERFECT_LABEL_MS);
+          }
+        }
         if (e.perfect) {
           announce(e.combo > 1 ? `Perfect cut, combo ${e.combo}` : 'Perfect cut', 'perfect');
           audio.play('perfect', { step: e.combo });
@@ -159,6 +179,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
       off();
       cancelled = true;
       clearTimeout(completeTimer);
+      clearTimeout(beatTimer);
     };
   }, [engine, level.parCuts, session, announce]);
 
@@ -467,6 +488,12 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         {perfect && (
           <div key={`p${perfect.id}`} className="perfect-label" style={{ left: perfect.x, top: perfect.y }} aria-hidden="true">
             Perfect ×{perfect.combo}
+          </div>
+        )}
+        {storyOpen && level.story && <StoryIntro story={level.story} onClose={() => setStoryOpen(false)} />}
+        {beat && (
+          <div key={`b${beat.id}`} className="perfect-label beat-label" aria-hidden="true">
+            On beat{beat.n > 1 ? ` ×${beat.n}` : ''}
           </div>
         )}
         {toast && (

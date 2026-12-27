@@ -32,6 +32,7 @@ export function pentatonicFreq(step = 0): number {
 const LEAD_MIN = 0.25;
 const DUCK = 0.56;
 
+import { BEAT_WINDOW_MS, onBeat as isOnBeat } from '../rhythm';
 import { hasWorker } from '../platform/support';
 import { woodSound, type WoodSound } from './woodSound';
 
@@ -168,6 +169,12 @@ export class AudioManager {
     if (t < 0) return null;
     const phase = (t % loop.length) / loop.beat;
     return phase - Math.floor(phase);
+  }
+
+  /** Is the music on a beat right now (±BEAT_WINDOW_MS)? Null when no music is playing. */
+  onBeat(): boolean | null {
+    const phase = this.beatPhase();
+    return phase === null || !this.loop ? null : isOnBeat(phase, BEAT_WINDOW_MS, 60 / this.loop.beat);
   }
 
   /** Set bus levels (0..1). Applied with a short ramp; remembered until the context exists. */

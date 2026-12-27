@@ -1,6 +1,8 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { LevelDef } from '../../game/levels/levelTypes';
 import { prefersReducedMotion } from '../../hooks/motion';
+import { useDialog } from '../../hooks/useDialog';
+import { useExit } from '../../hooks/useExit';
 import '../../styles/story.css';
 
 type Story = NonNullable<LevelDef['story']>;
@@ -31,5 +33,19 @@ export function StoryCard({ story, phase, onClose }: { story: Story; phase: 'req
         </button>
       )}
     </section>
+  );
+}
+
+/** The work order as a modal before a Custom Orders level starts. */
+export function StoryIntro({ story, onClose }: { story: Story; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { ref: scrim, close } = useExit(onClose);
+  useDialog(ref, { onEscape: close, initialFocus: '.story-card__close' });
+  return (
+    <div ref={scrim} className="scrim story-intro" onClick={close}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={`Work order from ${story.client}`} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <StoryCard story={story} phase="request" onClose={close} />
+      </div>
+    </div>
   );
 }

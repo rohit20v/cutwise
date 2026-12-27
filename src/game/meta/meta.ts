@@ -24,6 +24,8 @@ export interface CompletionContext {
   /** Highest hint step used (0 = none). */
   hintsUsed: number;
   perfectCuts: number;
+  /** Cuts that landed on the music's beat (rhythm bonus). */
+  onBeat?: number;
   maxCombo: number;
   /** Seconds from level start to solve. */
   seconds: number;

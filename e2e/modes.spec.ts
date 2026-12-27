@@ -186,20 +186,20 @@ test('zen: solving counts a piece, pays 2 chips once and offers the next plank',
   await snap(page, 'modes-hub-new.png');
   await page.getByRole('button', { name: /^Zen/ }).click();
   await engineReady(page);
-  await expect(page.getByTestId('zen-count')).toContainText('0 pieces made');
+  await expect(page.getByTestId('zen-count')).toContainText('0 planks finished');
   await expect(page.getByTestId('clock')).toHaveCount(0);
   await snap(page, 'modes-zen.png');
   await solve(page);
   const dialog = page.getByRole('dialog', { name: 'Level complete' });
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId('zen-count')).toContainText('1 piece made');
+  await expect(page.getByTestId('zen-count')).toContainText('1 plank finished');
   expect(await progressChips(page)).toBe(2);
   const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
   expect(saved.zen.made).toBe(1);
   await snap(page, 'modes-zen-done.png');
   await dialog.getByRole('button', { name: 'Next plank' }).click();
   await engineReady(page);
-  await expect(page.getByTestId('zen-count')).toContainText('1 piece made');
+  await expect(page.getByTestId('zen-count')).toContainText('1 plank finished');
 });
 
 test('weekly boss plank: clear pays once, best and hall of fame show on the hub', async ({ page, errors }) => {

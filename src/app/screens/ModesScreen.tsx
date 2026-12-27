@@ -184,7 +184,7 @@ export function ModesScreen({ nav }: { nav: Nav }) {
                   <span className="order__line order__line--title">Zen</span>
                   <span className="order__meta">Endless planks. No clock, no par, no boosters. Ambient music.</span>
                   <span className="order__best tabular">
-                    {data.zen.made ? `${data.zen.made} ${data.zen.made === 1 ? 'piece' : 'pieces'} made` : 'Nothing made yet'} · {ZEN_CHIPS} chips a plank
+                    {data.zen.made ? `${data.zen.made} ${data.zen.made === 1 ? 'plank' : 'planks'} finished` : 'No planks finished yet'} · {ZEN_CHIPS} chips a plank
                   </span>
                 </span>
                 <Icon name="back" className="order__go" />

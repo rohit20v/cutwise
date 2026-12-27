@@ -14,7 +14,7 @@ const ZenHud: ComponentType<{ engine: GameEngine }> = () => {
   const { made } = useModes().zen;
   return (
     <span className="chip tabular" role="status" data-testid="zen-count">
-      <strong>{made}</strong>&nbsp;{made === 1 ? 'piece' : 'pieces'} made
+      <strong>{made}</strong>&nbsp;{made === 1 ? 'plank' : 'planks'} finished
     </span>
   );
 };

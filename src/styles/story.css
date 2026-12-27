@@ -86,3 +86,12 @@
 .story-card[data-still] .story-card__stamp {
   animation: none;
 }
+
+/* Before a Custom Orders level: the slip centred over the bench. */
+.story-intro {
+  align-items: center;
+  padding: var(--sp-4);
+}
+.story-intro > [role='dialog'] {
+  width: min(100%, 420px);
+}

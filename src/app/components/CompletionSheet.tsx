@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { StoryCard } from './StoryCard';
 import { audio } from '../../game/audio/AudioManager';
 import type { Attempt, BoostSummary } from '../../game/boosters/attempt';
 import type { Rewards } from '../../game/meta/meta';
@@ -191,6 +192,7 @@ export function CompletionSheet({
           <span className="sr-only">Level complete. </span>
           {headline}
         </h2>
+        {level.story && <StoryCard story={level.story} phase="thanks" />}
         <div className="complete__stars" role="img" aria-label={`${r.stars} of 3 stars`} style={{ '--star-at': `${STAR_AT}ms`, '--star-gap': `${STAR_GAP}ms` } as CSSProperties}>
           {[0, 1, 2].map((i) => (
             <Icon key={i} name="star" filled className={i < r.stars ? 'on' : ''} />

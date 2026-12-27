@@ -30,7 +30,8 @@ export function baseChips(ctx: CompletionContext, first: boolean): number {
     (result.stars === 3 ? 3 : 0) +
     (result.underPar ? 4 : 0) +
     (result.wastePct === 0 ? 3 : 0) +
-    Math.min(5, ctx.perfectCuts)
+    Math.min(5, ctx.perfectCuts) +
+    Math.min(3, ctx.onBeat ?? 0)
   );
 }
 

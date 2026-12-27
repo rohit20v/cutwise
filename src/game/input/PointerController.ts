@@ -134,6 +134,7 @@ export class PointerController {
         this.engine.setCutPreview({ a: p, b: p, locked: [], path: pts });
       }
       this.renderer.pointer = p;
+      audio.setMaterial(hitTestPieces(this.engine.pieces, p)?.material ?? this.engine.level.plank.material);
       audio.sawStart();
       return;
     }
@@ -182,6 +183,7 @@ export class PointerController {
       moved: false,
       startClient: [e.clientX, e.clientY],
     };
+    audio.setMaterial(hit.material);
     audio.play('pickup');
   };
 

@@ -5,6 +5,13 @@
 }
 
 /* ------------------------------------------------------------------ in-board */
+/* Rhythm bonus: same pill, pinned top-centre of the board (`translate` composes with the entrance animation). */
+.beat-label {
+  left: 50%;
+  top: var(--sp-2);
+  translate: -50% 0;
+}
+
 .perfect-label {
   position: absolute;
   z-index: 3;
