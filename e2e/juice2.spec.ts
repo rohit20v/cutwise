@@ -13,7 +13,7 @@ type Hook = {
     canvas: HTMLCanvasElement;
   };
 };
-type W = Window & { __cutwise?: Hook; __renders?: number; __slowmo?: { scale: number; ms: number; at: number }[] };
+type W = Window & { __cutwise?: Hook; __renders?: number; __slowmo?: { at: number }[] };
 
 const POWER = '/src/game/platform/power.ts';
 const PROGRESS_KEY = 'cutwise.progress.v1';
@@ -42,7 +42,7 @@ async function open(page: Page, opts: { reduced?: boolean; safe?: boolean } = {}
       w.__renders!++;
       orig();
     };
-    r.canvas.addEventListener('cutwise:slowmo', (e) => w.__slowmo!.push({ ...(e as CustomEvent).detail, at: performance.now() }));
+    r.canvas.addEventListener('cutwise:slowmo', () => w.__slowmo!.push({ at: performance.now() }));
   });
 }
 
@@ -132,14 +132,23 @@ test('slow-mo on the solving moment: event fires, sheet is not delayed, renderin
   await page.waitForTimeout(100);
   await page.mouse.up();
   await page.waitForTimeout(150);
+  // Timed in the page (Playwright's visibility polling is too coarse): the sheet keeps its usual ~1.1 s beat.
+  await page.evaluate(() => {
+    const w = window as W & { __sheetAt?: number };
+    const seen = () => !w.__sheetAt && document.querySelector('.sheet.complete') && (w.__sheetAt = performance.now());
+    new MutationObserver(seen).observe(document.body, { childList: true, subtree: true });
+    seen();
+  });
   await snap(page.locator('.board'), 'slowmo-mid.png');
-  const t0 = Date.now();
   await expect(page.getByRole('dialog', { name: 'Level complete' })).toBeVisible({ timeout: 3000 });
-  expect(Date.now() - t0).toBeLessThan(1400);
   const ev = await page.evaluate(() => (window as W).__slowmo!);
   expect(ev).toHaveLength(1);
-  expect(ev[0].scale).toBeCloseTo(0.35);
-  expect(ev[0].ms).toBe(400);
+  const sheetAt = await page.evaluate(() => (window as W & { __sheetAt?: number }).__sheetAt!);
+  expect(sheetAt - ev[0].at).toBeLessThan(1400);
+  // Rendering stops afterwards: once the solve animations are over only the twice-a-second safety
+  // refresh remains (while combo heat cools), never a render per frame.
+  await page.waitForTimeout(2500);
+  expect(await rendersIn(page, 1200)).toBeLessThanOrEqual(3);
   expect(errors).toEqual([]);
 });
 
@@ -161,4 +170,36 @@ test('low power: no sawdust pile and no slow-mo', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Level complete' })).toBeVisible({ timeout: 3000 });
   expect(await page.evaluate(() => (window as W).__slowmo!.length)).toBe(0);
   await expect.poll(() => page.evaluate(() => (window as W).__cutwise!.renderer.pileSize), { timeout: 3000 }).toBe(0);
+});
+
+test('an idle board stops its frame loop; input and engine changes restart it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page);
+  const awake = () => page.evaluate(() => (window as unknown as { __cutwise: { renderer: { awake: boolean } } }).__cutwise.renderer.awake);
+  // Count every requestAnimationFrame callback scheduled by the page while the board sits still.
+  const rafsIn = (ms: number) =>
+    page.evaluate(async (wait) => {
+      let n = 0;
+      const orig = window.requestAnimationFrame;
+      window.requestAnimationFrame = (cb) => {
+        n++;
+        return orig.call(window, cb);
+      };
+      await new Promise((r) => setTimeout(r, wait));
+      window.requestAnimationFrame = orig;
+      return n;
+    }, ms);
+  await expect.poll(awake, { timeout: 4000 }).toBe(false);
+  expect(await rafsIn(1000)).toBe(0);
+  // A saw stroke wakes it, draws, and it settles again.
+  const before = await renders(page);
+  await drag(page, [4.5, 13], [4.5, 17]);
+  expect(await renders(page)).toBeGreaterThan(before);
+  await expect.poll(awake, { timeout: 4000 }).toBe(false);
+  // An engine change made without input (keyboard, a booster) also draws.
+  const mid = await renders(page);
+  await page.evaluate(() => (window as unknown as { __cutwise: { engine: { undo(): void } } }).__cutwise.engine.undo());
+  await expect.poll(() => renders(page)).toBeGreaterThan(mid);
+  expect(errors).toEqual([]);
 });

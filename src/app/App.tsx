@@ -10,7 +10,7 @@ import { useProgress } from '../hooks/useStores';
 import { prefersReducedMotion } from '../hooks/motion';
 import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
+import { LoadBoundary } from './components/LoadBoundary';
 import { MusicToggle } from './components/MusicToggle';
 import type { TrackId } from '../game/meta/rank';
 import { campaignStart, type GameStart } from './session';
@@ -36,6 +36,8 @@ const WorkshopScreen = lazy(() => import('./screens/WorkshopScreen').then((m) =>
 const ModesScreen = lazy(() => import('./screens/ModesScreen').then((m) => ({ default: m.ModesScreen })));
 const BonusScreen = lazy(() => import('./screens/BonusScreen').then((m) => ({ default: m.BonusScreen })));
 const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ default: m.EditorScreen })));
+// Settings is only reached by a tap; keep it out of the first load.
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
 export type Route =
   | { name: 'home' }
@@ -110,6 +112,12 @@ export function App() {
   const data = useProgress();
   const saving = useSyncExternalStore(subscribePower, lowPower);
   useEffect(startPowerDetection, []);
+  // Settings → Motion: CSS matches :root[data-motion='reduce'] like the system media query.
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    if (data.settings.motion === 'reduce') html.dataset.motion = 'reduce';
+    else delete html.dataset.motion;
+  }, [data.settings.motion]);
   useEffect(() => setBatterySaver(data.settings.batterySaver), [data.settings.batterySaver]);
 
   // Apply settings to platform services.
@@ -233,14 +241,16 @@ export function App() {
         />
       )}
       {route.name === 'levels' && <LevelSelectScreen initialTrack={route.track} onBack={() => navigate({ name: 'home' })} onPlay={play} />}
-      {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
-      <Suspense fallback={fallback}>
-        {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
-        {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
-        {route.name === 'modes' && <ModesScreen nav={nav} />}
-        {route.name === 'bonus' && <BonusScreen nav={nav} />}
-        {route.name === 'editor' && <EditorScreen nav={nav} />}
-      </Suspense>
+      <LoadBoundary key={route.name} onHome={nav.home}>
+        <Suspense fallback={fallback}>
+          {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
+          {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
+          {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
+          {route.name === 'modes' && <ModesScreen nav={nav} />}
+          {route.name === 'bonus' && <BonusScreen nav={nav} />}
+          {route.name === 'editor' && <EditorScreen nav={nav} />}
+        </Suspense>
+      </LoadBoundary>
     </div>
   );
 }

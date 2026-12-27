@@ -427,6 +427,8 @@
 @media (prefers-reduced-motion: reduce) {
   .dc-scene .dc-snowfall { animation: none; }
 }
+:root[data-motion='reduce'] .dc-scene .dc-snowfall,
+.dc-scene.dc-saver .dc-snowfall { animation: none; } /* Reduce motion setting, or battery saver */
 
 /* a newly earned piece is set down once */
 .dc-scene .dc-new {
@@ -451,6 +453,9 @@
   .dc-scene .dc-new {
     animation: none;
   }
+}
+:root[data-motion='reduce'] .dc-scene .dc-new {
+  animation: none;
 }
 
 .dc-list {

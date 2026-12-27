@@ -20,8 +20,13 @@ export interface SessionAction {
 
 export interface GameSession {
   mode: PlayMode;
-  /** Memory modes (Speed Cut): the target shows for `ms`, then fades to `alpha`. */
-  targetReveal?: { ms: number; alpha: number };
+  /**
+   * Memory modes (Speed Cut): the target shows for `ms`, then fades to `alpha`. The clock starts once the
+   * board is drawn and `delayMs` (an entry transition covering the board) has passed since the screen mounted.
+   */
+  targetReveal?: { ms: number; alpha: number; delayMs?: number };
+  /** False when the session announces solves itself (Speed Cut's score): the game screen then stays quiet. Default true. */
+  announceSolve?: boolean;
   /** Called once when the level is solved: persist and reward, return what the sheet shows. */
   complete: (engine: GameEngine) => CompletionInfo | Promise<CompletionInfo>;
   next: SessionAction | null;

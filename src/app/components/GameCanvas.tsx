@@ -3,6 +3,7 @@ import type { GameEngine } from '../../game/engine/GameEngine';
 import { PointerController } from '../../game/input/PointerController';
 import { progress } from '../../game/progression/ProgressManager';
 import { GameRenderer } from '../../game/rendering/GameRenderer';
+import { prefersReducedMotion, subscribeReducedMotion } from '../../hooks/motion';
 
 declare global {
   interface Window {
@@ -27,8 +28,10 @@ export function GameCanvas({ engine, onRenderer }: { engine: GameEngine; /** Cal
     const renderer = new GameRenderer();
     let controller: PointerController | null = null;
     let cancelled = false;
-    const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-    renderer.reducedMotion = !!motion?.matches;
+    // OS setting or the in-app Motion setting; re-read when either changes.
+    const syncMotion = () => (renderer.reducedMotion = prefersReducedMotion());
+    syncMotion();
+    const unsubMotion = subscribeReducedMotion(syncMotion);
 
     void renderer.init(el).then(() => {
       if (cancelled) return;
@@ -58,11 +61,12 @@ export function GameCanvas({ engine, onRenderer }: { engine: GameEngine; /** Cal
     return () => {
       cancelled = true;
       notify.current?.(null);
+      unsubMotion();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('blur', onBlur);
       controller?.destroy();
       renderer.destroy();
-      if (window.__cutwise?.engine === engine) delete window.__cutwise;
+      if (import.meta.env.DEV && window.__cutwise?.engine === engine) delete window.__cutwise;
     };
   }, [engine, attempt]);
 

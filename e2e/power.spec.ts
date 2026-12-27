@@ -88,7 +88,60 @@ test('arrow keys move through the options; no battery API is fine', async ({ pag
   await expect(group.getByRole('radio', { name: /^On/ })).toHaveAttribute('aria-checked', 'true');
 });
 
-test('close call: a flawless solve stamps "Close call · 0% waste"', async ({ page, errors }) => {
+test('Home and End jump to the first and last option', async ({ page, errors }) => {
+  void errors;
+  await openSettings(page);
+  const group = page.getByRole('radiogroup', { name: 'Battery saver' });
+  await group.getByRole('radio', { name: /^On/ }).click();
+  await page.keyboard.press('End');
+  await expect(group.getByRole('radio', { name: /^Off/ })).toBeFocused();
+  await expect(group.getByRole('radio', { name: /^Off/ })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Home');
+  await expect(group.getByRole('radio', { name: /^Auto/ })).toBeFocused();
+});
+
+test('at 320 px the three battery-saver cards stack in one column', async ({ page, errors }) => {
+  void errors;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openSettings(page);
+  const radios = page.getByRole('radiogroup', { name: 'Battery saver' }).getByRole('radio');
+  const [a, b] = await Promise.all([radios.nth(0).boundingBox(), radios.nth(1).boundingBox()]);
+  expect(Math.abs(a!.x - b!.x)).toBeLessThan(2);
+  expect(b!.y).toBeGreaterThan(a!.y);
+  await page.getByRole('radiogroup', { name: 'Motion' }).scrollIntoViewIfNeeded();
+  await snap(page.locator('.settings-page'), 'settings-320-top.png');
+  await page.getByRole('radiogroup', { name: 'Battery saver' }).scrollIntoViewIfNeeded();
+  await snap(page, 'settings-320-saver.png');
+  await page.getByRole('radiogroup', { name: 'Motion' }).scrollIntoViewIfNeeded();
+  await snap(page, 'settings-320-motion.png');
+});
+
+test('Auto battery saver silencing the music is announced once on Home, and can be dismissed', async ({ page, errors }) => {
+  void errors;
+  await mockBattery(page, 0.1);
+  await page.goto('/');
+  const note = page.getByText('Battery saver is on: music paused');
+  await expect(note).toBeVisible();
+  await expect(page.locator('.saver-note')).toHaveAttribute('role', 'status');
+  await snap(page, 'saver-note-home.png');
+  await page.getByRole('button', { name: 'Dismiss battery saver note' }).click();
+  await expect(note).toHaveCount(0);
+  // Not repeated when coming back to Home in the same session.
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await expect(note).toHaveCount(0);
+});
+
+test('choosing "On" yourself does not trigger the note', async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [PROGRESS_KEY, JSON.stringify({ version: 1, levels: {}, settings: { batterySaver: 'on' } })]);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByText('Battery saver is on: music paused')).toHaveCount(0);
+});
+
+test('close call: a normal flawless solve is not a close call (zero waste is guaranteed there)', async ({ page, errors }) => {
   void errors;
   const levels = Object.fromEntries(['first-cut', 'stack', 'turn', 'slant'].map((id) => [id, done]));
   await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [PROGRESS_KEY, JSON.stringify({ version: 1, levels, settings: {} })]);
@@ -112,9 +165,6 @@ test('close call: a flawless solve stamps "Close call · 0% waste"', async ({ pa
   await drag([9, 15], [6, 6.5], 20);
   const dialog = page.getByRole('dialog', { name: 'Level complete' });
   await expect(dialog).toBeVisible();
-  const moment = dialog.getByRole('listitem').filter({ hasText: 'Close call · 0% waste' });
-  await expect(moment).toBeVisible({ timeout: 5000 });
-  await expect(dialog.getByRole('status').filter({ hasText: 'Close call · 0% waste' })).toHaveCount(1);
-  await page.waitForTimeout(800);
-  await snap(page, `power-close-call-${test.info().project.name}.png`);
+  await page.waitForTimeout(1500); // moments have had time to appear
+  await expect(dialog.getByText(/Close call/)).toHaveCount(0);
 });

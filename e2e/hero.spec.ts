@@ -101,3 +101,36 @@ test.describe('reduced motion', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('hero plank: static two-piece plank paints first, then the interactive one takes over in place', async ({ page }) => {
+  await page.goto('/');
+  const plank = page.locator('.hp');
+  await expect(plank).toBeVisible();
+  await expect(page.locator('.hp__piece')).toHaveCount(2);
+  await expect(plank).toHaveAttribute('aria-hidden', 'true');
+  // Live chunk loaded: seam, dust and the drag line exist and the loop is on.
+  await expect(page.locator('.hp__seam')).toBeAttached({ timeout: 8000 });
+  await expect(page.locator('.hp__stage')).toHaveAttribute('data-mode', 'idle');
+  expect(await page.locator('.hp__a').evaluate((el) => getComputedStyle(el).clipPath)).toContain('polygon');
+});
+
+test('hero plank: the oak texture is generated once per session, not on each Home visit', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as Window & { __toDataURL?: number };
+    w.__toDataURL = 0;
+    const orig = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function (...a) {
+      w.__toDataURL = (w.__toDataURL ?? 0) + 1;
+      return orig.apply(this, a);
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('.hp__a')).toHaveCSS('background-image', /url\(/);
+  const n = await page.evaluate(() => (window as Window & { __toDataURL?: number }).__toDataURL!);
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.locator('.hp__a')).toHaveCSS('background-image', /url\(/);
+  }
+  expect(await page.evaluate(() => (window as Window & { __toDataURL?: number }).__toDataURL!)).toBe(n);
+});

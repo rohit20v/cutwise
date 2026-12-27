@@ -237,6 +237,18 @@ test('weekly boss plank: clear pays once, best and hall of fame show on the hub'
 test('speed cut: planks follow each other without a sheet, score counts, time-up saves the best and pays', async ({ page, errors }) => {
   void errors;
   await page.addInitScript(() => ((window as unknown as { __cutwiseLimitMs: number }).__cutwiseLimitMs = 20_000));
+  // Note when the board's renderer is ready (the dev hook is assigned at that moment).
+  await page.addInitScript(() => {
+    let hook: unknown;
+    Object.defineProperty(window, '__cutwise', {
+      configurable: true,
+      get: () => hook,
+      set(v) {
+        (window as unknown as { __readyAt?: number }).__readyAt ??= performance.now();
+        hook = v;
+      },
+    });
+  });
   await page.clock.install();
   await page.goto('/');
   await page.getByRole('button', { name: 'Commissions' }).click();
@@ -245,10 +257,31 @@ test('speed cut: planks follow each other without a sheet, score counts, time-up
   await snap(page, 'speed-hub.png');
   await card.click();
   await engineReady(page);
+  // The target shows in full for a second counted from when the board is up (and the wipe is over), then
+  // fades, though not too far. Timed in page time: the installed clock also runs in real time.
+  type R = { targetAlpha: number; setTargetAlpha(a: number): void };
+  const readyAt = await page.evaluate(() => {
+    const w = window as unknown as { __cutwise: { renderer: R }; __fadeAt: number; __readyAt: number };
+    const r = w.__cutwise.renderer;
+    const set = r.setTargetAlpha.bind(r);
+    w.__fadeAt = 0;
+    r.setTargetAlpha = (a) => {
+      if (a < 1) w.__fadeAt ||= performance.now();
+      set(a);
+    };
+    return w.__readyAt;
+  });
+  const targetAlpha = () => page.evaluate(() => (window as unknown as { __cutwise: { renderer: R } }).__cutwise.renderer.targetAlpha);
+  expect(await targetAlpha()).toBe(1);
+  await page.clock.runFor(1600);
+  expect(await targetAlpha()).toBeCloseTo(0.45);
+  expect((await page.evaluate(() => (window as unknown as { __fadeAt: number }).__fadeAt)) - readyAt).toBeGreaterThanOrEqual(1000);
   await expect(page.getByTestId('run-count')).toContainText('Score 0');
   await expect(page.getByRole('button', { name: 'Hint' })).toBeHidden();
   const first = await page.evaluate(() => (window as W).__cutwise!.engine.level.id);
   await solve(page);
+  // While the next plank slides in there is nothing to skip.
+  await expect(page.getByRole('button', { name: /^Skip/ })).toBeDisabled();
   await page.clock.runFor(700);
   await engineReady(page);
   // No completion sheet; a new plank is on the bench and the score moved.
@@ -284,9 +317,19 @@ test('speed cut: relaxed timing counts up and sets no record', async ({ page, er
   await page.getByRole('button', { name: /Speed cut/ }).click();
   await engineReady(page);
   await expect(page.getByRole('timer', { name: 'Time played' })).toBeVisible();
+  // No clock pressure, no memory test: the target never fades.
+  await page.clock.runFor(3000);
+  expect(await page.evaluate(() => (window as unknown as { __cutwise: { renderer: { targetAlpha: number } } }).__cutwise.renderer.targetAlpha)).toBe(1);
   await solve(page);
   await page.clock.runFor(70_000);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
   expect(saved.speedBest.score).toBe(0);
+  // No limit, so the player ends the run: same summary, no record, no chips.
+  await page.getByRole('button', { name: 'Finish run' }).click();
+  const over = page.getByRole('alertdialog', { name: 'Run finished' });
+  await expect(over).toBeVisible();
+  await expect(over.getByText('Relaxed runs set no record and pay no chips.')).toBeVisible();
+  await expect(over.getByTestId('run-paid')).toHaveCount(0);
+  expect(JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!).speedBest.score).toBe(0);
 });

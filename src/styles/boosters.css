@@ -435,6 +435,6 @@
 }
 
 /* ---- undo button count: keep "Undo · 2" on one line in the narrow toolbar */
-.toolbar__btn[aria-label^='Undo,'] {
+.toolbar__btn--count {
   white-space: nowrap;
 }

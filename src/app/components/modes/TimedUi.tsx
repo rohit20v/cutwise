@@ -44,9 +44,11 @@ export function Hud(run: TimedRun): ComponentType<EngineProps> {
             </>
           )}
         </span>
+        {/* Solved: the next puzzle is on its way, so there is nothing to skip. */}
         <button
           type="button"
           className="chip modes-skip"
+          disabled={s.pending || s.over}
           onClick={() => {
             audio.play('button');
             run.skip();
@@ -54,6 +56,20 @@ export function Hud(run: TimedRun): ComponentType<EngineProps> {
         >
           Skip{s.relaxed ? '' : s.kind === 'timeattack' ? ' −10s' : ' −5s'}
         </button>
+        {s.relaxed && (
+          <button
+            type="button"
+            className="chip modes-skip"
+            data-testid="finish-run"
+            disabled={s.over}
+            onClick={() => {
+              audio.play('button');
+              run.finishRelaxed();
+            }}
+          >
+            Finish run
+          </button>
+        )}
         <span className="sr-only" role="status">
           {s.announcement}
         </span>
@@ -80,7 +96,7 @@ function TimesUp({ run, s, panel }: { run: TimedRun; s: RunState; panel: React.R
   return (
     <div className="modes-over">
       <div ref={panel} className="modes-over__panel" role="alertdialog" aria-modal="true" aria-labelledby="modes-over-title" tabIndex={-1}>
-        <h2 id="modes-over-title">Time’s up</h2>
+        <h2 id="modes-over-title">{s.relaxed ? 'Run finished' : 'Time’s up'}</h2>
         <div className="modes-over__score tabular" data-testid="run-score">
           {speed ? s.score : s.solved}
         </div>

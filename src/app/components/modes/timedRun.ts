@@ -3,7 +3,8 @@
  * counters live here, outside React (GameSession.onEnd stops the clock when the player leaves).
  * The clock only advances while the page is visible, no
  * dialog (pause menu, completion sheet) is open and the player has not just solved a puzzle.
- * "Relaxed timing" removes the limit entirely (WCAG 2.2.1): the clock counts up instead.
+ * "Relaxed timing" removes the limit entirely (WCAG 2.2.1): the clock counts up instead, and the
+ * player ends the run with Finish.
  */
 import { audio } from '../../../game/audio/AudioManager';
 import { SECOND_CHANCE_MS } from '../../../game/boosters/ids';
@@ -12,6 +13,7 @@ import { generatePuzzle } from '../../../game/modes/generator';
 import { modesStore } from '../../../game/modes/store';
 import { SPEED_ADVANCE_MS, SPEED_MS, SPEED_SKIP_MS, speedChips, speedCutLevel, speedPoints } from '../../../game/modes/speedcut';
 import { prefersReducedMotion } from '../../../hooks/motion';
+import { UNDOS_PER_ATTEMPT } from '../../../game/meta/undos';
 import { awardChips } from './payout';
 import type { LevelDef } from '../../../game/levels/levelTypes';
 import type { Nav } from '../../App';
@@ -24,6 +26,11 @@ export const TIME_ATTACK_MS = 180_000;
 export const RUSH_MS = 60_000;
 export const RUSH_BONUS_MS = 5_000;
 const SKIP_COST_MS: Record<TimedKind, number> = { timeattack: 10_000, rush: 5_000, speedcut: SPEED_SKIP_MS };
+/** Length of the Speed Cut wipe (modes.css `.speed-wipe`): the target reveal starts after it. */
+export const SPEED_WIPE_MS = 320;
+/** Speed Cut target: shown in full for this long, then faded to SPEED_TARGET_ALPHA (never faded with relaxed timing). */
+const SPEED_REVEAL_MS = 1000;
+const SPEED_TARGET_ALPHA = 0.45;
 
 export interface RunState {
   kind: TimedKind;
@@ -38,6 +45,8 @@ export interface RunState {
   atPar: number;
   /** Speed Cut: chips paid for this run (null until the time is up). */
   paid: number | null;
+  /** The current puzzle is solved and the next one is on its way: Skip does nothing. */
+  pending: boolean;
   streak: number;
   bestStreak: number;
   over: boolean;
@@ -81,7 +90,7 @@ export class TimedRun {
     const data = modesStore.get();
     const best = kind === 'rush' ? data.rushBest.solved : kind === 'speedcut' ? data.speedBest.score : data.timeAttackBest;
     this.startBest = best;
-    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, score: 0, atPar: 0, paid: null, streak: 0, bestStreak: 0, over: false, chanceUsed: false, newBest: false, best, announcement: '' };
+    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, score: 0, atPar: 0, paid: null, pending: false, streak: 0, bestStreak: 0, over: false, chanceUsed: false, newBest: false, best, announcement: '' };
   }
 
   subscribe = (fn: () => void) => {
@@ -106,7 +115,7 @@ export class TimedRun {
     const round = level ? this.state.round : this.state.round + 1;
     const lvl = level ?? (this.upcoming?.round === round ? this.upcoming.level : this.levelFor(round));
     this.upcoming = null;
-    this.set({ round });
+    this.set({ round, pending: false });
     this.paused = false;
     this.last = performance.now();
     if (!this.timer) this.timer = window.setInterval(this.tick, 200);
@@ -116,7 +125,10 @@ export class TimedRun {
       mode: speed ? 'custom' : this.kind,
       hints: false,
       boosters: false,
-      ...(speed && { targetReveal: { ms: 1000, alpha: 0.3 } }),
+      // 'custom' would mean unlimited undos: Speed Cut keeps the usual allowance.
+      ...(speed && { undos: UNDOS_PER_ATTEMPT, announceSolve: false }),
+      // Memory beat: with relaxed timing the target never fades (no time pressure, nothing to memorise against the clock).
+      ...(speed && !this.state.relaxed && { targetReveal: { ms: SPEED_REVEAL_MS, alpha: SPEED_TARGET_ALPHA, delayMs: prefersReducedMotion() ? 0 : SPEED_WIPE_MS } }),
       complete: (engine) => this.onSolved(engine, lvl),
       next: { label: this.kind === 'rush' ? 'Next cut' : speed ? 'Next plank' : 'Next puzzle', run: () => this.startRound() },
       replay: () => this.startRound(lvl),
@@ -148,7 +160,7 @@ export class TimedRun {
       this.counted.add(level.id);
       const solved = s.solved + 1;
       const streak = this.kind === 'rush' ? (result.cuts <= 1 ? s.streak + 1 : 0) : s.streak + 1;
-      const patch: Partial<RunState> = { solved, score: s.score + 1, streak, bestStreak: Math.max(s.bestStreak, streak) };
+      const patch: Partial<RunState> = { solved, score: s.score + 1, streak, bestStreak: Math.max(s.bestStreak, streak), pending: true };
       if (this.kind === 'speedcut') {
         const pts = speedPoints(result.cuts, level.parCuts);
         patch.score = s.score + pts;
@@ -185,10 +197,10 @@ export class TimedRun {
     );
   }
 
-  /** Give up on the current puzzle for a time penalty (free when relaxed). */
+  /** Give up on the current puzzle for a time penalty (free when relaxed). Ignored once it is solved (the next one is coming). */
   skip() {
     const s = this.state;
-    if (s.over) return;
+    if (s.over || this.paused) return;
     const patch: Partial<RunState> = { streak: 0 };
     if (!s.relaxed) patch.ms = Math.max(1, s.ms - SKIP_COST_MS[this.kind]);
     this.set(patch);
@@ -219,16 +231,24 @@ export class TimedRun {
     this.set({ ms, announcement: !s.relaxed && MILESTONES[this.kind].has(sec) ? `${formatClock(ms)} left` : s.announcement });
   };
 
+  /** Relaxed timing has no limit: the player ends the run here (same summary as time running out). */
+  finishRelaxed() {
+    if (this.state.relaxed && !this.state.over) this.finish();
+  }
+
   private finish() {
     this.dispose();
     this.saveBest();
-    audio.play('fail');
     const s = this.state;
-    if (this.kind !== 'speedcut') return this.set({ ms: 0, over: true, announcement: `Time's up. You solved ${s.solved}.` });
+    if (!s.relaxed) audio.play('fail');
+    const ended = s.relaxed ? 'Run finished' : "Time's up";
+    // A relaxed run keeps its time played on the clock.
+    const ms = s.relaxed ? s.ms : 0;
+    if (this.kind !== 'speedcut') return this.set({ ms, over: true, announcement: `${ended}. You solved ${s.solved}.` });
     // Chips are paid once, here; relaxed runs set no records and pay nothing.
     const chips = s.relaxed ? 0 : speedChips(s.solved, s.newBest && this.startBest > 0);
     const paid = awardChips(chips) ? chips : 0;
-    this.set({ ms: 0, over: true, paid, announcement: `Time's up. Score ${s.score}${paid ? `, ${paid} wood chips` : ''}.` });
+    this.set({ ms, over: true, paid, announcement: `${ended}. Score ${s.score}${paid ? `, ${paid} wood chips` : ''}.` });
   }
 
   /** Second Chance (not in Speed Cut: its 60 s is the whole point): after time ran out, add 15 s and carry on with the same puzzle. Once per run, never in relaxed timing. */

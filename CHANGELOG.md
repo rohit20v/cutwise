@@ -14,7 +14,31 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Future chapter mechanics:** Magnets (pieces attract/repel when moved close), Gravity Bench (a tilted board: cut pieces slide until they hit something, so cut order matters), Painted Wood (each piece must come from the right painted region; patterns as well as colour), Dull Blade (the blade dulls with cut length; plan short cuts or spend a turn sharpening), Inlay (cut a shape from one board and set it into a matching hole in another).
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 1.0.0 (130 levels, six new mechanics, boosters)
+## [Unreleased] — 1.1.0 (juice, Speed Cut, undo limit, living Home)
+
+### Added
+- **Board juice:** slow-motion solving moment (with a winding-down whoosh), combo heat (the guide warms with perfect cuts; sparks at 5+; colour-safe pips), a sawdust pile that builds along the board and is swept away on a 3-star solve.
+- **Close calls:** a stamped "ooh" moment for a boss plank at par or a timed solve with ≤ 3 s left.
+- **Wood haptics:** each species has its own cut/place vibration pattern (Web Vibration, or the Capacitor plugin if present).
+- **Battery saver** (Settings → Performance: Auto / On / Off): Auto turns on at ≤ 20% battery (not charging) or with Data Saver; trims effects, skips the flourish, pauses music (with a one-time note on Home).
+- **Reduce motion** setting (Match system / Reduce) for every animation, including the Home plank.
+- **Seasonal My Workshop:** the window shows winter snow, spring rain, summer sun or autumn leaves, plus a December garland, October pumpkins and a warmer evening lamp.
+- **Speed Cut** mode: 60 s of generated planks; the target shows for a second, then fades (no fade with relaxed timing); personal best.
+- **Undo limit:** 2 undos per attempt; more via a rewarded ad, 15 chips (no ads) or Restart. Zen, the editor and coached tutorial levels stay unlimited.
+- **Living Home plank:** a calm saw–split–heal loop you can saw yourself by dragging across it.
+- **Dev-only `?unlockall`** for testing (stripped from production builds).
+- **Load safety net:** a failed screen download shows "Couldn't load this screen" with Retry instead of a blank app.
+
+### Changed
+- The board stops rendering entirely while idle (was ~240 frames/s on an idle level).
+- Settings and the interactive Home plank load on demand: main bundle 96.2 kB gzip (was 97.5 kB in 1.0).
+
+### Fixed (two independent reviews, each finding verified first)
+- Speed Cut: Skip during the slide no longer throws away a plank; 2-undo limit; the reveal starts after the board is drawn; relaxed runs can finish; one announcement per plank.
+- "Close call · 0% waste" fired on most levels (a correct solve always wastes exactly the spare wood) — removed.
+- Undo sheet: never blanks the app if its code fails to load; chips always offered; no extra undo granted after Restart; safe initial focus; accessible name matches the visible "Undo · 2".
+
+## 1.0.0 (130 levels, six new mechanics, boosters)
 
 ### Added
 - **Seven new chapters (61–130):** Custom Orders (story jobs from four recurring customers, work-order slips before/after), The Lathe (round stock, fixed saw, Turn/Cut), Mirror Shop (every cut happens twice), Night Shift (plan from memory under one lamp), Conveyor Line (cut moving boards; one stroke across belt boards = one cut), Warped Wood (boards spring when released; no hand-turning), Dovetail Dojo (dovetail sockets and tails; grand finale "The Joiner's Gate").

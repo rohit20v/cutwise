@@ -19,6 +19,7 @@ export function Offer({
   payLabel = `Use ${price} wood chips`,
   disabled,
   focusOnMount,
+  onBusy,
   onGranted,
 }: {
   placement: Parameters<typeof watchFor>[0];
@@ -28,6 +29,8 @@ export function Offer({
   /** Another action is running (e.g. the wheel is spinning). */
   disabled?: boolean;
   focusOnMount?: boolean;
+  /** Told when an ad starts and finishes playing, so the host can hold its other actions meanwhile. */
+  onBusy?: (busy: boolean) => void;
   onGranted: (via: 'ad' | 'chips') => void;
 }) {
   const { meta } = useProgress();
@@ -54,9 +57,11 @@ export function Offer({
   const watch = async () => {
     audio.play('button');
     setBusy(true);
+    onBusy?.(true);
     say('');
     const outcome = await watchFor(placement);
     setBusy(false);
+    onBusy?.(false);
     if (outcome === 'rewarded') onGranted('ad');
     else say(outcome === 'dismissed' ? 'The ad was closed early, so nothing was added.' : 'No ad is available right now.');
   };

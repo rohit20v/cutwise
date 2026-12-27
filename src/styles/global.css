@@ -1274,6 +1274,14 @@ h1[tabindex='-1']:focus {
     transition-duration: 1ms !important;
   }
 }
+/* Settings → Motion → Reduce (App sets data-motion on <html>): same as the system setting. */
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}
 
 @media (min-height: 860px) {
   .toolbar__btn {
@@ -1456,4 +1464,46 @@ h1[tabindex='-1']:focus {
   display: block;
   font-size: 12.5px;
   color: var(--text-2);
+}
+
+/* ------------------------------------------------------------------ load failure + battery-saver note */
+.chunk-error {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--sp-3);
+  min-height: 100%;
+  padding: var(--sp-6, 24px);
+  text-align: center;
+}
+.chunk-error h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.chunk-error p {
+  margin: 0;
+  color: var(--text-2);
+}
+.chunk-error__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.saver-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.saver-note button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--sp-2);
+  color: var(--text);
+  text-decoration: underline;
 }

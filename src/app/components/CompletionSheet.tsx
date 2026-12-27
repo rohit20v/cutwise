@@ -6,7 +6,7 @@ import type { Rewards } from '../../game/meta/meta';
 import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
-import { closeCalls } from './closeCall';
+import { closeCalls, type CloseCall } from './closeCall';
 import { bossChapter } from '../../game/levels/levelIndex';
 import { opensWorkshop, RANK_TITLES, unlocksBetween, type TrackId } from '../../game/meta/rank';
 import { haptics } from '../../game/platform/haptics';
@@ -53,9 +53,9 @@ interface Moment {
   tryWorkshop?: boolean;
 }
 
-function momentsOf(rw: Rewards | null, close: string[]): Moment[] {
+function momentsOf(rw: Rewards | null, close: CloseCall[]): Moment[] {
   const out: Moment[] = [];
-  if (close.length) out.push({ kind: 'close', title: `Close call · ${close[0]}`, detail: close.length > 1 ? close.slice(1).join(' · ') : 'Not a scrap to spare', badge: 'stamp' });
+  if (close.length) out.push({ kind: 'close', title: `Close call · ${close[0].label}`, detail: close.length > 1 ? close.slice(1).map((c) => c.label).join(' · ') : close[0].detail, badge: 'stamp' });
   if (!rw) return out;
   if (rw.chapter) out.push({ kind: 'chapter', title: `Chapter ${rw.chapter.number} complete`, detail: `${rw.chapter.title} · +${rw.chapter.bonus} bonus chips`, badge: 'trophy' });
   if (rw.rankUp) {

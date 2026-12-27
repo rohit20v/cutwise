@@ -124,3 +124,24 @@ test('snowfall is a single paused-able CSS animation and stops under reduced mot
   expect(await page.locator('.dc-snowfall').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
   await ctx.close();
 });
+
+const snowDay = async (page: Page, settings: object) => {
+  await page.clock.setFixedTime(new Date('2027-01-05T12:00:00'));
+  await open(page, { ...(save(CH, 12000, { 'first-cut': '2026-01-02' }) as object), settings }, CH_SEEN);
+  await expect(page.locator('.dc-scene')).toBeAttached();
+  return page.locator('.dc-snowfall').evaluate((e) => getComputedStyle(e).animationName);
+};
+
+test('snowfall pauses under battery saver', async ({ page }) => {
+  expect(await snowDay(page, { batterySaver: 'on' })).toBe('none');
+  await expect(page.locator('.dc-scene.dc-saver')).toBeAttached();
+});
+
+test('snowfall stops under the in-app Reduce motion setting', async ({ page }) => {
+  expect(await snowDay(page, { motion: 'reduce' })).toBe('none');
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
+});
+
+test('snowfall runs when neither is on', async ({ page }) => {
+  expect(await snowDay(page, {})).not.toBe('none');
+});

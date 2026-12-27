@@ -12,7 +12,7 @@ let low = false;
 let mode: BatterySaver = 'auto';
 let deviceLow = false;
 
-export const LOW_BATTERY = 0.2;
+const LOW_BATTERY = 0.2;
 
 export const lowPower = (): boolean => low;
 

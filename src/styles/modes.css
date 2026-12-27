@@ -188,6 +188,11 @@
   background: var(--bg-3);
 }
 
+.modes-skip:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
 /* Time's up: a fixed scrim like the sheets, scrollable when zoomed in */
 .modes-over {
   position: fixed;

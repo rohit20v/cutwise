@@ -53,3 +53,31 @@ test('a closing sheet plays an exit, then unmounts and returns focus to the open
   await expect(dialog).toHaveCount(0);
   await expect(pause).toBeFocused();
 });
+
+test('Settings → Motion → Reduce persists, sets data-motion and stills the hero plank', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect.poll(() => page.locator('.hp__stage').getAttribute('data-mode'), { timeout: 8000 }).toBe('idle'); // live chunk took over
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const group = page.getByRole('radiogroup', { name: 'Motion' });
+  await expect(group.getByRole('radio', { name: /^Match system/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('html')).not.toHaveAttribute('data-motion', /.*/);
+  await group.getByRole('radio', { name: /^Reduce/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
+  await page.keyboard.press('Home');
+  await expect(group.getByRole('radio', { name: /^Match system/ })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(group.getByRole('radio', { name: /^Reduce/ })).toBeFocused();
+
+  await countViewTransitions(page);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
+  await expect(page.locator('.hp__stage')).toHaveAttribute('data-mode', 'off', { timeout: 8000 });
+  expect(await page.locator('.hp__a').evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+  // Route changes skip the view transition too.
+  await page.getByRole('button', { name: 'Levels' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Levels', level: 1 })).toBeVisible();
+  expect(await transitions(page)).toBe(0);
+  expect(errors).toEqual([]);
+});

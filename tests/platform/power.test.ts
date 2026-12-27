@@ -105,15 +105,20 @@ describe('wood haptics', () => {
 });
 
 describe('close calls', () => {
-  const r = (o: Partial<LevelResult>) => ({ cuts: 3, parCuts: 3, wasteArea: 1, ...o }) as LevelResult;
-  it('triggers: zero waste, ≤ 3 s left, boss at par', () => {
-    expect(closeCalls(r({}), false)).toEqual([]);
-    expect(closeCalls(r({ wasteArea: 0 }), false)).toEqual(['0% waste']);
-    expect(closeCalls(r({}), false, 2.4)).toEqual(['3 s left']);
-    expect(closeCalls(r({}), false, 3.5)).toEqual([]);
-    expect(closeCalls(r({}), false, 0)).toEqual([]);
-    expect(closeCalls(r({}), true)).toEqual(['Boss at par']);
-    expect(closeCalls(r({ cuts: 2 }), true)).toEqual([]);
-    expect(closeCalls(r({ wasteArea: 0 }), true, 1)).toHaveLength(3);
+  const r = (o: Partial<LevelResult>) => ({ cuts: 3, parCuts: 3, wasteArea: 0, ...o }) as LevelResult;
+  const labels = (...a: Parameters<typeof closeCalls>) => closeCalls(...a).map((c) => c.label);
+  it('triggers: ≤ 3 s left, boss at par — never zero waste on its own', () => {
+    expect(labels(r({}), false)).toEqual([]);
+    expect(labels(r({}), false, 2.4)).toEqual(['3 s left']);
+    expect(labels(r({}), false, 3.5)).toEqual([]);
+    expect(labels(r({}), false, 0)).toEqual([]);
+    expect(labels(r({}), true)).toEqual(['Boss at par']);
+    expect(labels(r({ cuts: 2 }), true)).toEqual([]);
+    expect(labels(r({}), true, 1)).toHaveLength(2);
+  });
+  it('the detail line matches the reason', () => {
+    expect(closeCalls(r({}), false, 2)[0].detail).toBe('Beat the clock by a whisker');
+    expect(closeCalls(r({}), true)[0].detail).toBe('Not a cut to spare');
   });
 });
+

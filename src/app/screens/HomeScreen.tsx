@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lowPower, subscribePower } from '../../game/platform/power';
 import { levelInfo, levelLabel } from '../../game/levels/levelIndex';
 import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
@@ -16,6 +17,36 @@ interface HomeProps {
   onModes: () => void;
   onBonus: () => void;
   onEditor: () => void;
+}
+
+/** Told once per session, and only when Auto battery saver (not the player's own choice) silenced the music. */
+let saverNoted = false;
+
+function SaverNote() {
+  const { settings } = useProgress();
+  const saving = useSyncExternalStore(subscribePower, lowPower);
+  const [open, setOpen] = useState(false);
+  const muted = saving && settings.batterySaver === 'auto' && settings.sound && !settings.musicMuted && settings.musicVolume > 0;
+  useEffect(() => {
+    if (!muted || saverNoted) return;
+    saverNoted = true;
+    setOpen(true);
+    const t = window.setTimeout(() => setOpen(false), 10_000);
+    return () => window.clearTimeout(t);
+  }, [muted]);
+  // The live region is always present so the text is announced when it appears.
+  return (
+    <div role="status" aria-live="polite" className="saver-note">
+      {open && muted && (
+        <>
+          <span>Battery saver is on: music paused</span>
+          <button type="button" aria-label="Dismiss battery saver note" onClick={() => setOpen(false)}>
+            Dismiss
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 const tap = (fn: () => void) => () => {
@@ -59,6 +90,7 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
         {titleId && nameplate && <div className="home__nameplate">{nameplate}</div>}
         <div className="home__tagline">Cut smart. Waste less.</div>
         <HeroPlank />
+        <SaverNote />
       </div>
 
       <div className="home__actions">

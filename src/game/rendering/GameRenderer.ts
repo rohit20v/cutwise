@@ -3,7 +3,7 @@ import './pixiSetup';
  * PixiJS renderer for the workbench. Reads engine state every frame (no React involvement),
  * owns layout (uniform board scaling — geometry is never distorted) and coordinate mapping.
  */
-import { Application, Container, Graphics, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, Ticker, UPDATE_PRIORITY } from 'pixi.js';
 import { getColorSafe, SAFE, subscribeColorSafe } from '../a11y/colorSafe';
 import type { GameEngine } from '../engine/GameEngine';
 import type { EngineEvent } from '../engine/GameState';
@@ -34,14 +34,12 @@ const SWIPE_PX = 70;
 /** Perfect-solve flourish: total length, slow-motion length (real seconds) and peak extra board zoom. */
 const FLOURISH_SECONDS = 0.6;
 const FLOURISH_ZOOM = 0.035;
+/** The ticker stops after this long without a picture change, and restarts on `invalidate()`, input or engine changes. */
+const IDLE_STOP_SECONDS = 0.6;
 /** DOM event fired on the canvas for every perfect cut (client coordinates of the kerf midpoint). */
 export const PERFECT_EVENT = 'cutwise:perfect';
-/** DOM event fired on the canvas when the solving moment slows down (audio can pitch the saw down for `ms`). */
+/** DOM event fired on the canvas when the solving moment slows down (the game screen plays the slow-motion sound). */
 export const SLOWMO_EVENT = 'cutwise:slowmo';
-export interface SlowmoDetail {
-  scale: number;
-  ms: number;
-}
 export interface PerfectDetail {
   x: number;
   y: number;
@@ -102,17 +100,36 @@ export class GameRenderer {
   private safe = getColorSafe();
   private destroyed = false;
   private initialized = false;
-  // Render-on-demand bookkeeping.
+  // Render-on-demand bookkeeping. The ticker itself sleeps when nothing changes (see `wake`).
   private needsRender = true;
   private sinceRender = 0;
+  private idleFor = 0;
+  /** Page hidden (GameCanvas): stay asleep whatever happens. */
+  private paused = false;
+  private unsubEngine: (() => void) | null = null;
   private hintCache: [Point, Point][] = [];
   private hintVersion = -1;
   private hintStepSeen = -1;
   private ovKey = { on: false, x: 0, y: 0, cx: 0, cy: 0, R: 0 };
-  /** Set by the input controller. */
-  pointer: Point | null = null;
-  dragging: string | null = null;
+  private pointerAt: Point | null = null;
+  private draggingWhat: string | null = null;
   reducedMotion = false;
+
+  /** Set by the input controller (live saw guide); wakes the ticker. */
+  get pointer(): Point | null {
+    return this.pointerAt;
+  }
+  set pointer(p: Point | null) {
+    this.pointerAt = p;
+    this.wake();
+  }
+  get dragging(): string | null {
+    return this.draggingWhat;
+  }
+  set dragging(d: string | null) {
+    this.draggingWhat = d;
+    this.wake();
+  }
 
   async init(host: HTMLElement) {
     await this.app.init({
@@ -130,6 +147,9 @@ export class GameRenderer {
     }
     this.initialized = true;
     host.appendChild(this.app.canvas);
+    // Input is handled by PointerController on the DOM: Pixi's own event system (and the system-ticker
+    // listener it adds, which would keep a rAF loop running) is not needed.
+    this.app.renderer.events?.setTargetElement(null as unknown as HTMLElement); // null detaches (typed too narrowly)
     this.app.canvas.style.touchAction = 'none';
     this.app.canvas.style.display = 'block';
     this.root.addChild(this.bg, this.pile.layer, this.mech.under, this.targetG, this.shadowLayer, this.pieceLayer, this.mech.over, this.boost.layer, this.overlay, this.effects.layer, this.effectsMask);
@@ -151,6 +171,29 @@ export class GameRenderer {
     c.addEventListener('pointermove', this.onSwipeMove, { passive: true });
     c.addEventListener('pointerup', this.onSwipeEnd, { passive: true });
     c.addEventListener('pointercancel', this.onSwipeEnd, { passive: true });
+    // Any pointer activity on the board (drags, the night lamp's hover) may change the picture.
+    c.addEventListener('pointerdown', this.wake, { passive: true });
+    c.addEventListener('pointermove', this.wake, { passive: true });
+    this.wake();
+  }
+
+  /**
+   * Restart the (sleeping) ticker. The renderer is on demand: tick() renders only when something
+   * changed, and stops the ticker after IDLE_STOP_SECONDS without a change, so an idle board costs no frames.
+   * Everything that can change the picture calls this: invalidate(), engine changes, pointer input, animations.
+   */
+  private wake = () => {
+    this.idleFor = 0;
+    if (!this.initialized || this.destroyed || this.paused) return;
+    Ticker.system.start();
+    if (!this.app.ticker.started) this.app.ticker.start();
+  };
+
+  /** Stop all per-frame work until the next `wake()`. */
+  private sleep() {
+    this.app.ticker.stop();
+    // Only Pixi's scheduler (texture GC) is left on the shared system ticker; nothing needs it while the board is still.
+    Ticker.system.stop();
   }
 
   private onSwipeDown = (ev: PointerEvent) => {
@@ -170,7 +213,7 @@ export class GameRenderer {
   private startSweep() {
     this.sweepIn = 0;
     this.pile.sweep(this.reducedMotion);
-    this.needsRender = true;
+    this.invalidate();
   }
 
   /** Debug/test hook: number of sawdust mounds on the board. */
@@ -193,7 +236,7 @@ export class GameRenderer {
     this.ovKey.on = false;
     this.mech.setAccent(on ? SAFE.accent : this.theme.accent);
     if (this.engine) this.drawTarget(this.engine.level.target, this.engine.solved);
-    this.needsRender = true;
+    this.invalidate();
   }
 
   get canvas(): HTMLCanvasElement {
@@ -202,6 +245,7 @@ export class GameRenderer {
 
   attach(engine: GameEngine) {
     this.unsub?.();
+    this.unsubEngine?.();
     this.engine = engine;
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
@@ -212,7 +256,7 @@ export class GameRenderer {
     this.syncedVersion = -1;
     this.hintVersion = -1;
     this.ovKey.on = false;
-    this.needsRender = true;
+    this.invalidate();
     const eq = equipped();
     // A non-default bench mat wins over the theme's surface and grid; target and accent colours always come from the theme.
     this.theme = boardTheme();
@@ -230,6 +274,8 @@ export class GameRenderer {
     this.targetG.mask = null;
     this.mech.attach(engine, this.safe ? SAFE.accent : this.theme.accent);
     this.unsub = engine.onEvent((e) => this.onEngineEvent(e));
+    // Every engine change (selection, tool, previews, history) may change the picture.
+    this.unsubEngine = engine.subscribe(this.wake);
   }
 
   /** Ghost look for replay engines: slightly desaturated, translucent wood. */
@@ -243,12 +289,12 @@ export class GameRenderer {
   /** Laser Guide booster: highlight one exact cut (board coordinates); null clears it. */
   showLaser(seg: readonly [Point, Point] | null): void {
     this.boost.showLaser(seg);
-    this.needsRender = true;
+    this.invalidate();
   }
   /** X-Ray booster: outline where the solution's pieces sit (board coordinates); null clears it. */
   showXray(polys: readonly Polygon[] | null): void {
     this.boost.showXray(polys, this.reducedMotion);
-    this.needsRender = true;
+    this.invalidate();
   }
   /** Perfect solve: short slow-motion sawdust burst and board zoom (skipped under reduced motion by the caller). */
   flourish(): void {
@@ -265,18 +311,20 @@ export class GameRenderer {
       }
       this.effects.flourishBurst(cx, cy, Math.sqrt(area(t)) / 2);
     }
+    this.wake();
   }
 
   /** Memory modes: fade the target outline to `alpha` (1 = normal). The solve flash still shows it fully. */
   setTargetAlpha(alpha: number): void {
     this.targetAlpha = Math.min(1, Math.max(0, alpha));
     if (this.solveFlash === 0) this.targetG.alpha = this.targetAlpha;
-    this.needsRender = true;
+    this.invalidate();
   }
 
   /** Request a render on the next tick (for anything that changes the picture outside tick). */
   invalidate() {
     this.needsRender = true;
+    this.wake();
   }
 
   /** Night levels: the lamp follows the pointer (the controller also reports hover). */
@@ -286,10 +334,11 @@ export class GameRenderer {
 
   moveLamp(p: Point) {
     this.mech.moveLamp(p);
+    this.wake();
   }
 
   private onEngineEvent(e: EngineEvent) {
-    this.needsRender = true;
+    this.invalidate();
     this.mech.onEvent(e);
     if (e.type === 'cut') {
       const [a, b] = e.chords[0] ?? [
@@ -316,7 +365,7 @@ export class GameRenderer {
             mx += (ca[0] + cb[0]) / 2 / e.chords.length;
             total += Math.hypot(cb[0] - ca[0], cb[1] - ca[1]);
           }
-          this.pile.add(mx, total, this.dustColors());
+          this.pile.add(mx, total, this.effects.dustColors);
         }
       }
       for (const [ca, cb] of e.chords) {
@@ -332,7 +381,7 @@ export class GameRenderer {
       this.drawTarget(this.engine!.level.target, true);
       if (!this.reducedMotion && !lowPower()) {
         this.slowmo = Math.max(this.slowmo, SLOWMO_SECONDS);
-        if (!this.engine!.ghost) this.canvas.dispatchEvent(new CustomEvent<SlowmoDetail>(SLOWMO_EVENT, { bubbles: true, detail: { scale: SLOWMO_SCALE, ms: SLOWMO_SECONDS * 1000 } }));
+        if (!this.engine!.ghost) this.canvas.dispatchEvent(new Event(SLOWMO_EVENT, { bubbles: true }));
       }
       if (this.engine!.result?.stars === 3 && !this.engine!.ghost && this.pile.size) this.sweepIn = SWEEP_DELAY_SECONDS;
       for (const t of this.engine!.level.target) {
@@ -365,7 +414,7 @@ export class GameRenderer {
     this.root.position.set(this.offset[0], this.offset[1]);
     this.drawBoard();
     this.ovKey.on = false; // handle size depends on scale
-    this.needsRender = true;
+    this.invalidate();
   }
 
   /** Client (CSS px) → board units. */
@@ -441,6 +490,8 @@ export class GameRenderer {
         this.views.delete(id);
       }
     }
+    // A piece cut again mid-spring is gone: drop its animation, or it would keep the board rendering forever.
+    for (const id of this.splitAnims.keys()) if (!ids.has(id)) this.splitAnims.delete(id);
     engine.rawPieces.forEach((p, i) => {
       let v = this.views.get(p.id);
       if (!v) {
@@ -608,25 +659,31 @@ export class GameRenderer {
       this.sinceRender = 0;
       this.app.render();
     }
+    // Sleep once the picture has been still for a while. Kept awake: a running conveyor (the belt is
+    // advanced from outside, without engine events) and combo heat, whose cool-down is timed here.
+    this.idleFor = dirty ? 0 : this.idleFor + realDt;
+    const busy = (!!e.level.conveyor && !e.solved) || (this.effects.heated && !e.ghost);
+    if (this.idleFor > IDLE_STOP_SECONDS && !busy) this.sleep();
+  }
+
+  /** Debug/test hook: is the ticker running (false while the board is idle)? */
+  get awake(): boolean {
+    return this.initialized && this.app.ticker.started;
   }
 
   pause() {
-    if (this.initialized) this.app.ticker.stop();
+    this.paused = true;
+    if (this.initialized) this.sleep();
   }
 
   resume() {
-    if (this.initialized) {
-      this.needsRender = true;
-      this.app.ticker.start();
-    }
-  }
-
-  private dustColors(): readonly number[] {
-    return this.effects.dustColors;
+    this.paused = false;
+    this.invalidate();
   }
 
   emitDust(p: Point, n: number) {
     this.effects.emitDust(p[0], p[1], n, 0.6);
+    this.wake();
   }
 
   /** For automated tests: board→client mapping of a plank-frame point on a piece. */
@@ -637,13 +694,18 @@ export class GameRenderer {
   destroy() {
     this.destroyed = true;
     this.unsub?.();
+    this.unsubEngine?.();
     this.unsubSafe?.();
+    // Leave Pixi's shared system ticker as we found it (other Pixi users, e.g. a later board).
+    Ticker.system.start();
     if (this.initialized) {
       const c = this.app.canvas;
       c.removeEventListener('pointerdown', this.onSwipeDown);
       c.removeEventListener('pointermove', this.onSwipeMove);
       c.removeEventListener('pointerup', this.onSwipeEnd);
       c.removeEventListener('pointercancel', this.onSwipeEnd);
+      c.removeEventListener('pointerdown', this.wake);
+      c.removeEventListener('pointermove', this.wake);
     }
     for (const v of this.views.values()) v.destroy();
     this.views.clear();

@@ -84,6 +84,8 @@ export interface Settings {
   musicTrack: 'sawdust' | 'dusk';
   /** Battery saver: Auto follows the device (low battery / data saver). */
   batterySaver: 'auto' | 'on' | 'off';
+  /** Motion: follow the system "reduce motion" setting, or always reduce. */
+  motion: 'system' | 'reduce';
 }
 
 export interface ProgressData {
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
   musicMuted: false,
   musicTrack: 'sawdust',
   batterySaver: 'auto',
+  motion: 'system',
 };
 
 const KEY = 'cutwise.progress.v1';
@@ -120,6 +123,7 @@ export function emptyLevelProgress(): LevelProgress {
 
 const MAX_PAYLOAD = 256 * 1024;
 const BATTERY_SAVER: readonly Settings['batterySaver'][] = ['auto', 'on', 'off'];
+const MOTION: readonly Settings['motion'][] = ['system', 'reduce'];
 const MUSIC_TRACKS: readonly Settings['musicTrack'][] = ['sawdust', 'dusk'];
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -162,6 +166,8 @@ function sanitizeSettings(v: unknown): Settings {
   s.musicTrack = MUSIC_TRACKS.find((x) => x === t) ?? d.musicTrack;
   const bs = own(v, 'batterySaver');
   s.batterySaver = BATTERY_SAVER.find((x) => x === bs) ?? d.batterySaver;
+  const mo = own(v, 'motion');
+  s.motion = MOTION.find((x) => x === mo) ?? d.motion;
   return s;
 }
 

@@ -1,4 +1,5 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState, useSyncExternalStore } from 'react';
+import { lowPower, subscribePower } from '../../../game/platform/power';
 import { prefersReducedMotion } from '../../../hooks/motion';
 import type { MetaState } from '../../../game/meta/state';
 import { ART, SCENE_H, SCENE_W, SeasonProps, WindowBase, WindowGarland, WindowSeason } from './decorArt';
@@ -10,11 +11,11 @@ type Mark = 'on' | 'off' | 'new';
 /** At most this many pieces play the settle at once; the rest just appear. */
 const MAX_ANIMATED = 6;
 
-const Scene = memo(function Scene({ marks, label, t, paused }: { marks: Readonly<Record<string, Mark>>; label: string; t: SceneTime; paused: boolean }) {
+const Scene = memo(function Scene({ marks, label, t, paused, saver }: { marks: Readonly<Record<string, Mark>>; label: string; t: SceneTime; paused: boolean; saver: boolean }) {
   let n = 0;
   return (
     <svg
-      className={`dc-scene dc-${t.season}${t.evening ? ' dc-night' : ''}${paused ? ' dc-paused' : ''}`}
+      className={`dc-scene dc-${t.season}${t.evening ? ' dc-night' : ''}${paused ? ' dc-paused' : ''}${saver ? ' dc-saver' : ''}`}
       data-season={t.season}
       viewBox={`0 0 ${SCENE_W} ${SCENE_H}`} role="img"
       aria-label={label}
@@ -51,6 +52,7 @@ export function MyWorkshop({ meta }: { meta: MetaState }) {
   });
 
   const [t] = useState(() => sceneTime(new Date()));
+  const saver = useSyncExternalStore(subscribePower, lowPower);
   const [paused, setPaused] = useState(() => document.hidden);
   useEffect(() => {
     const on = () => setPaused(document.hidden);
@@ -81,7 +83,7 @@ export function MyWorkshop({ meta }: { meta: MetaState }) {
           {earned.length} of {total} pieces
         </p>
       </div>
-      <Scene marks={marks} label={label} t={t} paused={paused} />
+      <Scene marks={marks} label={label} t={t} paused={paused} saver={saver} />
       <ul className="dc-list">
         {DECOR.map((d) => (
           <li key={d.id} className={have.has(d.id) ? 'is-on' : 'is-off'}>
