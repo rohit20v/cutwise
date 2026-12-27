@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import { CHAPTERS } from '../src/game/levels/levelTypes';
 import { snap } from './shots';
 
 /** Chapters, boss planks and the milestone moments on the completion sheet. */
@@ -73,14 +74,14 @@ async function solveHouse(page: Page) {
   });
 }
 
-test('level select: six chapters of ten, each with a boss tile marked by icon and text', async ({ page, errors }) => {
+test('level select: thirteen chapters of ten, each with a boss tile marked by icon and text', async ({ page, errors }) => {
   void errors;
   await seedBossNext(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'All levels' }).click();
   await expect(page.getByRole('heading', { name: 'Levels', level: 1 })).toBeVisible();
 
-  for (const name of ['Apprentice Bench', 'Joiner’s Row', 'Craftsman’s Loft', 'Master’s Hall', 'The Tool Wall', 'Timber Yard']) {
+  for (const { title: name } of CHAPTERS) {
     await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
   }
   const first = page.getByRole('region', { name: 'Apprentice Bench' });
@@ -89,7 +90,7 @@ test('level select: six chapters of ten, each with a boss tile marked by icon an
   await expect(first).toContainText('27/30 stars');
 
   const bosses = page.getByRole('button', { name: /, boss plank/ });
-  await expect(bosses).toHaveCount(6);
+  await expect(bosses).toHaveCount(CHAPTERS.length);
   await expect(page.getByRole('button', { name: 'Level 10, Chimney Cottage, boss plank' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /^Level 20, Mitre Frame, boss plank, locked/ })).toBeDisabled();
   await expect(bosses.first()).toContainText('Boss plank'); // visible text, not colour alone
@@ -144,7 +145,7 @@ test('first boss clear: chapter complete, rank up and 7-streak fold into one she
   await solveHouse(page);
   const again = page.getByRole('dialog', { name: 'Level complete' });
   await expect(again).toBeVisible();
-  await expect(again.getByRole('list', { name: 'Milestones' })).toHaveCount(0);
+  await expect(again.getByText(/Chapter \d+ complete/)).toHaveCount(0);
   const after = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).meta, KEY);
   expect(after.chapters).toEqual(['apprentice']);
   expect(after.chips - before).toBe(3);
@@ -182,5 +183,5 @@ test('players who cleared the boss before chapters existed get no chapter moment
   await solveHouse(page);
   const dialog = page.getByRole('dialog', { name: 'Level complete' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('list', { name: 'Milestones' })).toHaveCount(0);
+  await expect(dialog.getByText(/Chapter \d+ complete/)).toHaveCount(0);
 });

@@ -129,7 +129,7 @@ test('titles: locked ones say how to earn them; the equipped one is the nameplat
   await expect(page.getByRole('status').filter({ hasText: /^Nameplate: Night Owl$/ })).toBeVisible();
   await snap(page, `titles-picker-${test.info().project.name}.png`);
 
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.locator('.home__nameplate')).toHaveText('Night Owl');
   await snap(page, `titles-home-${test.info().project.name}.png`);
 
