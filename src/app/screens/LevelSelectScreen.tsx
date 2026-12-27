@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { DEV_UNLOCK_ALL } from '../../dev';
 import { audio } from '../../game/audio/AudioManager';
 import { rankForXp, type TrackId } from '../../game/meta/rank';
 import { bossChapter, chapters, CAMPAIGN_INFO, LOG_INFO, levelIndex, levelInfo, WORKSHOP_INFO, workshopUnlocked } from '../../game/levels/levelIndex';
@@ -26,7 +27,7 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
   /** `label` is "12" (campaign) or "L3" (round logs); shown zero-padded for campaign levels. */
   const renderTile = (l: LevelInfo, label: string) => {
     const lp = progress.level(l.id);
-    const unlocked = workshopUnlocked(l.id, rank, completed) ?? progress.isUnlocked(l.id);
+    const unlocked = DEV_UNLOCK_ALL || (workshopUnlocked(l.id, rank, completed) ?? progress.isUnlocked(l.id));
     const needsRank = !unlocked && l.rank > rank ? l.rank : 0;
     const boss = bossChapter(l.id);
     const stamped = data.meta.stamps.includes(l.id);

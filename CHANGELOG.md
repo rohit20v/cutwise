@@ -10,6 +10,8 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Friend ghosts:** share a replay code ("beat my Gatehouse in 4 cuts") and race the friend's ghost; serverless — the replay data travels in the link.
 - **Blueprint scanner:** photograph a simple shape (cookie cutter, logo) and turn it into a level (on-device edge tracing → polygon → solvability check).
 - **Speedrun clips:** auto-record the last solve as a short GIF/video with a CUTWISE watermark for social sharing.
+- **Pass-and-play duel:** two players alternate cuts on one board on the same phone; whoever makes the last correct cut wins. Offline.
+- **Future chapter mechanics:** Magnets (pieces attract/repel when moved close), Gravity Bench (a tilted board: cut pieces slide until they hit something, so cut order matters), Painted Wood (each piece must come from the right painted region; patterns as well as colour), Dull Blade (the blade dulls with cut length; plan short cuts or spend a turn sharpening), Inlay (cut a shape from one board and set it into a matching hole in another).
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
 ## [Unreleased] — 1.0.0 (130 levels, six new mechanics, boosters)

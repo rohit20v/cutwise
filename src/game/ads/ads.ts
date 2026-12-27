@@ -8,7 +8,7 @@ export type BannerSlot = 'bottom' | 'side';
  * (each `showRewarded` call resolves for its own request), and providers may map placements to
  * separate ad units for reporting.
  */
-export type RewardPlacement = 'hint' | 'unlock' | 'booster' | 'second-chance' | 'crate' | 'streak' | 'wheel' | 'happy-hour';
+export type RewardPlacement = 'hint' | 'unlock' | 'booster' | 'second-chance' | 'crate' | 'streak' | 'wheel' | 'happy-hour' | 'undo';
 export type RewardOutcome = 'rewarded' | 'dismissed' | 'unavailable';
 
 export interface AdProvider {

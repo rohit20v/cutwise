@@ -3,6 +3,7 @@
  * so it can later move to IndexedDB, Capacitor Preferences or a server without touching
  * game code.
  */
+import { DEV_UNLOCK_ALL } from '../../dev';
 import type { LevelResult } from '../engine/scoring';
 import { ALL_INFO, CAMPAIGN_INFO, LOG_INFO, workshopUnlocked } from '../levels/levelIndex';
 import { rankForXp, workshopTiers } from '../meta/rank';
@@ -268,7 +269,7 @@ export class ProgressManager {
   }
 
   isUnlocked(id: string): boolean {
-    if (this.level(id).completed) return true;
+    if (DEV_UNLOCK_ALL || this.level(id).completed) return true;
     const workshop = workshopUnlocked(id, rankForXp(this.meta.xp), (l) => this.level(l).completed);
     if (workshop !== undefined) return workshop;
     const i = CAMPAIGN_INFO.findIndex((l) => l.id === id);
