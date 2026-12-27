@@ -94,6 +94,7 @@ export class PointerController {
     audio.unlock();
     if (this.engine.solved) return;
     const p = this.pos(e);
+    this.renderer.moveLamp(p);
     this.pointers.set(e.pointerId, p);
     try {
       this.el.setPointerCapture(e.pointerId);
@@ -133,6 +134,7 @@ export class PointerController {
         this.engine.setCutPreview({ a: p, b: p, locked: [], path: pts });
       }
       this.renderer.pointer = p;
+      audio.setMaterial(hitTestPieces(this.engine.pieces, p)?.material ?? this.engine.level.plank.material);
       audio.sawStart();
       return;
     }
@@ -181,12 +183,17 @@ export class PointerController {
       moved: false,
       startClient: [e.clientX, e.clientY],
     };
+    audio.setMaterial(hit.material);
     audio.play('pickup');
   };
 
   private onMove = (e: PointerEvent) => {
-    if (!this.pointers.has(e.pointerId)) return;
+    const pressed = this.pointers.has(e.pointerId);
+    // Night levels: the lamp also follows a hovering mouse or pen.
+    if (!pressed && !this.renderer.night) return;
     const p = this.pos(e);
+    this.renderer.moveLamp(p);
+    if (!pressed) return;
     this.pointers.set(e.pointerId, p);
     const g = this.gesture;
 

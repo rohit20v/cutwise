@@ -1,4 +1,6 @@
 import { renderCard, type CardInfo } from './card';
+import { progress } from '../progression/ProgressManager';
+import { equippedTitleName } from '../meta/titles';
 import { shareFileName, shareText } from './layout';
 
 export type ShareOutcome = 'shared' | 'downloaded' | 'cancelled' | 'failed';
@@ -18,7 +20,7 @@ function download(blob: Blob, name: string) {
 /** Renders the result card and offers it through the native share sheet, or downloads it. */
 export async function shareResult(info: CardInfo): Promise<ShareOutcome> {
   try {
-    const blob = await renderCard(info);
+    const blob = await renderCard({ ...info, title: equippedTitleName(progress.meta) });
     const name = shareFileName(info.label);
     const file = new File([blob], name, { type: 'image/png' });
     const r = info.result;

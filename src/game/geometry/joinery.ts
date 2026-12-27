@@ -10,26 +10,33 @@ import type { Point, Polygon } from './types';
 export type NotchFailure = 'no-edge' | 'edge-too-short' | 'sliver' | 'invalid-geometry' | 'area-mismatch';
 
 export type NotchResult =
-  | { ok: true; remainder: Polygon[]; offcuts: Polygon[]; square: Polygon }
+  | { ok: true; remainder: Polygon[]; offcuts: Polygon[]; notch: Polygon }
   | { ok: false; reason: NotchFailure };
 
 export interface NotchOptions {
-  /** Side of the square notch (units). */
+  /** Notch mouth width and depth (units). */
   size?: number;
   /** The notch start snaps to multiples of this along the edge (units). */
   grid?: number;
   /** How far from an edge the tap may land (units). */
   radius?: number;
   minArea?: number;
+  /**
+   * Dovetail: the notch widens by this much on each side at its bottom (a trapezoid, wider at depth).
+   * The mouth then stays at least one grid step (and the flare) clear of the edge's ends. 0 = square.
+   */
+  flare?: number;
 }
 
 /**
- * The edge-aligned square notch for a tap at `p`: on the nearest edge (within `radius`), its
- * start snapped to the grid along the edge and kept within the edge, reaching inwards.
+ * The edge-aligned notch for a tap at `p`: on the nearest edge (within `radius`), its start snapped
+ * to the grid along the edge and kept within the edge, reaching inwards. Square, or a dovetail
+ * trapezoid when `flare` > 0. Corners in order: mouth start, mouth end, bottom end, bottom start.
  */
-export function notchSquare(poly: Polygon, p: Point, opts: NotchOptions = {}): Polygon | NotchFailure {
+export function notchShape(poly: Polygon, p: Point, opts: NotchOptions = {}): Polygon | NotchFailure {
   const size = opts.size ?? 0.5;
   const grid = opts.grid ?? 0.5;
+  const flare = opts.flare ?? 0;
   let best = -1;
   let bestD = opts.radius ?? 0.25;
   for (let i = 0; i < poly.length; i++) {
@@ -43,11 +50,14 @@ export function notchSquare(poly: Polygon, p: Point, opts: NotchOptions = {}): P
   const a = poly[best];
   const b = poly[(best + 1) % poly.length];
   const len = dist(a, b);
-  if (len < size - 1e-9) return 'edge-too-short';
+  // Mouth start range along the edge: anywhere for a square; grid-aligned and clear of the ends for a dovetail.
+  const lo = flare > 0 ? Math.ceil(flare / grid - 1e-9) * grid : 0;
+  const hi = flare > 0 ? Math.floor((len - size - flare) / grid + 1e-9) * grid : len - size;
+  if (hi < lo - 1e-9) return 'edge-too-short';
   const ux = (b[0] - a[0]) / len;
   const uy = (b[1] - a[1]) / len;
   const along = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy;
-  const s = Math.min(len - size, Math.max(0, Math.round((along - size / 2) / grid) * grid));
+  const s = Math.min(hi, Math.max(lo, Math.round((along - size / 2) / grid) * grid));
   // Inward normal: the side of the edge's midpoint that lies inside the polygon.
   const mid: Point = [a[0] + ux * len * 0.5, a[1] + uy * len * 0.5];
   const inside = pointInPolygon([mid[0] - uy * 1e-4, mid[1] + ux * 1e-4], poly);
@@ -55,23 +65,28 @@ export function notchSquare(poly: Polygon, p: Point, opts: NotchOptions = {}): P
   const ny = inside ? ux : -ux;
   const e0: Point = [a[0] + ux * s, a[1] + uy * s];
   const e1: Point = [e0[0] + ux * size, e0[1] + uy * size];
-  return [e0, e1, [e1[0] + nx * size, e1[1] + ny * size], [e0[0] + nx * size, e0[1] + ny * size]];
+  return [
+    e0,
+    e1,
+    [e1[0] + nx * size + ux * flare, e1[1] + ny * size + uy * flare],
+    [e0[0] + nx * size - ux * flare, e0[1] + ny * size - uy * flare],
+  ];
 }
 
 const outers = (rs: Region[]): Polygon[] => rs.map((r) => normalizeOrientation(r.outer)).filter((q) => q.length >= 3);
 
-/** Chisels a square notch out of `poly` at the edge nearest `p`. The removed wood is returned as offcuts. */
+/** Chisels a notch (square or dovetail) out of `poly` at the edge nearest `p`. The removed wood is returned as offcuts. */
 export function chiselNotch(poly: Polygon, p: Point, opts: NotchOptions = {}): NotchResult {
-  const square = notchSquare(poly, p, opts);
-  if (typeof square === 'string') return { ok: false, reason: square };
+  const notch = notchShape(poly, p, opts);
+  if (typeof notch === 'string') return { ok: false, reason: notch };
   let remainder: Polygon[];
   let offcuts: Polygon[];
   try {
-    const rest = difference(toPC(poly), toPC(square));
-    // The square sits on the boundary, so the remainder cannot have holes; guard anyway.
+    const rest = difference(toPC(poly), toPC(notch));
+    // The notch sits on the boundary, so the remainder cannot have holes; guard anyway.
     if (rest.some((r) => r.holes.length)) return { ok: false, reason: 'invalid-geometry' };
     remainder = outers(rest);
-    offcuts = outers(intersect(toPC(poly), toPC(square)));
+    offcuts = outers(intersect(toPC(poly), toPC(notch)));
   } catch (e) {
     if (e instanceof BooleanOpError) return { ok: false, reason: 'invalid-geometry' };
     throw e;
@@ -81,7 +96,7 @@ export function chiselNotch(poly: Polygon, p: Point, opts: NotchOptions = {}): N
   if ([...remainder, ...offcuts].some((q) => area(q) < minArea)) return { ok: false, reason: 'sliver' };
   const total = [...remainder, ...offcuts].reduce((s, q) => s + area(q), 0);
   if (Math.abs(total - area(poly)) > 1e-6 * Math.max(1, area(poly))) return { ok: false, reason: 'area-mismatch' };
-  return { ok: true, remainder, offcuts, square };
+  return { ok: true, remainder, offcuts, notch };
 }
 
 /** Total length along which the boundaries of `a` and `b` coincide (edges collinear and overlapping). */

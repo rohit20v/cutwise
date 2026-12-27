@@ -32,6 +32,9 @@ function play(l: LevelDef, steps = l.solution): GameEngine {
     else if (s.type === 'jigsaw') e.tryJigsaw(s.path);
     else if (s.type === 'chisel') e.tryChisel(s.at, SOLUTION_TAP_RADIUS);
     else if (s.type === 'glue') e.tryGlue(hitTestPieces(e.pieces, s.a)!.id, hitTestPieces(e.pieces, s.b)!.id);
+    else if (s.type === 'turn') for (let i = 0; i < (s.times ?? 1); i++) e.turnLathe();
+    else if (s.type === 'lathe-cut') e.cutOnLathe();
+    else if (s.type === 'wait') e.tick(s.seconds);
     else {
       const p = findPieceByPlankPoint(e.pieces, s.pick)!;
       e.commitTransform(p.id, placeByAnchor(s.rotate ?? 0, s.anchor, s.to, s.flip), 0, { snapRotation: false });

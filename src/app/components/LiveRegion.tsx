@@ -4,9 +4,27 @@ import { loadJson, saveJson } from '../../game/util/sanitize';
 /** Visually hidden polite live region. Re-announces identical text by alternating a trailing NBSP. */
 export function LiveRegion({ message }: { message: { id: number; text: string } | null }) {
   return (
-    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="live-region">
+    // data-keep-active: useDialog leaves it un-inert, so announcements made from inside a sheet are still spoken.
+    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="live-region" data-keep-active>
       {message ? message.text + (message.id % 2 ? '' : '\u00a0') : ''}
     </div>
+  );
+}
+
+/**
+ * A polite status region that exists empty and is filled just after mount: screen readers ignore a
+ * `role="status"` that arrives with its content already inside. Use it for text that appears with a card.
+ */
+export function Say({ text }: { text: string }) {
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => setSaid(text), 80);
+    return () => window.clearTimeout(t);
+  }, [text]);
+  return (
+    <p className="sr-only" role="status">
+      {said}
+    </p>
   );
 }
 

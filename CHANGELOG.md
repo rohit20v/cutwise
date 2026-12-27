@@ -7,9 +7,36 @@ All notable changes to CUTWISE. Format loosely follows [Keep a Changelog](https:
 - **Native haptics on mobile builds.** The abstraction is already in place (`src/game/platform/haptics.ts`): it auto-detects Capacitor's Haptics plugin at runtime and otherwise falls back to the Web Vibration API. To enable later: `npm i @capacitor/haptics && npx cap sync`. No code changes needed beyond that; consider tuning the impact styles per event (cut = medium, snap/fit = light, solve = success notification) once tested on real devices.
 - **Native file sharing:** add `@capacitor/share` + `@capacitor/filesystem` so the result card shares as an image inside the iOS/Android apps (the web share sheet handles it in browsers; native WebViews fall back to a download).
 - **Sharing custom levels** (the client-side level editor ships in 0.5): share a level as a link/code and play friends' levels. Encoding can be serverless (level data in the URL); browsing/rating community levels would need a backend (Hono) later.
+- **Friend ghosts:** share a replay code ("beat my Gatehouse in 4 cuts") and race the friend's ghost; serverless — the replay data travels in the link.
+- **Blueprint scanner:** photograph a simple shape (cookie cutter, logo) and turn it into a level (on-device edge tracing → polygon → solvability check).
+- **Speedrun clips:** auto-record the last solve as a short GIF/video with a CUTWISE watermark for social sharing.
 - **iOS home-screen icon:** add a 180×180 PNG `apple-touch-icon` (iOS ignores the SVG).
 
-## [Unreleased] — 0.9.0 (tools in the campaign, 60 levels)
+## [Unreleased] — 1.0.0 (130 levels, six new mechanics, boosters)
+
+### Added
+- **Seven new chapters (61–130):** Custom Orders (story jobs from four recurring customers, work-order slips before/after), The Lathe (round stock, fixed saw, Turn/Cut), Mirror Shop (every cut happens twice), Night Shift (plan from memory under one lamp), Conveyor Line (cut moving boards; one stroke across belt boards = one cut), Warped Wood (boards spring when released; no hand-turning), Dovetail Dojo (dovetail sockets and tails; grand finale "The Joiner's Gate").
+- **Boosters (opt-in "watch to get", chips when no ad provider):** in-level Boost (a random booster useful right now — Laser Guide, X-Ray, Par Shield, Golden Saw — applied at once, once per attempt), Second Chance (+15 s in timed modes), Lucky Crate after campaign solves (odds shown), Streak Keeper.
+- **Bonus screen:** Wheel and Happy Hour (3 charges → reward, then a 1-hour cooldown, unlimited cycles), booster stash. Each ad request carries its placement; optional per-placement ad units for reporting.
+- **Master Craftsman stamps:** a hidden 4th goal per level (only goals the level's own solution can meet), revealed after the first clear. **Titles** to equip, shown on Home and the share card.
+- **My Workshop:** a static SVG workshop that fills with furniture as chapters, achievements and ranks are earned.
+- **Zen mode** (endless, calm, adaptive) and **Weekly Boss Plank** (same plank for everyone each ISO week, local Hall of Fame).
+- **Perfect-solve flourish**, Laser Guide and X-Ray overlays (colour-safe and reduced-motion variants).
+- **Sound of the wood** (each species saws and lands differently) and an **On beat** rhythm bonus (+1 chip per on-beat cut, up to 3).
+
+### Changed
+- **Level data loads lazily:** a small generated index (`npm run levels:index`) stays in the main chunk; geometry/solutions load right after first paint. Main bundle 97.5 kB gzip (was 107 kB at 60 levels).
+- Golden Saw / Happy Hour multiply a level's own chips, not chapter bonuses or stamp rewards (×3 cap).
+
+### Fixed (from two independent reviews, each finding verified before fixing)
+- Conveyor: tapping a belt board no longer takes it off the belt unrecorded (replays matched live play again); cut piece ids no longer depend on stack order.
+- Warped Wood: equal halves spring the same way whichever direction you saw.
+- Lathe: cuts through rim vertices stay exact after 45°/60°/120° turns; "Saw along hint" works on the lathe.
+- Par Shield and Laser are only offered where they work; Streak Keeper can't charge twice after a replay; the belt pauses under every sheet; Restart resets belt controls; the stamp timer starts after the work order.
+- Level tiles no longer overflow with stamp + medal; Laser pulse stops after ~2 s; announcements work inside dialogs; live regions fill after mount; brass icons meet 3:1 in light themes; mechanic controls wrap at 320 px.
+- Tapping a level before level data arrives shows "Loading levels…" and retries on failure.
+
+## 0.9.0 (tools in the campaign, 60 levels)
 
 ### Added
 - **Chapter 5 · The Tool Wall (41–50):** one coached level each for the jigsaw, chisel and glue, then levels that combine them; boss "The Gatehouse".

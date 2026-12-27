@@ -4,6 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { clampNum, isRecord, loadJson, saveJson } from '../util/sanitize';
+import { applyClear, validWeekId, type WeekId, type WeekRecord } from './weekly';
 
 export const MODES_KEY = 'cutwise.modes.v1';
 export const BOARD_SIZE = 3;
@@ -19,7 +20,16 @@ export interface ModesData {
   commissions: { done: number; nextSeed: number; board: OrderSeed[] };
   timeAttackBest: number;
   rushBest: { solved: number; streak: number };
+  /** Zen: planks finished in total and the current (adaptive) difficulty. */
+  zen: { made: number; level: number };
+  /** Weekly Boss Plank records, newest week first (at most WEEKS_KEPT). */
+  weekly: WeekRecord[];
 }
+
+export const ZEN_MIN = 1;
+export const ZEN_MAX = 6;
+export const ZEN_START = 2;
+export const WEEKS_KEPT = 104;
 
 const floorInt = (v: unknown, lo: number, hi: number, fallback: number) => Math.floor(clampNum(v, lo, hi, fallback));
 
@@ -34,7 +44,7 @@ function fillBoard(board: OrderSeed[], done: number, nextSeed: number): { board:
 
 export function defaultModes(): ModesData {
   const { board, nextSeed } = fillBoard([], 0, 1);
-  return { relaxed: false, commissions: { done: 0, nextSeed, board }, timeAttackBest: 0, rushBest: { solved: 0, streak: 0 } };
+  return { relaxed: false, commissions: { done: 0, nextSeed, board }, timeAttackBest: 0, rushBest: { solved: 0, streak: 0 }, zen: { made: 0, level: ZEN_START }, weekly: [] };
 }
 
 export function sanitizeModes(raw: unknown): ModesData {
@@ -54,12 +64,33 @@ export function sanitizeModes(raw: unknown): ModesData {
       board.push({ seed: floorInt(e.seed, 0, 0xffffffff, 0), difficulty: diff });
     }
   }
+  const z = isRecord(r.zen) ? r.zen : {};
+  const weekly: WeekRecord[] = [];
+  if (Array.isArray(r.weekly)) {
+    const seen = new Set<number>();
+    for (const w of r.weekly.slice(0, 400)) {
+      if (!isRecord(w)) continue;
+      const week = typeof w.week === 'number' ? w.week : 0;
+      if (!validWeekId(week) || seen.has(week)) continue;
+      seen.add(week);
+      weekly.push({
+        week,
+        stars: floorInt(w.stars, 0, 3, 0) as WeekRecord['stars'],
+        cuts: floorInt(w.cuts, 0, 99, 0),
+        score: floorInt(w.score, 0, 5000, 0),
+        paid: floorInt(w.paid, 0, 3, 0),
+      });
+    }
+    weekly.sort((a, b) => b.week - a.week);
+  }
   const filled = fillBoard(board, done, floorInt(c.nextSeed, 1, 0xfffffff0, 1 + done + BOARD_SIZE));
   return {
     relaxed: r.relaxed === true,
     commissions: { done, ...filled },
     timeAttackBest: floorInt(r.timeAttackBest, 0, 9999, 0),
     rushBest: { solved: floorInt(rb.solved, 0, 9999, 0), streak: floorInt(rb.streak, 0, 9999, 0) },
+    zen: { made: floorInt(z.made, 0, 1e6, 0), level: Math.round(clampNum(z.level, ZEN_MIN, ZEN_MAX, ZEN_START) * 2) / 2 },
+    weekly: weekly.slice(0, WEEKS_KEPT),
   };
 }
 
@@ -79,6 +110,19 @@ class ModesStore {
     this.data = sanitizeModes(fn(this.data));
     saveJson(MODES_KEY, this.data); // storage unavailable: records live in memory
     for (const l of this.listeners) l();
+  }
+
+  /** One more zen plank finished; the difficulty it leaves behind. */
+  zenSolved(level: number) {
+    this.update((d) => ({ ...d, zen: { made: d.zen.made + 1, level } }));
+  }
+
+  /** Records a weekly boss plank clear; returns the chips due and whether it beat the week's best. */
+  weeklyCleared(week: WeekId, r: { stars: 1 | 2 | 3; cuts: number; score: number }) {
+    const prev = this.data.weekly.find((w) => w.week === week);
+    const out = applyClear(prev, week, r);
+    this.update((d) => ({ ...d, weekly: [out.record, ...d.weekly.filter((w) => w.week !== week)] }));
+    return { chips: out.chips, newBest: out.newBest, previous: prev };
   }
 
   /** Replaces a completed order and advances difficulty. */

@@ -117,7 +117,7 @@ test('Home and the tab flag newly unlocked Workshop Rules until it is opened', a
   await tab(page, /Workshop Rules/).click();
   await tab(page, /^Campaign/).click();
   await expect(tab(page, /Workshop Rules/)).not.toContainText('New');
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.getByRole('button', { name: /All levels/ })).not.toContainText('New');
 
   // Coming back from a level lands on the remembered track, so the tab itself says "New".

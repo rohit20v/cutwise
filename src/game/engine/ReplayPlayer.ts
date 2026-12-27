@@ -25,19 +25,24 @@ export interface ReplayOptions {
 
 /** Turn the level's authored solution into replay steps. */
 export function stepsFromSolution(level: LevelDef): ReplayStep[] {
-  return level.solution.map((s): ReplayStep => {
+  return level.solution.flatMap((s): ReplayStep[] => {
     switch (s.type) {
       case 'cut':
-        return { type: 'cut', a: s.from, b: s.to };
+        return [{ type: 'cut', a: s.from, b: s.to }];
       case 'chisel':
-        return { type: 'chisel', at: s.at, radius: SOLUTION_TAP_RADIUS };
+        return [{ type: 'chisel', at: s.at, radius: SOLUTION_TAP_RADIUS }];
       case 'glue':
-        return { type: 'glue-at', a: s.a, b: s.b };
+        return [{ type: 'glue-at', a: s.a, b: s.b }];
+      case 'turn':
+        return Array.from({ length: s.times ?? 1 }, () => ({ type: 'turn' }) as const);
       default:
-        return s;
+        return [s];
     }
   });
 }
+
+/** Belt waits replay this many times faster than real time. */
+const WAIT_SPEED = 3;
 
 const ease = (k: number) => 1 - (1 - k) ** 3;
 
@@ -54,6 +59,8 @@ interface Active {
   lengths?: number[];
   // glue only
   glue?: [string, string];
+  // wait only: belt seconds already run
+  waited?: number;
 }
 
 export class ReplayPlayer {
@@ -68,6 +75,7 @@ export class ReplayPlayer {
   private readonly placeDur: number;
   private readonly pause: number;
   private readonly linger: number;
+  private readonly reducedMotion: boolean;
 
   private readonly steps: readonly ReplayStep[];
   private lingering = false;
@@ -77,6 +85,7 @@ export class ReplayPlayer {
     this.engine = new GameEngine(level);
     this.engine.ghost = true;
     const rm = !!opts.reducedMotion;
+    this.reducedMotion = rm;
     this.cutDur = rm ? 0.05 : 0.55;
     this.placeDur = rm ? 0.05 : 0.5;
     this.pause = rm ? 0.12 : 0.35;
@@ -171,6 +180,16 @@ export class ReplayPlayer {
       this.active = { step, t: 0, dur: this.cutDur * 0.5 };
       return true;
     }
+    if (step.type === 'turn' || step.type === 'lathe-cut') {
+      if (!e.level.lathe) return false;
+      e.setTool('saw');
+      this.active = { step, t: 0, dur: step.type === 'turn' ? this.placeDur * 0.6 : this.cutDur };
+      return true;
+    }
+    if (step.type === 'wait') {
+      this.active = { step, t: 0, dur: this.reducedMotion ? 0.05 : step.seconds / WAIT_SPEED, waited: 0 };
+      return true;
+    }
     if (step.type === 'glue' || step.type === 'glue-at') {
       const ids: [string, string] | null =
         step.type === 'glue'
@@ -220,7 +239,22 @@ export class ReplayPlayer {
       e.ghostPointer = a.step.at;
       return;
     }
-    if (a.step.type === 'glue' || a.step.type === 'glue-at') return;
+    if (a.step.type === 'lathe-cut') {
+      const [p0, p1] = e.level.lathe!.saw[0];
+      const k2 = ease(k);
+      const at: Point = [p0[0] + (p1[0] - p0[0]) * k2, p0[1] + (p1[1] - p0[1]) * k2];
+      this.pointer = at;
+      e.ghostPointer = at;
+      e.cutPreview = { a: p0, b: at, locked: [] };
+      return;
+    }
+    if (a.step.type === 'wait') {
+      const target = a.step.seconds * k;
+      e.tick(target - a.waited!);
+      a.waited = target;
+      return;
+    }
+    if (a.step.type === 'glue' || a.step.type === 'glue-at' || a.step.type === 'turn') return;
     const piece = e.getPiece(a.pieceId!);
     if (!piece) return;
     e.setPreview(piece.id, this.interp(piece.shape, a.from!, a.to!, ease(k)));
@@ -237,6 +271,13 @@ export class ReplayPlayer {
       e.tryJigsaw(a.step.path, a.step.extension);
     } else if (a.step.type === 'chisel') {
       e.tryChisel(a.step.at, a.step.radius);
+    } else if (a.step.type === 'turn') {
+      e.turnLathe();
+    } else if (a.step.type === 'lathe-cut') {
+      e.cutPreview = null;
+      e.cutOnLathe();
+    } else if (a.step.type === 'wait') {
+      e.tick(a.step.seconds - (a.waited ?? 0));
     } else if (a.glue) {
       e.tryGlue(a.glue[0], a.glue[1]);
     } else {

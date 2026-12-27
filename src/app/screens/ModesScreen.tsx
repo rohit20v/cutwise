@@ -2,11 +2,15 @@ import { useMemo } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { CONSTRAINT_TEXT, makeOrder, type Order } from '../../game/modes/commissions';
 import { modesStore, useModes } from '../../game/modes/store';
+import { CLEAR_CHIPS, daysLeft, THREE_STAR_CHIPS, weekLabel, weekOf } from '../../game/modes/weekly';
+import { ZEN_CHIPS } from '../../game/modes/zen';
 import type { Nav } from '../App';
 import { plural } from '../format';
 import { DifficultyMeter, IconButton, Silhouette, Switch, TopBar } from '../components/Common';
 import { Icon } from '../components/Icon';
 import { startCommission } from '../components/modes/commissionSession';
+import { startWeekly, stars } from '../components/modes/weeklySession';
+import { startZen } from '../components/modes/zenSession';
 import { RUSH_BONUS_MS, RUSH_MS, startTimed, TIME_ATTACK_MS, type TimedKind } from '../components/modes/timedRun';
 import '../../styles/modes.css';
 
@@ -42,6 +46,10 @@ function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
 export function ModesScreen({ nav }: { nav: Nav }) {
   const data = useModes();
   const orders = useMemo(() => data.commissions.board.map(makeOrder), [data.commissions.board]);
+  const week = useMemo(() => weekOf(new Date()), []);
+  const left = daysLeft(week, new Date());
+  const mine = data.weekly.find((w) => w.week === week.id);
+  const past = data.weekly.filter((w) => w.week !== week.id && w.stars > 0);
   const tap = (fn: () => void) => () => {
     audio.unlock();
     audio.play('button');
@@ -66,8 +74,59 @@ export function ModesScreen({ nav }: { nav: Nav }) {
 
   return (
     <main className="screen modes">
-      <TopBar left={<IconButton icon="back" label="Back" onClick={nav.home} />} title={<h1>Commissions</h1>} />
+      <TopBar left={<IconButton icon="back" label="Back" onClick={nav.home} />} title={<h1>Modes</h1>} />
       <div className="modes__scroll">
+        <section aria-labelledby="weekly-h">
+          <div className="modes__head">
+            <h2 id="weekly-h">This week</h2>
+            <span className="modes__sub tabular">
+              {weekLabel(week.id)} · ends in {left} {left === 1 ? 'day' : 'days'}
+            </span>
+          </div>
+          <ul className="orders">
+            <li>
+              <button type="button" className="order order--boss" onClick={tap(() => startWeekly(nav))}>
+                <span className="order__icon" aria-hidden="true">
+                  <Icon name="trophy" size={24} />
+                </span>
+                <span className="order__body">
+                  <span className="order__line order__line--title">Weekly boss plank</span>
+                  <span className="order__meta">One brutal plank, the same for everyone. Four cuts, nothing wasted.</span>
+                  <span className="order__best tabular">
+                    {mine && mine.stars > 0 ? (
+                      <>
+                        <span aria-hidden="true">Best {stars(mine.stars)}</span>
+                        <span className="sr-only">Best {mine.stars} stars</span> · {plural(mine.cuts, 'cut')}
+                      </>
+                    ) : (
+                      `Not cleared yet · ${CLEAR_CHIPS} chips, ${THREE_STAR_CHIPS} more for three stars`
+                    )}
+                  </span>
+                </span>
+                <Icon name="back" className="order__go" />
+              </button>
+            </li>
+          </ul>
+          <h3 className="modes__sub-h">Hall of fame</h3>
+          {past.length ? (
+            <ol className="hall">
+              {past.slice(0, 12).map((w) => (
+                <li key={w.week} className="hall__row tabular">
+                  <span>
+                    {weekLabel(w.week)} <span className="hall__year">{Math.floor(w.week / 100)}</span>
+                  </span>
+                  <span>
+                    <span aria-hidden="true" className="hall__stars">{stars(w.stars)}</span>
+                    <span className="sr-only">{w.stars} stars</span> · {plural(w.cuts, 'cut')}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="modes__note">Weeks you clear are kept here.</p>
+          )}
+        </section>
+
         <section aria-labelledby="board-h">
           <div className="modes__head">
             <h2 id="board-h">Order board</h2>
@@ -109,6 +168,29 @@ export function ModesScreen({ nav }: { nav: Nav }) {
             </div>
             <Switch label="Relaxed timing" checked={data.relaxed} onChange={(v) => modesStore.update((d) => ({ ...d, relaxed: v }))} />
           </div>
+        </section>
+
+        <section aria-labelledby="zen-h">
+          <div className="modes__head">
+            <h2 id="zen-h">Unwind</h2>
+          </div>
+          <ul className="orders">
+            <li>
+              <button type="button" className="order" onClick={tap(() => startZen(nav))}>
+                <span className="order__icon" aria-hidden="true">
+                  <Icon name="music" size={24} />
+                </span>
+                <span className="order__body">
+                  <span className="order__line order__line--title">Zen</span>
+                  <span className="order__meta">Endless planks. No clock, no par, no boosters. Ambient music.</span>
+                  <span className="order__best tabular">
+                    {data.zen.made ? `${data.zen.made} ${data.zen.made === 1 ? 'plank' : 'planks'} finished` : 'No planks finished yet'} · {ZEN_CHIPS} chips a plank
+                  </span>
+                </span>
+                <Icon name="back" className="order__go" />
+              </button>
+            </li>
+          </ul>
         </section>
       </div>
     </main>

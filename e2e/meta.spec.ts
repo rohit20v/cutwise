@@ -77,9 +77,9 @@ test('insufficient chips and locked ranks explain themselves and escape cancels 
 test('tabs are keyboard navigable and every panel renders', async ({ page }) => {
   await seed(page);
   await openWorkshop(page);
-  const tab = (name: string) => page.getByRole('tab', { name });
+  const tab = (name: string, exact = false) => page.getByRole('tab', { name, exact });
 
-  await tab('Shop').focus();
+  await tab('Shop', true).focus();
   await page.keyboard.press('ArrowRight');
   await expect(tab('Library')).toBeFocused();
   await expect(tab('Library')).toHaveAttribute('aria-selected', 'true');
@@ -95,9 +95,13 @@ test('tabs are keyboard navigable and every panel renders', async ({ page }) => 
   await expect(page.getByRole('tabpanel')).toContainText('Rank 3');
 
   await page.keyboard.press('ArrowRight');
-  await expect(tab('Shop')).toBeFocused();
+  await expect(tab('My Workshop')).toBeFocused();
+  await expect(page.getByRole('tabpanel')).toContainText('pieces');
+
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Shop', true)).toBeFocused();
   await page.keyboard.press('End');
-  await expect(tab('Rank')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('My Workshop')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
-  await expect(tab('Shop')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Shop', true)).toHaveAttribute('aria-selected', 'true');
 });

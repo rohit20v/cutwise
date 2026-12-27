@@ -59,7 +59,8 @@ Every level has an authored difficulty from 1 to 10 (halves allowed). It rises o
 eases off for the Tea Break, then climbs to 10 at level 40. `tests/levels/levels.test.ts` enforces
 this curve and checks that every level is solved at par by its authored solution.
 Chapters and difficulty are defined in `src/game/levels/levelTypes.ts`, and the order in
-`src/game/levels/levelRegistry.ts`.
+`src/game/levels/levelRegistry.ts`. The registry loads lazily; main-chunk code reads the generated
+`levelIndex.gen.ts` instead. After adding or renaming a level run `npm run levels:index` (a test fails if it is stale).
 
 ## Modes, workshop and editor
 
@@ -101,7 +102,7 @@ src/
     geometry/              polygon, area, intersections, splitting, boolean, transforms, validation,
                            polyline and joinery (curved and joined cuts)
     input/                 PointerController (unified mouse/touch/pen input)
-    levels/                levelTypes (chapters, difficulty), levelRegistry, logShapes (24-gon logs),
+    levels/                levelTypes (chapters, difficulty), levelIndex (+ generated .gen: light, synchronous), levelRegistry (full data, lazy via loadLevels), logShapes (24-gon logs),
                            levels/{basics,geometry,efficiency,advanced,breather,craftsman,master,logs,workshop}.ts
     meta/                  rank (workshop XP and titles), rewards (chips and XP), achievements,
                            catalog and shop (cosmetics), library (species cards), state, meta

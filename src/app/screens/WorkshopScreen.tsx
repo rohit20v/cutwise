@@ -3,6 +3,7 @@ import { useProgress } from '../../hooks/useStores';
 import '../../styles/workshop.css';
 import type { Nav } from '../App';
 import { AchievementsTab } from '../components/workshop/AchievementsTab';
+import { MyWorkshop } from '../components/workshop/MyWorkshop';
 import { LibraryTab } from '../components/workshop/LibraryTab';
 import { RankTab } from '../components/workshop/RankTab';
 import { ShopTab } from '../components/workshop/ShopTab';
@@ -15,6 +16,7 @@ const TABS = [
   { id: 'library', label: 'Library' },
   { id: 'achievements', label: 'Achievements' },
   { id: 'rank', label: 'Rank' },
+  { id: 'mine', label: 'My Workshop' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -71,6 +73,7 @@ export function WorkshopScreen({ nav }: { nav: Nav }) {
         {tab === 'library' && <LibraryTab meta={meta} />}
         {tab === 'achievements' && <AchievementsTab meta={meta} />}
         {tab === 'rank' && <RankTab meta={meta} />}
+        {tab === 'mine' && <MyWorkshop meta={meta} />}
       </div>
       <LiveRegion message={message} />
     </main>

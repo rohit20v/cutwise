@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { StoryCard } from './StoryCard';
 import { audio } from '../../game/audio/AudioManager';
+import type { Attempt, BoostSummary } from '../../game/boosters/attempt';
 import type { Rewards } from '../../game/meta/meta';
 import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
@@ -10,6 +12,10 @@ import { useDialog } from '../../hooks/useDialog';
 import { prefersReducedMotion } from '../../hooks/motion';
 import { Icon, type IconName } from './Icon';
 import { Medal } from './Medal';
+import { BoosterIcon } from './boosters/BoosterIcon';
+import { CrateCard } from './boosters/CrateCard';
+import { StreakKeeper } from './boosters/StreakKeeper';
+import '../../styles/boosters.css';
 import '../../styles/juice.css';
 
 export interface CompletionInfo {
@@ -18,6 +24,8 @@ export interface CompletionInfo {
   previousBest: number;
   /** Chips/XP/streak/achievements granted for this completion (meta). */
   rewards: Rewards | null;
+  /** Boosters that shaped this payout (Golden Saw, Par Shield). */
+  boost?: BoostSummary;
 }
 
 /** Choreography (ms after the sheet opens). */
@@ -30,9 +38,9 @@ const REWARDS_MS = 700;
 const MOMENT_GAP = 450;
 const ACHIEVEMENT_GAP = 700;
 
-/** A milestone folded into the sheet: chapter complete, rank up, streak record. */
+/** A milestone folded into the sheet: chapter complete, rank up, streak record, Master Craftsman stamp. */
 interface Moment {
-  kind: 'chapter' | 'rank' | 'streak';
+  kind: 'chapter' | 'rank' | 'streak' | 'stamp';
   title: string;
   detail: string;
   /** What the badge shows: an icon, or the new rank number. */
@@ -56,6 +64,7 @@ function momentsOf(rw: Rewards | null): Moment[] {
     });
   }
   if (rw.streakMilestone) out.push({ kind: 'streak', title: `${rw.streakMilestone} in a row`, detail: 'A new best streak of three-star clears', badge: 'flame' });
+  if (rw.stamp?.status === 'earned') out.push({ kind: 'stamp', title: `Stamp earned · ${rw.stamp.goal}`, detail: `Master Craftsman · +${rw.stamp.chips} chips`, badge: 'stamp' });
   return out;
 }
 
@@ -98,6 +107,7 @@ export function CompletionSheet({
   onWatchSolution,
   share,
   onTrack,
+  boosters,
 }: {
   level: LevelDef;
   levelLabel: string;
@@ -113,9 +123,12 @@ export function CompletionSheet({
   share?: ReactNode;
   /** Open Level select on a track. */
   onTrack?: (track: TrackId) => void;
+  /** Booster offers (Lucky crate, Streak Keeper). Omitted in sessions that opt out of boosters. */
+  boosters?: { attempt: Attempt; crate: boolean };
 }) {
   const r = info.result;
   const rw = info.rewards;
+  const boost = info.boost;
   const [reduced] = useState(prefersReducedMotion);
   const score = useCountUp(r.score, SCORE_AT, SCORE_MS, reduced);
   const chips = useCountUp(rw?.chips ?? 0, REWARDS_AT, REWARDS_MS, reduced);
@@ -179,6 +192,7 @@ export function CompletionSheet({
           <span className="sr-only">Level complete. </span>
           {headline}
         </h2>
+        {level.story && <StoryCard story={level.story} phase="thanks" />}
         <div className="complete__stars" role="img" aria-label={`${r.stars} of 3 stars`} style={{ '--star-at': `${STAR_AT}ms`, '--star-gap': `${STAR_GAP}ms` } as CSSProperties}>
           {[0, 1, 2].map((i) => (
             <Icon key={i} name="star" filled className={i < r.stars ? 'on' : ''} />
@@ -200,22 +214,40 @@ export function CompletionSheet({
         <p className="sr-only">Score {r.score}</p>
         {info.newBest && info.previousBest > 0 && <div className="complete__best">New best</div>}
 
-        {rw && (rw.chips > 0 || rw.xp > 0 || rw.streak >= 2) && (
+        {rw && (rw.chips > 0 || rw.xp > 0 || rw.streak >= 2 || boost?.golden || boost?.shield) && (
           <ul className="rewards" aria-label="Rewards">
             {rw.chips > 0 && (
               <li className="reward tabular">
                 <Icon name="chips" size={16} />
-                <span className="sr-only">+{rw.chips} chips</span>
-                <span aria-hidden="true">+{chips} chips</span>
+                <span className="sr-only">
+                  +{rw.chips} chips{rw.chipMult > 1 ? `, level chips multiplied by ${rw.chipMult}` : ''}
+                </span>
+                <span aria-hidden="true">+{chips} chips{rw.chipMult > 1 ? ` (level ×${rw.chipMult})` : ''}</span>
               </li>
             )}
-            {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP</li>}
+            {rw.xp > 0 && <li className="reward tabular">+{rw.xp} XP{boost?.golden ? ' ×2' : ''}</li>}
+            {boost?.golden && (
+              <li className="reward reward--gold" data-testid="golden-badge">
+                <BoosterIcon id="golden" size={16} /> Golden Saw
+              </li>
+            )}
+            {boost?.shield && (
+              <li className="reward" data-testid="shield-badge">
+                <BoosterIcon id="shield" size={16} /> Par Shield used
+                <span className="sr-only">{boost.shield === 'saved' ? '. It kept your three stars.' : '. It was not needed.'}</span>
+              </li>
+            )}
             {rw.streak >= 2 && (
               <li className="reward reward--streak tabular">
                 <Icon name="flame" size={16} /> {rw.streak} in a row
               </li>
             )}
           </ul>
+        )}
+        {rw?.stamp?.status === 'open' && (
+          <p className="complete__goal" data-testid="stamp-goal">
+            <Icon name="stamp" size={16} /> <span>Stamp goal: <strong>{rw.stamp.goal}</strong> — try it</span>
+          </p>
         )}
         {moments.length > 0 && (
           <>
@@ -279,6 +311,9 @@ export function CompletionSheet({
           </div>
         </div>
         <p className="score-explain">Score = 500 for a correct build + up to 300 for cuts at par + up to 200 for wood used{r.underPar ? ', + 150 under-par bonus' : ''}.</p>
+
+        {boosters && rw && rw.brokenStreak >= 3 && <StreakKeeper broken={rw.brokenStreak} attempt={boosters.attempt} />}
+        {boosters?.crate && <CrateCard attempt={boosters.attempt} />}
 
         {(onWatchReplay || onWatchSolution || share) && (
           <div className="sheet__row complete__extras">

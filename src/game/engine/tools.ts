@@ -1,6 +1,6 @@
 /**
  * Tools the player can hold. The game screen renders the tool switch from `availableTools`.
- * Workshop levels that need a tool unlock only at that tool's rank (levelRegistry).
+ * Workshop levels that need a tool unlock only at that tool's rank (levelIndex.gen).
  */
 import type { LevelDef } from '../levels/levelTypes';
 

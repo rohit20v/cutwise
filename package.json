@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "preview:lan": "npm run build && vite preview --host",
     "typecheck": "tsc -b",
+    "levels:index": "LEVEL_INDEX_WRITE=1 vitest run tests/levels/levelIndex.test.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

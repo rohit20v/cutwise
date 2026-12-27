@@ -1,5 +1,8 @@
 import { MAX_RANK, rankProgress, RANK_TITLES, unlocksAtRank } from '../../../game/meta/rank';
+import { equipTitle } from '../../../game/meta/meta';
 import type { MetaState } from '../../../game/meta/state';
+import { equippedTitleName, TITLES, titleUnlocked } from '../../../game/meta/titles';
+import { Icon } from '../Icon';
 
 export function RankTab({ meta }: { meta: MetaState }) {
   const p = rankProgress(meta.xp);
@@ -48,8 +51,43 @@ export function RankTab({ meta }: { meta: MetaState }) {
           <dt>Chips earned</dt>
           <dd className="tabular">{meta.earned}</dd>
         </div>
+        <div>
+          <dt>Stamps</dt>
+          <dd className="tabular">{meta.stamps.length}</dd>
+        </div>
       </dl>
       <p className="ws-note">Streak counts levels in a row cleared for the first time with 3 stars.</p>
+
+      <section className="ws-section" aria-labelledby="rank-title">
+        <h2 id="rank-title" className="ws-section__title">
+          Title
+        </h2>
+        <p className="ws-note" role="status">
+          {equippedTitleName(meta) ? `Nameplate: ${equippedTitleName(meta)}` : 'No title on your nameplate. Pick one you have earned.'}
+        </p>
+        <ul className="title-pick">
+          {[...TITLES].sort((a, b) => Number(titleUnlocked(meta, b.id)) - Number(titleUnlocked(meta, a.id))).map((t) => {
+            const open = titleUnlocked(meta, t.id);
+            const on = meta.title === t.id;
+            return (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  aria-pressed={open ? on : undefined}
+                  aria-disabled={open ? undefined : true}
+                  onClick={() => open && equipTitle(on ? '' : t.id)}
+                >
+                  <span>
+                    {t.name}
+                    <small>{open ? (on ? 'Equipped, tap to remove' : t.how) : `Locked: ${t.how}`}</small>
+                  </span>
+                  <Icon name={open ? (on ? 'check' : 'plus') : 'lock'} size={18} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       {upcoming.length > 0 && (
         <section className="ws-section" aria-labelledby="rank-next">

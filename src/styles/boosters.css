@@ -1,0 +1,435 @@
+/* Boosters, Lucky crate, Streak Keeper, Bonus screen. Theme tokens only: no raw colours, so all six themes stay AA. */
+
+/* ---- shared offer (watch an ad / pay chips) */
+.offer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.offer .ad-sheet__status {
+  margin: 0;
+}
+
+.offer:has(.ad-sheet__status:empty) .ad-sheet__status {
+  min-height: 0;
+}
+
+.modes-over__chance {
+  margin: var(--sp-4) 0 var(--sp-3);
+  text-align: left;
+}
+
+/* ---- HUD chips */
+.chip--gold {
+  border-color: var(--accent);
+}
+
+.chip--gold svg {
+  color: var(--accent-text);
+}
+
+.reward--gold {
+  border-color: var(--accent);
+}
+
+/* ---- toolbar: sixth button */
+.toolbar--boost {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+}
+
+.toolbar__btn--boost {
+  position: relative;
+}
+
+.toolbar__btn--boost .hint-badge {
+  right: calc(50% - 28px);
+}
+
+/* ---- boost sheet */
+.boost-flip {
+  position: relative;
+  width: 150px;
+  height: 190px;
+  margin: var(--sp-3) auto var(--sp-4);
+  perspective: 700px;
+}
+
+.boost-flip__face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  border-radius: var(--radius-l);
+  border: 2px solid var(--accent);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  animation: boost-flip 640ms var(--ease-out) both;
+}
+
+.boost-flip__face--front {
+  background: var(--bg);
+  color: var(--text);
+  text-align: center;
+  font-size: 16px;
+}
+
+.boost-flip__face--back {
+  background: repeating-linear-gradient(135deg, var(--accent-soft) 0 8px, transparent 8px 16px), var(--bg-3);
+  animation-name: boost-flip-back;
+}
+
+.boost-flip__icon {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.boost-flip__text {
+  text-align: center;
+}
+
+@keyframes boost-flip {
+  from {
+    transform: rotateY(180deg);
+  }
+}
+
+@keyframes boost-flip-back {
+  from {
+    transform: rotateY(0);
+  }
+  to {
+    transform: rotateY(-180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boost-flip__face,
+  .boost-flip__face--back {
+    animation: none;
+  }
+  .boost-flip__face--back {
+    display: none;
+  }
+}
+
+.stash-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.stash-pick__btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--ui-edge);
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+}
+
+.stash-pick__btn[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
+.stash-pick__text,
+.stash__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.stash-pick__text span,
+.stash__text span {
+  color: var(--text-2);
+}
+
+.stash-pick__count,
+.stash__count {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---- odds */
+.odds {
+  text-align: left;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--sp-1);
+}
+
+.odds__row {
+  display: grid;
+  grid-template-columns: 12px 44px 1fr;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.odds__pct {
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+}
+
+.odds__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--ui-edge);
+  background: var(--bg-3);
+}
+
+.odds__swatch--big {
+  background: var(--accent);
+}
+
+.odds__swatch--booster {
+  background: var(--oak);
+}
+
+.odds__swatch--rental {
+  background: var(--success);
+}
+
+/* ---- crate / streak keeper card on the completion sheet */
+.crate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+
+.crate__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.crate__title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.crate__title svg {
+  color: var(--accent-text);
+}
+
+.crate__text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.crate__open {
+  flex: none;
+  min-height: 44px;
+}
+
+/* ---- prize card (inline in the crate, inside the wheel dialog) */
+.prize {
+  text-align: center;
+}
+
+.prize__stage {
+  height: 132px;
+  margin-bottom: var(--sp-2);
+}
+
+.prize__art {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.prize__art .ws-preview {
+  width: 96px;
+  height: 96px;
+}
+
+.prize .prize__name {
+  margin: 2px 0 0;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---- Bonus screen */
+.bonus__scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  overflow-y: auto;
+  margin: var(--sp-3) calc(-1 * var(--sp-4)) 0;
+  padding: 0 var(--sp-4) var(--sp-5);
+}
+
+.bonus__chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-self: end;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bonus__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+.bonus__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.bonus__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.bonus__state {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bonus__state--on {
+  color: var(--accent-text);
+}
+
+.bonus__pips {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.bonus__pips i {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: 50%;
+  border: 2px solid var(--ui-edge);
+}
+
+.bonus__pips i.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ---- wheel */
+.wheel {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  margin: var(--sp-2) auto var(--sp-3);
+}
+
+.wheel__disc {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 3px solid var(--ui-edge);
+  box-sizing: border-box;
+}
+
+.wheel__disc--spin {
+  transition: transform 4200ms cubic-bezier(0.12, 0.7, 0.1, 1);
+}
+
+.wheel__pointer {
+  position: absolute;
+  z-index: 1;
+  top: -8px;
+  left: calc(50% - 10px);
+  width: 0;
+  height: 0;
+  border-left: 10px solid transparent;
+  border-right: 10px solid transparent;
+  border-top: 20px solid var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wheel__disc--spin {
+    transition: none;
+  }
+}
+
+/* ---- stash list */
+.stash {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stash__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 44px;
+  color: var(--text);
+}
+
+.stash__row--empty .stash__count {
+  color: var(--text-2);
+  font-weight: 500;
+}

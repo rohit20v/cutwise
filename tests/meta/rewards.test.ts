@@ -93,11 +93,13 @@ describe('rewards', () => {
       const base = emptyMeta(cleared);
       const plain = applyCompletion(base, ctx({ levelId: LEVELS[0].id }), D).rewards.chips; // a replay, for scale
       expect(plain).toBe(REPLAY_CHIPS);
-      const first = applyCompletion(base, ctx({ levelId: boss }), D);
+      // A hint keeps the boss's own stamp (No hints) out of the arithmetic.
+      const c = ctx({ levelId: boss, hintsUsed: 1 });
+      const first = applyCompletion(base, c, D);
       expect(first.rewards.chapter).toEqual({ id: 'apprentice', title: CHAPTERS[0].title, number: 1, bonus: CHAPTERS[0].bonus });
-      expect(first.rewards.chips).toBe(baseChips(ctx({ levelId: boss }), true) + streakBonus(1) + CHAPTERS[0].bonus);
+      expect(first.rewards.chips).toBe(baseChips(c, true) + streakBonus(1) + CHAPTERS[0].bonus);
       expect(first.meta.chapters).toEqual(['apprentice']);
-      const again = applyCompletion(first.meta, ctx({ levelId: boss }), D);
+      const again = applyCompletion(first.meta, c, D);
       expect(again.rewards.chapter).toBeNull();
       expect(again.rewards.chips).toBe(REPLAY_CHIPS);
       expect(again.meta.chapters).toEqual(['apprentice']);

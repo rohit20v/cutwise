@@ -138,7 +138,7 @@ test('level 1: cut, move onto target, score, and progress persists across reload
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Continue/ })).toContainText('Level 2');
   await page.getByRole('button', { name: 'All levels' }).click();
-  await expect(page.getByRole('button', { name: /^Level 1, First Cut, 3 stars$/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Level 1, First Cut, 3 stars(, Master Craftsman stamp earned)?$/ })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Level 2, Stack' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /^Level 3, Turn, locked$/ })).toBeDisabled();
 });

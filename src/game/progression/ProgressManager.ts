@@ -4,7 +4,7 @@
  * game code.
  */
 import type { LevelResult } from '../engine/scoring';
-import { ALL_LEVELS, LEVELS, LOG_LEVELS, workshopUnlocked } from '../levels/levelRegistry';
+import { ALL_INFO, CAMPAIGN_INFO, LOG_INFO, workshopUnlocked } from '../levels/levelIndex';
 import { rankForXp, workshopTiers } from '../meta/rank';
 import type { ToolId } from '../engine/tools';
 import { LOG_TRACK } from '../levels/levelTypes';
@@ -161,7 +161,7 @@ function sanitizeSettings(v: unknown): Settings {
 /** Validate untrusted parsed JSON into a well-formed ProgressData. Never throws. */
 export function sanitizeData(parsed: unknown): ProgressData {
   if (!isRecord(parsed) || own(parsed, 'version') !== 1) return emptyData();
-  const known = new Set(ALL_LEVELS.map((l) => l.id));
+  const known = new Set(ALL_INFO.map((l) => l.id));
   const levels: Record<string, LevelProgress> = Object.create(null);
   const rawLevels = own(parsed, 'levels');
   if (isRecord(rawLevels)) {
@@ -248,7 +248,7 @@ export class ProgressManager {
 
   /** Unlock tiers reached per side track: Round Logs (0 or 1) and Workshop Rules (by rank). */
   private trackTiers(): MetaState['seen'] {
-    return { logs: LOG_LEVELS.length > 0 && this.isUnlocked(LOG_LEVELS[0].id) ? 1 : 0, workshop: workshopTiers(rankForXp(this.meta.xp)) };
+    return { logs: LOG_INFO.length > 0 && this.isUnlocked(LOG_INFO[0].id) ? 1 : 0, workshop: workshopTiers(rankForXp(this.meta.xp)) };
   }
 
   /** Side tracks with unlocked content the player has not opened yet. */
@@ -271,22 +271,22 @@ export class ProgressManager {
     if (this.level(id).completed) return true;
     const workshop = workshopUnlocked(id, rankForXp(this.meta.xp), (l) => this.level(l).completed);
     if (workshop !== undefined) return workshop;
-    const i = LEVELS.findIndex((l) => l.id === id);
-    if (i >= 0) return i === 0 || this.level(LEVELS[i - 1].id).completed;
-    const j = LOG_LEVELS.findIndex((l) => l.id === id);
+    const i = CAMPAIGN_INFO.findIndex((l) => l.id === id);
+    if (i >= 0) return i === 0 || this.level(CAMPAIGN_INFO[i - 1].id).completed;
+    const j = LOG_INFO.findIndex((l) => l.id === id);
     if (j < 0) return false;
-    return j === 0 ? this.level(LOG_TRACK.unlockAfter).completed : this.level(LOG_LEVELS[j - 1].id).completed;
+    return j === 0 ? this.level(LOG_TRACK.unlockAfter).completed : this.level(LOG_INFO[j - 1].id).completed;
   }
 
   /** Total number of levels across all tracks (for stats). */
   get levelCount(): number {
-    return ALL_LEVELS.length;
+    return ALL_INFO.length;
   }
 
   /** First unlocked level that isn't completed, or the last level. */
   nextPlayable(): string {
-    for (const l of LEVELS) if (this.isUnlocked(l.id) && !this.level(l.id).completed) return l.id;
-    return LEVELS[LEVELS.length - 1].id;
+    for (const l of CAMPAIGN_INFO) if (this.isUnlocked(l.id) && !this.level(l.id).completed) return l.id;
+    return CAMPAIGN_INFO[CAMPAIGN_INFO.length - 1].id;
   }
 
   totalStars(): number {

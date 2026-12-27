@@ -2,7 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
-import { LOG_LEVELS, WORKSHOP_LEVELS } from '../game/levels/levelRegistry';
+import { trackOf } from '../game/levels/levelIndex';
+import { loadedLevels, loadLevels, preloadLevels, type LevelData } from '../game/levels/loadLevels';
 import { progress } from '../game/progression/ProgressManager';
 import { useProgress } from '../hooks/useStores';
 import { prefersReducedMotion } from '../hooks/motion';
@@ -32,6 +33,7 @@ const GameScreen = lazy(() => import('./screens/GameScreen').then((m) => ({ defa
 // Feature hubs are lazy too: they only load when opened.
 const WorkshopScreen = lazy(() => import('./screens/WorkshopScreen').then((m) => ({ default: m.WorkshopScreen })));
 const ModesScreen = lazy(() => import('./screens/ModesScreen').then((m) => ({ default: m.ModesScreen })));
+const BonusScreen = lazy(() => import('./screens/BonusScreen').then((m) => ({ default: m.BonusScreen })));
 const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ default: m.EditorScreen })));
 
 export type Route =
@@ -42,6 +44,7 @@ export type Route =
   | { name: 'settings'; from: Route }
   | { name: 'workshop' }
   | { name: 'modes' }
+  | { name: 'bonus' }
   | { name: 'editor' };
 
 /** Navigation handed to feature screens. */
@@ -77,6 +80,8 @@ function focusHeading() {
 
 export function App() {
   const [route, setRoute] = useState<Route>({ name: 'home' });
+  /** A level was tapped before the lazy level chunk arrived: busy, or the fetch failed. */
+  const [levelsLoad, setLevelsLoad] = useState<'loading' | 'failed' | null>(null);
   const current = useRef(route);
   const latest = useRef<ViewTransition | null>(null);
   current.current = route;
@@ -127,6 +132,9 @@ export function App() {
     refreshRentals();
   }, []);
 
+  // Full level data (geometry, solutions) is its own chunk: fetched once the first screen is up and idle.
+  useEffect(preloadLevels, []);
+
   // Visual theme (shop item, slot 'theme'). Layout effect: applied before React's first paint.
   useLayoutEffect(() => applyTheme(itemThemeId(data.meta.equipped.theme)), [data.meta.equipped.theme]);
 
@@ -155,13 +163,34 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  useEffect(() => {
+    if (levelsLoad !== 'failed') return;
+    const t = window.setTimeout(() => setLevelsLoad(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [levelsLoad]);
+
   const startGame = (start: GameStart) => navigate({ name: 'game', start, run: Date.now() });
   const play = (levelId: string) => {
     if (!progress.isUnlocked(levelId)) return;
     // Leaving a level lands on its own track.
-    const track = WORKSHOP_LEVELS.some((l) => l.id === levelId) ? 'workshop' : LOG_LEVELS.some((l) => l.id === levelId) ? 'logs' : 'campaign';
-    const start = campaignStart(levelId, { play, levels: () => navigate({ name: 'levels', track }) });
-    if (start) startGame(start);
+    const track = trackOf(levelId);
+    const go = ({ getLevel }: LevelData) => {
+      const level = getLevel(levelId);
+      if (level) startGame(campaignStart(level, { play, levels: () => navigate({ name: 'levels', track }) }));
+    };
+    // The level data is preloaded when idle, so this is normally synchronous.
+    const ready = loadedLevels();
+    if (ready) return go(ready);
+    if (levelsLoad === 'loading') return;
+    setLevelsLoad('loading');
+    // A failed fetch resets the cached promise (loadLevels.ts), so tapping again retries.
+    loadLevels().then(
+      (data) => {
+        setLevelsLoad(null);
+        go(data);
+      },
+      () => setLevelsLoad('failed'),
+    );
   };
   const nav: Nav = {
     home: () => navigate({ name: 'home' }),
@@ -172,7 +201,15 @@ export function App() {
   const fallback = <div className="screen" aria-busy="true" />;
 
   return (
-    <div className="app">
+    <div className="app" aria-busy={levelsLoad === 'loading' || undefined}>
+      <div className="sr-only" role="status">
+        {levelsLoad === 'loading' ? 'Loading levels…' : levelsLoad === 'failed' ? 'Couldn’t load levels — check your connection and try again' : ''}
+      </div>
+      {levelsLoad && (
+        <div className={`toast toast--fixed ${levelsLoad === 'failed' ? 'toast--warn' : ''}`} aria-hidden="true">
+          {levelsLoad === 'loading' ? 'Loading levels…' : 'Couldn’t load levels — check your connection and try again'}
+        </div>
+      )}
       <MusicToggle />
       {/* Side banner: right gutter, menus and game only (never Settings, Workshop or the editor). */}
       {(route.name === 'home' || route.name === 'levels' || route.name === 'game') && <AdBanner slot="side" />}
@@ -186,6 +223,7 @@ export function App() {
           onSettings={() => navigate({ name: 'settings', from: route })}
           onWorkshop={() => navigate({ name: 'workshop' })}
           onModes={() => navigate({ name: 'modes' })}
+          onBonus={() => navigate({ name: 'bonus' })}
           onEditor={() => navigate({ name: 'editor' })}
         />
       )}
@@ -195,6 +233,7 @@ export function App() {
         {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
         {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
         {route.name === 'modes' && <ModesScreen nav={nav} />}
+        {route.name === 'bonus' && <BonusScreen nav={nav} />}
         {route.name === 'editor' && <EditorScreen nav={nav} />}
       </Suspense>
     </div>

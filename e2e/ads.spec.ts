@@ -196,7 +196,7 @@ test('no provider: no ad UI in the shop, hint sheet or settings', async ({ page 
   await page.getByRole('button', { name: /^Back/ }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Ads' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: /^Start/ }).click();
   await page.getByRole('button', { name: /^Hint/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Need a hint?' });

@@ -5,8 +5,9 @@
  */
 import type { ComponentType } from 'react';
 import type { GameEngine } from '../game/engine/GameEngine';
-import { bossChapter, getLevel, levelLabel, nextLevel } from '../game/levels/levelRegistry';
+import { bossChapter, levelLabel, nextLevelInfo } from '../game/levels/levelIndex';
 import type { LevelDef } from '../game/levels/levelTypes';
+import type { LevelResult } from '../game/engine/scoring';
 import type { PlayMode, Rewards } from '../game/meta/meta';
 import { progress } from '../game/progression/ProgressManager';
 import type { CompletionInfo } from './components/CompletionSheet';
@@ -31,6 +32,8 @@ export interface GameSession {
   Overlay?: ComponentType<{ engine: GameEngine }>;
   /** Hints and the solution replay (off for timed modes). Default true. */
   hints?: boolean;
+  /** Boosters (power-ups) in this session. Default true; Zen and other calm modes set false. */
+  boosters?: boolean;
 }
 
 /** What a level start needs: the level, its display label and the session around it. */
@@ -59,35 +62,46 @@ export function after<T, R>(v: T | Promise<T>, fn: (v: T) => R): R | Promise<R> 
  * Rewards + persistence shared by modes that grant chips/XP. Synchronous once `preloadMeta` has
  * finished (a level takes seconds); otherwise waits for the module. Null if it fails to load.
  */
-export function rewardCompletion(engine: GameEngine, mode: PlayMode, levelId = engine.level.id): Rewards | null | Promise<Rewards | null> {
-  const result = engine.result!;
-  const ctx = {
-    levelId,
-    mode,
-    result,
-    hintsUsed: engine.stats.hintsUsed,
-    perfectCuts: engine.stats.perfectCuts,
-    maxCombo: engine.stats.maxCombo,
-    seconds: (Date.now() - engine.stats.startedAt) / 1000,
-  };
-  return metaModule ? metaModule.onLevelComplete(ctx) : loadMeta().then((m) => m.onLevelComplete(ctx), () => null);
+export function rewardCompletion(
+  engine: GameEngine,
+  mode: PlayMode,
+  levelId = engine.level.id,
+  result: LevelResult = engine.result!,
+): Rewards | null | Promise<Rewards | null> {
+  const pay = (m: MetaModule) =>
+    m.onLevelComplete({
+      golden: m.attemptOf(engine).golden,
+      levelId,
+      mode,
+      result,
+      hintsUsed: engine.stats.hintsUsed,
+      perfectCuts: engine.stats.perfectCuts,
+      onBeat: engine.stats.onBeat,
+      maxCombo: engine.stats.maxCombo,
+      seconds: (Date.now() - engine.stats.startedAt) / 1000,
+      rotations: engine.stats.rotations,
+      undos: engine.stats.undos,
+    });
+  return metaModule ? pay(metaModule) : loadMeta().then(pay, () => null);
 }
 
 /** Campaign / round-log levels: progress is saved, rewards granted, next level offered. */
-export function campaignStart(levelId: string, nav: { play: (id: string) => void; levels: () => void }): GameStart | null {
-  const level = getLevel(levelId);
-  if (!level) return null;
-  const next = nextLevel(levelId);
+export function campaignStart(level: LevelDef, nav: { play: (id: string) => void; levels: () => void }): GameStart {
+  const next = nextLevelInfo(level.id);
   return {
     level,
-    label: `${bossChapter(levelId) ? 'Boss plank · ' : ''}Level ${levelLabel(levelId)}`,
+    label: `${bossChapter(level.id) ? 'Boss plank · ' : ''}Level ${levelLabel(level.id)}`,
     session: {
       mode: 'campaign',
       complete: (engine) => {
-        const result = engine.result!;
-        const previousBest = progress.level(level.id).bestScore;
-        const { newBest } = progress.recordResult(level.id, result);
-        return after(rewardCompletion(engine, 'campaign'), (rewards) => ({ result, newBest, previousBest, rewards }));
+        // Par Shield is settled by the reward module (kept out of the initial bundle); without it the raw result stands.
+        const finish = (m: MetaModule | null): CompletionInfo | Promise<CompletionInfo> => {
+          const { result, boost } = m ? m.settle(engine) : { result: engine.result!, boost: undefined };
+          const previousBest = progress.level(level.id).bestScore;
+          const { newBest } = progress.recordResult(level.id, result);
+          return after(rewardCompletion(engine, 'campaign', level.id, result), (rewards) => ({ result, newBest, previousBest, rewards, boost }));
+        };
+        return metaModule ? finish(metaModule) : loadMeta().then(finish, () => finish(null));
       },
       next: next ? { label: 'Next level', run: () => nav.play(next.id) } : null,
       replay: () => nav.play(level.id),

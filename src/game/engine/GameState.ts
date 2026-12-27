@@ -14,6 +14,8 @@ export interface EngineSnapshot {
   /** Action log and id counter travel with snapshots so undo/redo stay consistent. */
   log: readonly ReplayAction[];
   nextId: number;
+  /** Conveyor: the belt time the pieces' transforms are valid for (the belt keeps its own time across undo). */
+  beltAt: number;
 }
 
 /** One effective committed player action (for ghost replay). */
@@ -22,7 +24,11 @@ export type ReplayAction =
   | { type: 'place'; pieceId: string; transform: Transform }
   | { type: 'jigsaw'; path: Point[]; extension?: number }
   | { type: 'chisel'; at: Point; radius: number }
-  | { type: 'glue'; a: string; b: string };
+  | { type: 'glue'; a: string; b: string }
+  | { type: 'turn' }
+  | { type: 'lathe-cut' }
+  /** Conveyor: the belt ran this long before the next action (recorded so replays line up). */
+  | { type: 'wait'; seconds: number };
 
 export interface EngineMessage {
   id: number;
@@ -63,7 +69,11 @@ export type EngineEvent =
       perfect: boolean;
       /** Consecutive perfect cuts so far (0 after an imperfect cut). */
       combo: number;
+      /** Warped wood: pieces that sprung, with their placement before springing. */
+      sprung: { id: string; from: Transform }[];
     }
+  /** Lathe: the mounted stock turned by `step` degrees. */
+  | { type: 'turned'; step: number }
   | { type: 'cut-rejected'; reason: CutRejection }
   | { type: 'placed'; pieceId: string; snapped: boolean; fitted: boolean }
   | { type: 'rotated'; pieceId: string }

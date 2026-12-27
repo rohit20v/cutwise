@@ -16,12 +16,17 @@ import { DEFAULT_EQUIPPED, equipped, type Equipped } from '../meta/cosmetics';
 import { boardTheme, type BoardTheme } from '../themes/themes';
 import { pickResolution } from '../platform/support';
 import { Effects } from './Effects';
+import { MechanicsView, type Pose } from './MechanicsView';
+import { BoosterOverlays } from './Overlays';
 import { dashed, PieceView, textureOriginFor } from './WoodRenderer';
 
 const BOARD_PAD_PX = 10;
 /** Time scale and real-time length of the slow-motion beat when a level is solved. */
 const SLOWMO_SCALE = 0.35;
 const SLOWMO_SECONDS = 0.3;
+/** Perfect-solve flourish: total length, slow-motion length (real seconds) and peak extra board zoom. */
+const FLOURISH_SECONDS = 0.6;
+const FLOURISH_ZOOM = 0.035;
 /** DOM event fired on the canvas for every perfect cut (client coordinates of the kerf midpoint). */
 export const PERFECT_EVENT = 'cutwise:perfect';
 export interface PerfectDetail {
@@ -53,6 +58,11 @@ export class GameRenderer {
   private overlay = new Graphics();
   private effects = new Effects();
   private effectsMask = new Graphics();
+  private mech = new MechanicsView();
+  private boost = new BoosterOverlays();
+  private flourishT = 0;
+  /** Reused per piece per frame by `mech.pose`. */
+  private pose: Pose = { tx: 0, ty: 0, rot: 0 };
   private views = new Map<string, PieceView>();
   private engine: GameEngine | null = null;
   private syncedVersion = -1;
@@ -102,7 +112,7 @@ export class GameRenderer {
     host.appendChild(this.app.canvas);
     this.app.canvas.style.touchAction = 'none';
     this.app.canvas.style.display = 'block';
-    this.root.addChild(this.bg, this.targetG, this.shadowLayer, this.pieceLayer, this.overlay, this.effects.layer, this.effectsMask);
+    this.root.addChild(this.bg, this.mech.under, this.targetG, this.shadowLayer, this.pieceLayer, this.mech.over, this.boost.layer, this.overlay, this.effects.layer, this.effectsMask);
     // Keep the saw guide inside the workbench.
     this.effectsMask.rect(0, 0, BOARD.width, BOARD.height).fill({ color: 0xffffff });
     this.effects.layer.mask = this.effectsMask;
@@ -126,9 +136,11 @@ export class GameRenderer {
   private setColorSafe(on: boolean) {
     this.safe = on;
     this.effects.setColorSafe(on);
+    this.boost.setColorSafe(on);
     for (const v of this.views.values()) v.setColorSafe(on);
     this.setGhost(!!this.engine?.ghost);
     this.ovKey.on = false;
+    this.mech.setAccent(on ? SAFE.accent : this.theme.accent);
     if (this.engine) this.drawTarget(this.engine.level.target, this.engine.solved);
     this.needsRender = true;
   }
@@ -155,11 +167,14 @@ export class GameRenderer {
     this.gridAlpha = mat ? 1 : this.theme.gridAlpha;
     this.safe = getColorSafe();
     this.effects.setColorSafe(this.safe);
+    this.boost.setColorSafe(this.safe);
     this.effects.applyCosmetics(eq);
     if (this.initialized) this.drawBoard();
     this.setGhost(engine.ghost);
     this.textureOrigin = textureOriginFor(engine.level.plank.shape);
     this.drawTarget(engine.level.target, false);
+    this.targetG.mask = null;
+    this.mech.attach(engine, this.safe ? SAFE.accent : this.theme.accent);
     this.unsub = engine.onEvent((e) => this.onEngineEvent(e));
   }
 
@@ -170,13 +185,51 @@ export class GameRenderer {
     this.pieceLayer.tint = on ? 0xcfc8bd : 0xffffff;
   }
 
+  // ---- v1.0: booster overlays and the perfect-solve flourish.
+  /** Laser Guide booster: highlight one exact cut (board coordinates); null clears it. */
+  showLaser(seg: readonly [Point, Point] | null): void {
+    this.boost.showLaser(seg);
+    this.needsRender = true;
+  }
+  /** X-Ray booster: outline where the solution's pieces sit (board coordinates); null clears it. */
+  showXray(polys: readonly Polygon[] | null): void {
+    this.boost.showXray(polys, this.reducedMotion);
+    this.needsRender = true;
+  }
+  /** Perfect solve: short slow-motion sawdust burst and board zoom (skipped under reduced motion by the caller). */
+  flourish(): void {
+    const e = this.engine;
+    if (!e || this.reducedMotion || !this.initialized) return;
+    this.flourishT = 0.0001;
+    this.slowmo = Math.max(this.slowmo, FLOURISH_SECONDS);
+    for (const t of e.level.target) {
+      let cx = 0;
+      let cy = 0;
+      for (const [x, y] of t) {
+        cx += x / t.length;
+        cy += y / t.length;
+      }
+      this.effects.flourishBurst(cx, cy, Math.sqrt(area(t)) / 2);
+    }
+  }
+
   /** Request a render on the next tick (for anything that changes the picture outside tick). */
   invalidate() {
     this.needsRender = true;
   }
 
+  /** Night levels: the lamp follows the pointer (the controller also reports hover). */
+  get night(): boolean {
+    return this.mech.night;
+  }
+
+  moveLamp(p: Point) {
+    this.mech.moveLamp(p);
+  }
+
   private onEngineEvent(e: EngineEvent) {
     this.needsRender = true;
+    this.mech.onEvent(e);
     if (e.type === 'cut') {
       const [a, b] = e.chords[0] ?? [
         [0, 0],
@@ -300,14 +353,14 @@ export class GameRenderer {
   // ------------------------------------------------------------------ per-frame
 
   private syncPieces(engine: GameEngine) {
-    const ids = new Set(engine.pieces.map((p) => p.id));
+    const ids = new Set(engine.rawPieces.map((p) => p.id));
     for (const [id, v] of this.views) {
       if (!ids.has(id)) {
         v.destroy();
         this.views.delete(id);
       }
     }
-    engine.pieces.forEach((p, i) => {
+    engine.rawPieces.forEach((p, i) => {
       let v = this.views.get(p.id);
       if (!v) {
         v = new PieceView(p, this.textureOrigin, engine.level.plank.shape);
@@ -324,8 +377,9 @@ export class GameRenderer {
 
   rotateHandle(): RotateHandle | null {
     const e = this.engine;
-    if (!e || e.tool !== 'move' || !e.selectedId || e.solved) return null;
-    const p = e.getPiece(e.selectedId);
+    // Warped boards can't be turned by hand.
+    if (!e || e.tool !== 'move' || !e.selectedId || e.solved || e.level.warp) return null;
+    const p = e.rawPieces.find((q) => q.id === e.selectedId);
     if (!p) return null;
     const t = e.displayTransform(p);
     const c = worldCentroid(p, t);
@@ -375,6 +429,7 @@ export class GameRenderer {
     const e = this.engine;
     if (!e) return;
     dt = Math.min(dt, 0.05);
+    const realDt = dt;
     if (this.slowmo > 0) {
       this.slowmo -= dt;
       dt *= SLOWMO_SCALE;
@@ -394,10 +449,12 @@ export class GameRenderer {
     // Glue shows its first pick like a selection.
     const moveTool = e.tool === 'move' || e.tool === 'glue';
 
-    for (const p of e.pieces) {
+    const pose = this.pose;
+    for (const p of e.rawPieces) {
       const v = this.views.get(p.id);
       if (!v) continue;
       const t = e.displayTransform(p);
+      this.mech.pose(p, pose);
       let ox = 0;
       let oy = 0;
       const anim = this.splitAnims.get(p.id);
@@ -414,7 +471,7 @@ export class GameRenderer {
         }
       }
       const lifted = this.dragging === 'piece' && e.selectedId === p.id;
-      if (v.setPose(t.tx + ox, t.ty + oy, t.rot, lifted, !!t.flip)) dirty = true;
+      if (v.setPose(pose.tx + ox, pose.ty + oy, pose.rot, lifted, !!t.flip)) dirty = true;
       if (v.update({ selected: e.selectedId === p.id && moveTool, fitted: e.fitted.has(p.id), solved: e.solved, hintLines: hint })) dirty = true;
     }
 
@@ -428,6 +485,17 @@ export class GameRenderer {
       dirty = true;
     }
 
+    if (this.flourishT > 0) {
+      this.flourishT += realDt;
+      const k = Math.min(1, this.flourishT / FLOURISH_SECONDS);
+      // Zoom in and settle back about the board centre; layout() values are restored at the end.
+      const z = k >= 1 ? 1 : 1 + FLOURISH_ZOOM * Math.sin(k * Math.PI);
+      this.root.scale.set(this.scale * z);
+      this.root.position.set(this.offset[0] + (BOARD.width / 2) * this.scale * (1 - z), this.offset[1] + (BOARD.height / 2) * this.scale * (1 - z));
+      if (k >= 1) this.flourishT = 0;
+      dirty = true;
+    }
+
     this.effects.reducedMotion = this.reducedMotion;
     this.effects.setCut(e.cutPreview, e.ghost ? e.ghostPointer : this.pointer, dt);
     // A replay animates continuously: re-render every frame while it is attached.
@@ -436,6 +504,8 @@ export class GameRenderer {
     if (this.effects.active) dirty = true;
     if (this.drawOverlay()) dirty = true;
     if (this.splitAnims.size) dirty = true;
+    if (this.boost.update(realDt, this.reducedMotion)) dirty = true;
+    if (this.mech.update(dt, this.reducedMotion, this.targetG)) dirty = true;
 
     // Safety refresh twice a second so a stale canvas can never persist.
     this.sinceRender += dt;

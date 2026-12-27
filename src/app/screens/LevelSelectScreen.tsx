@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { audio } from '../../game/audio/AudioManager';
 import { rankForXp, type TrackId } from '../../game/meta/rank';
-import { bossChapter, chapters, getLevel, LEVELS, LOG_LEVELS, levelIndex, requiredRank, WORKSHOP_LEVELS, workshopUnlocked } from '../../game/levels/levelRegistry';
-import { LOG_TRACK, WORKSHOP_TRACK, type LevelDef } from '../../game/levels/levelTypes';
+import { bossChapter, chapters, CAMPAIGN_INFO, LOG_INFO, levelIndex, levelInfo, WORKSHOP_INFO, workshopUnlocked } from '../../game/levels/levelIndex';
+import { LOG_TRACK, WORKSHOP_TRACK, type LevelInfo } from '../../game/levels/levelTypes';
 import { progress } from '../../game/progression/ProgressManager';
+import { useLevels } from '../../hooks/useLevels';
 import { useProgress } from '../../hooks/useStores';
 import { DifficultyCurve, DifficultyMeter, IconButton, Silhouette, Stars, TopBar } from '../components/Common';
 import { Icon } from '../components/Icon';
@@ -11,27 +12,31 @@ import { Medal } from '../components/Medal';
 
 export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTrack?: TrackId; onBack: () => void; onPlay: (id: string) => void }) {
   const data = useProgress();
+  // Names, order and locks come from the index; thumbnails need the full data (a lazy chunk, preloaded when idle).
+  const full = useLevels();
   const [track, setTrack] = useState<TrackId>(initialTrack ?? 'campaign');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = progress.nextPlayable();
   const groups = useMemo(() => chapters(), []);
-  const difficulties = useMemo(() => LEVELS.map((l) => l.difficulty), []);
+  const difficulties = useMemo(() => CAMPAIGN_INFO.map((l) => l.difficulty), []);
   const done = useMemo(() => progress.completedCount(), [data]);
   const rank = rankForXp(data.meta.xp);
   const completed = (id: string) => progress.level(id).completed;
 
   /** `label` is "12" (campaign) or "L3" (round logs); shown zero-padded for campaign levels. */
-  const renderTile = (l: LevelDef, label: string) => {
+  const renderTile = (l: LevelInfo, label: string) => {
     const lp = progress.level(l.id);
     const unlocked = workshopUnlocked(l.id, rank, completed) ?? progress.isUnlocked(l.id);
-    const needsRank = !unlocked && requiredRank(l) > rank ? requiredRank(l) : 0;
+    const needsRank = !unlocked && l.rank > rank ? l.rank : 0;
     const boss = bossChapter(l.id);
+    const stamped = data.meta.stamps.includes(l.id);
+    const thumb = full?.getLevel(l.id);
     return (
       <button
         key={l.id}
         className={`level-tile ${boss ? 'level-tile--boss' : ''} ${unlocked ? '' : 'level-tile--locked'} ${l.id === current ? 'level-tile--current' : ''}`}
         disabled={!unlocked}
-        aria-label={`Level ${label}, ${l.name}${boss ? ', boss plank' : ''}${unlocked ? '' : ', locked'}${needsRank ? `, reach rank ${needsRank} in the Workshop` : ''}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}`}
+        aria-label={`Level ${label}, ${l.name}${boss ? ', boss plank' : ''}${unlocked ? '' : ', locked'}${needsRank ? `, reach rank ${needsRank} in the Workshop` : ''}${lp.completed ? `, ${lp.stars} stars` : ''}${lp.underPar ? ', under par' : ''}${stamped ? ', Master Craftsman stamp earned' : ''}`}
         aria-current={l.id === current ? 'true' : undefined}
         onClick={() => {
           audio.unlock();
@@ -49,29 +54,26 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
           <DifficultyMeter value={l.difficulty} label={false} />
         </span>
         <span className="level-tile__shape">
-          {unlocked ? (
-            <Silhouette polys={l.target} color={lp.completed ? 'var(--oak)' : 'var(--text-3)'} />
-          ) : (
-            <Icon name="lock" size={22} />
-          )}
+          {!unlocked ? <Icon name="lock" size={22} /> : thumb && <Silhouette polys={thumb.target} color={lp.completed ? 'var(--oak)' : 'var(--text-3)'} />}
         </span>
         <span className="level-tile__name">{l.name}</span>
-        {lp.underPar ? (
-          <span className="level-tile__stars">
-            <Stars count={lp.stars} />
-            <Medal size="sm" decorative />
-          </span>
-        ) : (
+        <span className="level-tile__stars">
           <Stars count={lp.stars} />
-        )}
+          {lp.underPar && <Medal size="sm" decorative />}
+          {stamped && (
+            <span className="level-tile__stamp" aria-hidden="true">
+              <Icon name="stamp" size={14} />
+            </span>
+          )}
+        </span>
       </button>
     );
   };
-  const logsUnlocked = progress.isUnlocked(LOG_LEVELS[0]?.id ?? '');
+  const logsUnlocked = progress.isUnlocked(LOG_INFO[0]?.id ?? '');
   const workshopOpen = rank >= WORKSHOP_TRACK.rank;
-  const toolRanks = [...new Set(WORKSHOP_LEVELS.map(requiredRank))].filter((r) => r > rank);
-  const logsAfter = LEVELS.findIndex((l) => l.id === LOG_TRACK.unlockAfter) + 1;
-  const solvedIn = (levels: readonly LevelDef[]) => levels.filter((l) => completed(l.id)).length;
+  const toolRanks = [...new Set(WORKSHOP_INFO.map((l) => l.rank))].filter((r) => r > rank);
+  const logsAfter = levelIndex(LOG_TRACK.unlockAfter) + 1;
+  const solvedIn = (levels: readonly LevelInfo[]) => levels.filter((l) => completed(l.id)).length;
 
   // Opening a side track counts as seeing what it unlocked (clears its "New" badge).
   useEffect(() => {
@@ -79,9 +81,9 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
   }, [track, data.meta.xp]);
 
   const tabs: { id: TrackId; label: string; lock: string; sub: string }[] = [
-    { id: 'campaign' as const, label: 'Campaign', lock: '', sub: `${solvedIn(LEVELS)}/${LEVELS.length}` },
-    ...(LOG_LEVELS.length ? [{ id: 'logs' as const, label: LOG_TRACK.title, lock: logsUnlocked ? '' : `Level ${logsAfter}`, sub: `${solvedIn(LOG_LEVELS)}/${LOG_LEVELS.length}` }] : []),
-    ...(WORKSHOP_LEVELS.length ? [{ id: 'workshop' as const, label: WORKSHOP_TRACK.title, lock: workshopOpen ? '' : `Rank ${WORKSHOP_TRACK.rank}`, sub: `${solvedIn(WORKSHOP_LEVELS)}/${WORKSHOP_LEVELS.length}` }] : []),
+    { id: 'campaign' as const, label: 'Campaign', lock: '', sub: `${solvedIn(CAMPAIGN_INFO)}/${CAMPAIGN_INFO.length}` },
+    ...(LOG_INFO.length ? [{ id: 'logs' as const, label: LOG_TRACK.title, lock: logsUnlocked ? '' : `Level ${logsAfter}`, sub: `${solvedIn(LOG_INFO)}/${LOG_INFO.length}` }] : []),
+    ...(WORKSHOP_INFO.length ? [{ id: 'workshop' as const, label: WORKSHOP_TRACK.title, lock: workshopOpen ? '' : `Rank ${WORKSHOP_TRACK.rank}`, sub: `${solvedIn(WORKSHOP_INFO)}/${WORKSHOP_INFO.length}` }] : []),
   ];
   const fresh: TrackId[] = progress.newTracks();
 
@@ -155,13 +157,13 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
           </div>
         </div>
       )}
-      <div className="levels__scroll" role={tabs.length > 1 ? 'tabpanel' : undefined} id="levels-panel" aria-labelledby={tabs.length > 1 ? `levels-tab-${track}` : undefined} tabIndex={0}>
+      <div className="levels__scroll" role={tabs.length > 1 ? 'tabpanel' : undefined} id="levels-panel" aria-busy={!full} aria-labelledby={tabs.length > 1 ? `levels-tab-${track}` : undefined} tabIndex={0}>
         {track === 'campaign' &&
           groups.map(({ chapter, levels }, n) => {
             const solved = levels.filter((l) => progress.level(l.id).completed).length;
             const stars = levels.reduce((sum, l) => sum + progress.level(l.id).stars, 0);
             const open = progress.isUnlocked(levels[0].id);
-            const prevBoss = n > 0 ? getLevel(groups[n - 1].chapter.boss) : undefined;
+            const prevBoss = n > 0 ? levelInfo(groups[n - 1].chapter.boss) : undefined;
             return (
               <section key={chapter.id} className="category" aria-labelledby={`chapter-${chapter.id}`}>
                 <div className="category__head">
@@ -182,7 +184,7 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
                     </span>
                   </span>
                 </div>
-                <div className="level-grid">{levels.map((l) => renderTile(l, String(LEVELS.indexOf(l) + 1)))}</div>
+                <div className="level-grid">{levels.map((l, i) => renderTile(l, String(chapter.from + i)))}</div>
               </section>
             );
           })}
@@ -194,10 +196,10 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
                 <p className="category__blurb">{logsUnlocked ? LOG_TRACK.blurb : `Unlocks after level ${logsAfter}`}</p>
               </div>
               <span className="eyebrow tabular">
-                {solvedIn(LOG_LEVELS)}/{LOG_LEVELS.length}
+                {solvedIn(LOG_INFO)}/{LOG_INFO.length}
               </span>
             </div>
-            <div className="level-grid">{LOG_LEVELS.map((l, i) => renderTile(l, `L${i + 1}`))}</div>
+            <div className="level-grid">{LOG_INFO.map((l, i) => renderTile(l, `L${i + 1}`))}</div>
           </section>
         )}
         {track === 'workshop' && (
@@ -212,10 +214,10 @@ export function LevelSelectScreen({ initialTrack, onBack, onPlay }: { initialTra
                 </p>
               </div>
               <span className="eyebrow tabular">
-                {solvedIn(WORKSHOP_LEVELS)}/{WORKSHOP_LEVELS.length}
+                {solvedIn(WORKSHOP_INFO)}/{WORKSHOP_INFO.length}
               </span>
             </div>
-            <div className="level-grid">{WORKSHOP_LEVELS.map((l, i) => renderTile(l, `W${i + 1}`))}</div>
+            <div className="level-grid">{WORKSHOP_INFO.map((l, i) => renderTile(l, `W${i + 1}`))}</div>
           </section>
         )}
       </div>

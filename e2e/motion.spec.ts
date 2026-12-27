@@ -36,7 +36,7 @@ test('route changes animate, stay interactive and move focus to the new heading'
   await page.goto('/');
   await page.getByRole('button', { name: 'Levels' }).first().click();
   await expect(page.getByRole('heading', { name: 'Levels', level: 1 })).toBeFocused();
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeFocused();
   await expect(page.locator('html')).not.toHaveAttribute('data-vt', /.+/);
   expect(await transitions(page)).toBe(2);

@@ -1,5 +1,5 @@
 /** Wood library: species cards, short facts, and tiny cached texture swatches. */
-import { ALL_LEVELS } from '../levels/levelRegistry';
+import { ALL_INFO } from '../levels/levelIndex';
 import type { Material } from '../levels/levelTypes';
 import { generateWoodCanvas, type TextureKey } from '../rendering/woodTextures';
 import { isOwned } from './shop';
@@ -28,7 +28,7 @@ export const SPECIES: readonly Species[] = [
 
 export type SpeciesState = 'equipped' | 'owned' | 'met' | 'locked';
 
-const MATERIAL_BY_LEVEL = new Map<string, Material>(ALL_LEVELS.map((l) => [l.id, l.plank.material]));
+const MATERIAL_BY_LEVEL = new Map<string, Material>(ALL_INFO.map((l) => [l.id, l.material]));
 
 /** State of a species card. Level woods are "met" once a level using them is cleared. */
 export function speciesState(s: Species, meta: MetaState): SpeciesState {

@@ -1,10 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { RhythmStreak } from '../../game/rhythm';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
 import { ReplayPlayer, stepsFromSolution } from '../../game/engine/ReplayPlayer';
 import { haptics } from '../../game/platform/haptics';
 import { availableTools, TOOL_INFO, type ToolId } from '../../game/engine/tools';
 import { progress } from '../../game/progression/ProgressManager';
+import { prefersReducedMotion } from '../../hooks/motion';
 import { useEngineSummary } from '../../hooks/useStores';
 import { DifficultyMeter, IconButton, TopBar } from '../components/Common';
 import { CompletionSheet, type CompletionInfo } from '../components/CompletionSheet';
@@ -12,18 +14,28 @@ import { GameCanvas } from '../components/GameCanvas';
 import { LiveRegion, useAnnouncer, useAssistedCutting } from '../components/LiveRegion';
 import { Icon, type IconName } from '../components/Icon';
 import { SettingsSheet } from '../components/SettingsSheet';
-import { PERFECT_EVENT, type PerfectDetail } from '../../game/rendering/GameRenderer';
+import { PERFECT_EVENT, type GameRenderer, type PerfectDetail } from '../../game/rendering/GameRenderer';
 import '../../styles/juice.css';
 import '../../styles/replay.css';
 import { plural } from '../format';
 import { preloadMeta, type GameStart } from '../session';
 import { hintsRemaining, spendFreeHint } from '../../game/meta/meta';
 import { AdBanner } from '../components/ads/AdBanner';
+import { getProvider, subscribeAds } from '../../game/ads/ads';
 import { toolCoach } from '../components/toolCoach';
 import { ShareButton } from '../components/ShareButton';
+import { StoryIntro } from '../components/StoryCard';
 import { HintSheet } from '../components/ads/HintSheet';
 import { useSuppressAds } from '../components/ads/suppress';
 import type { TrackId } from '../../game/meta/rank';
+import { attemptOf } from '../../game/boosters/attempt';
+import { BoostSheet } from '../components/boosters/BoostSheet';
+import { useBoost } from '../components/boosters/useBoost';
+import { useHappyUntil } from '../components/boosters/useHappy';
+import { BoosterIcon } from '../components/boosters/BoosterIcon';
+import '../../styles/boosters.css';
+import { MechanicControls } from '../components/MechanicControls';
+import { stampFor } from '../../game/meta/stamps';
 
 const ROTATE_SNAP = 0.4;
 /** Keyboard nudge distance (board units) and the snap radius used with it; Shift = fine. */
@@ -51,10 +63,17 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const tools = useMemo(() => availableTools(level), [level]);
   const usedTools = useSyncExternalStore(progress.subscribe, () => progress.meta.tools);
   const [engine] = useState(() => new GameEngine(level));
+  // Master Craftsman stamp: its goal stays hidden until the level has been cleared once.
+  const stampOn = session.mode === 'campaign';
+  const stamped = useSyncExternalStore(progress.subscribe, () => progress.meta.stamps).includes(level.id);
+  const revealed = useSyncExternalStore(progress.subscribe, () => progress.meta.cleared).includes(level.id);
+  const stampGoal = useMemo(() => (stampOn && revealed ? stampFor(level).goal : ''), [stampOn, revealed, level]);
   const s = useEngineSummary(engine);
   const [completion, setCompletion] = useState<CompletionInfo | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hintOpen, setHintOpen] = useState(false);
+  /** Custom Orders: the customer's work order shows before play starts. */
+  const [storyOpen, setStoryOpen] = useState(() => !!level.story);
   // One hint unlock covers every hint step of this attempt (also across Restart).
   const [hintUnlocked, setHintUnlocked] = useState(false);
   const [hintSheet, setHintSheet] = useState(false);
@@ -64,9 +83,19 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const [rotatedOnce, setRotatedOnce] = useState(false);
   const [replay, setReplay] = useState<ReplayPlayer | null>(null);
   const [perfect, setPerfect] = useState<{ id: number; x: number; y: number; combo: number } | null>(null);
+  /** Rhythm bonus: cuts on the music's beat. `n` = consecutive on-beat cuts. */
+  const [beat, setBeat] = useState<{ id: number; n: number } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<GameRenderer | null>(null);
   const { message: liveMessage, announce } = useAnnouncer();
   const assisted = useAssistedCutting();
+  // Boosters: one per attempt (Boost button), plus the Happy Hour badge while it runs.
+  const boostersOn = session.boosters !== false && session.mode !== 'custom';
+  const boost = useBoost({ engine, level, mode: session.mode, summary: s, paused: !!replay, announce });
+  const stash = useSyncExternalStore(progress.subscribe, () => progress.meta.boosters);
+  const stashCount = stash.laser + stash.xray + stash.shield + stash.golden;
+  const adsOn = useSyncExternalStore(subscribeAds, () => getProvider().name !== 'none');
+  const happyUntil = useHappyUntil();
   const helpId = useId();
 
   // Reward code is a separate chunk: start loading it now so completion can stay synchronous.
@@ -87,9 +116,24 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   // Engine events → sound, haptics, progress.
   useEffect(() => {
     let completeTimer = 0;
+    let beatTimer = 0;
     let cancelled = false;
+    const rhythm = new RhythmStreak();
     const off = engine.onEvent((e) => {
+      if (e.type === 'reset') rhythm.reset();
       if (e.type === 'cut') {
+        const hit = audio.onBeat();
+        if (hit !== null) {
+          const n = rhythm.record(hit);
+          if (hit) {
+            engine.stats.onBeat++;
+            // The label shows every hit; speech only at streak milestones (3, 6, ...), so it never talks over the cuts.
+            if (n % 3 === 0) announce(`On beat, ${n} in a row`, 'beat');
+            setBeat((b) => ({ id: (b?.id ?? 0) + 1, n }));
+            window.clearTimeout(beatTimer);
+            beatTimer = window.setTimeout(() => setBeat(null), PERFECT_LABEL_MS);
+          }
+        }
         if (e.perfect) {
           announce(e.combo > 1 ? `Perfect cut, combo ${e.combo}` : 'Perfect cut', 'perfect');
           audio.play('perfect', { step: e.combo });
@@ -120,6 +164,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
         audio.play('solve');
         haptics.pattern('solve');
+        if (e.result.stars === 3 && engine.cuts > 0 && engine.stats.perfectCuts === engine.cuts && !prefersReducedMotion()) rendererRef.current?.flourish();
         const showSheet = (info: CompletionInfo) => {
           if (cancelled) return;
           const earned = rewardsAnnouncement(info.rewards);
@@ -135,6 +180,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
       off();
       cancelled = true;
       clearTimeout(completeTimer);
+      clearTimeout(beatTimer);
     };
   }, [engine, level.parCuts, session, announce]);
 
@@ -240,7 +286,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.matches?.('input, select, textarea') || e.altKey) return;
-      if (menuOpen || completion) return;
+      if (menuOpen || completion || boost.open || storyOpen || hintSheet) return;
       const k = e.key.toLowerCase();
       if (replay) {
         if (k === 'escape') {
@@ -284,14 +330,10 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion, replay, announce, tools]);
+  }, [engine, menuOpen, completion, boost.open, storyOpen, hintSheet, replay, announce, tools]);
 
   // Assisted cutting: saw along the most recently revealed hint line (no pointer needed).
-  const sawAlongHint = () => {
-    const lines = engine.hintLines;
-    const line = lines[lines.length - 1];
-    if (line) engine.tryCut(line[0], line[1]);
-  };
+  const sawAlongHint = () => engine.sawAlongHint();
 
   const coach = useMemo((): { icon: IconName; text: string; pointAt?: ToolId } | null => {
     if (s.solved || hintOpen || objective) return null;
@@ -371,6 +413,23 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         <span className="chip">
           Pieces <strong>{s.pieceCount}</strong>
         </span>
+        {stampOn && (
+          <span className="chip stamp-chip" data-testid="stamp-chip">
+            <Icon name="stamp" size={14} />
+            {stampGoal ? (
+              <>
+                <span className="sr-only">Master Craftsman stamp goal{stamped ? ', earned' : ''}: </span>
+                {stamped && 'Stamped · '}
+                <strong>{stampGoal}</strong>
+              </>
+            ) : (
+              <>
+                <span className="sr-only">Master Craftsman stamp goal, hidden until you finish this level</span>
+                <strong aria-hidden="true">Stamp ?</strong>
+              </>
+            )}
+          </span>
+        )}
         {streak >= 2 && (
           <span className="chip chip--streak">
             <Icon name="flame" size={14} />
@@ -379,6 +438,18 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           </span>
         )}
         {session.Hud && <session.Hud engine={engine} />}
+        {boost.golden && (
+          <span className="chip chip--gold" data-testid="golden-chip">
+            <BoosterIcon id="golden" size={14} />
+            <strong>Golden Saw ×2</strong>
+          </span>
+        )}
+        {happyUntil > 0 && (
+          <span className="chip chip--gold" data-testid="happy-chip">
+            <Icon name="chips" size={14} />
+            <strong>Happy Hour ×2</strong>
+          </span>
+        )}
         {s.solved && <span className="chip chip--good">Solved</span>}
       </div>
 
@@ -389,7 +460,13 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         dragging, turn on Assisted cutting in Settings, open Hint until pencil lines show, then use Saw along hint line.
       </div>
       <div ref={boardRef} className="board" role="group" aria-label="Cutting board" aria-describedby={helpId} tabIndex={0}>
-        <GameCanvas engine={replay ? replay.engine : engine} />
+        <GameCanvas
+          engine={replay ? replay.engine : engine}
+          onRenderer={(r) => {
+            rendererRef.current = r;
+            boost.onRenderer(r);
+          }}
+        />
         {session.Overlay && !replay && <session.Overlay engine={engine} />}
         {replay && (
           <button className="replay-overlay" autoFocus onClick={() => { replay.skip(); setReplay(null); }}>
@@ -412,6 +489,16 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         {perfect && (
           <div key={`p${perfect.id}`} className="perfect-label" style={{ left: perfect.x, top: perfect.y }} aria-hidden="true">
             Perfect ×{perfect.combo}
+          </div>
+        )}
+        {storyOpen && level.story && <StoryIntro story={level.story} onClose={() => {
+          setStoryOpen(false);
+          // The "Under N seconds" stamp clock starts when the work order is closed, not when it opened.
+          engine.stats.startedAt = Date.now();
+        }} />}
+        {beat && (
+          <div key={`b${beat.id}`} className="perfect-label beat-label" aria-hidden="true">
+            On beat{beat.n > 1 ? ` ×${beat.n}` : ''}
           </div>
         )}
         {toast && (
@@ -441,6 +528,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         )}
       </div>
 
+      <MechanicControls engine={engine} paused={menuOpen || !!completion || boost.open || hintSheet || hintOpen || storyOpen} replaying={!!replay} announce={announce} />
       <div
         className={`tool-switch ${tools.length >= 4 ? 'tool-switch--many' : ''}`}
         role="group"
@@ -456,7 +544,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         ))}
       </div>
 
-      <nav className="toolbar" aria-label="Actions">
+      <nav className={`toolbar ${boostersOn ? 'toolbar--boost' : ''}`} aria-label="Actions">
         <button className="toolbar__btn" onClick={tb(() => engine.undo())} disabled={!s.canUndo || !!replay}>
           <Icon name="undo" />
           Undo
@@ -486,6 +574,20 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
             </>
           )}
         </button>
+        {boostersOn && (
+          <button className="toolbar__btn toolbar__btn--boost" onClick={tb(boost.openSheet)} disabled={s.solved || !!replay || !!boost.used}>
+            <Icon name="bolt" />
+            {boost.used ? 'Boosted' : 'Boost'}
+            {!boost.used && (stashCount > 0 || adsOn) && (
+              <>
+                <span className="hint-badge" aria-hidden="true">
+                  {stashCount > 0 ? stashCount : 'Ad'}
+                </span>
+                <span className="sr-only"> · {stashCount > 0 ? `${stashCount} in your stash` : 'watch an ad'}</span>
+              </>
+            )}
+          </button>
+        )}
         <button className="toolbar__btn toolbar__btn--primary" onClick={tb(() => engine.check())} disabled={s.solved || !!replay}>
           <Icon name="check" />
           Check
@@ -506,6 +608,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           }}
         />
       )}
+      {boost.open && boost.context && <BoostSheet context={boost.context} draw={boost.draw} onApply={boost.apply} onClose={boost.closeSheet} />}
       {menuOpen && (
         <SettingsSheet
           onClose={() => setMenuOpen(false)}
@@ -526,6 +629,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           onWatchReplay={() => startReplay('mine')}
           onWatchSolution={hintsAllowed ? () => startReplay('solution') : undefined}
           onTrack={onTrack}
+          boosters={boostersOn ? { attempt: attemptOf(engine), crate: session.mode === 'campaign' } : undefined}
           share={<ShareButton engine={engine} level={level} label={label} announce={(t) => announce(t, 'share')} />}
         />
       )}

@@ -1,7 +1,7 @@
 /** Rewarded-ad flows: show the ad, then (only if it was earned) apply the reward. */
 import { grantAdHint, recordItemAd, rentFromAd } from '../meta/meta';
 import { itemById } from '../meta/catalog';
-import { ads, type RewardOutcome } from './ads';
+import { ads, type RewardOutcome, type RewardPlacement } from './ads';
 
 /** Watch a rewarded ad; on success one hint unlock is granted and spent. */
 export async function watchForHint(): Promise<RewardOutcome> {
@@ -21,3 +21,9 @@ export async function watchForItem(id: string): Promise<ItemAdResult> {
   if (kind === 'rental') return { outcome, rented: rentFromAd(id) };
   return { outcome, ...recordItemAd(id) };
 }
+
+/**
+ * Watch a rewarded ad for a booster-economy feature. The placement travels with the request, and the
+ * caller applies the reward only when THIS promise resolves 'rewarded', so an ad can never pay another feature.
+ */
+export const watchFor = (placement: Exclude<RewardPlacement, 'hint' | 'unlock'>): Promise<RewardOutcome> => ads.provider.showRewarded(placement);

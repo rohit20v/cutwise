@@ -36,7 +36,8 @@ export type IconName =
   | 'plus'
   | 'trash'
   | 'share'
-  | 'rank';
+  | 'rank'
+  | 'stamp';
 
 const paths: Record<IconName, ReactElement> = {
   back: <path d="M15 5l-7 7 7 7" />,
@@ -75,6 +76,12 @@ const paths: Record<IconName, ReactElement> = {
       <ellipse cx="12" cy="7" rx="8" ry="3.5" />
       <path d="M4 7v5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V7" />
       <path d="M4 12v5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-5" />
+    </>
+  ),
+  stamp: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12.5l3 3 5-6" />
     </>
   ),
   trophy: (

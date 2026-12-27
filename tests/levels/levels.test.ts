@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { area, bounds } from '../../src/game/geometry/polygon';
 import { unionAll, regionsArea, intersect, multiToPC } from '../../src/game/geometry/boolean';
-import { ALL_LEVELS, LEVELS, bossChapter, LOG_LEVELS, WORKSHOP_LEVELS, chapters, requiredRank, workshopUnlocked } from '../../src/game/levels/levelRegistry';
+import { ALL_LEVELS, LEVELS, LOG_LEVELS, WORKSHOP_LEVELS } from '../../src/game/levels/levelRegistry';
+import { bossChapter, chapters, WORKSHOP_INFO, workshopUnlocked } from '../../src/game/levels/levelIndex';
 import { LOG_SIDES } from '../../src/game/levels/logShapes';
 import { BOARD, CHAPTERS, WORKSHOP_TRACK, type LevelDef } from '../../src/game/levels/levelTypes';
 import { runSolution, solutionCutChords } from '../../src/game/engine/solutionRunner';
@@ -19,10 +20,10 @@ describe('campaign', () => {
     expect(chapters().reduce((n, c) => n + c.levels.length, 0)).toBe(LEVELS.length);
   });
 
-  it('has six chapters of ten, each ending in its boss plank', () => {
-    expect(LEVELS).toHaveLength(60);
-    expect(chapters().map((c) => c.levels.length)).toEqual([10, 10, 10, 10, 10, 10]);
-    expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(6);
+  it('has thirteen chapters of ten, each ending in its boss plank', () => {
+    expect(LEVELS).toHaveLength(130);
+    expect(chapters().map((c) => c.levels.length)).toEqual(Array(13).fill(10));
+    expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(13);
     for (const { chapter, levels } of chapters()) {
       expect(levels[levels.length - 1].id).toBe(chapter.boss);
       expect(bossChapter(chapter.boss)).toBe(chapter);
@@ -42,6 +43,7 @@ describe('campaign', () => {
     expect(LEVELS.map((l) => l.id).slice(0, 3)).toEqual(['first-cut', 'stack', 'turn']);
     expect([19, 39].map((i) => LEVELS[i].id)).toEqual(['mitre-frame', 'grand-finale']);
     expect([49, 59].map((i) => LEVELS[i].id)).toEqual(['c5-boss', 'c6-boss']);
+    expect([69, 79, 89, 99, 109, 119, 129].map((i) => LEVELS[i]?.id)).toEqual([7, 8, 9, 10, 11, 12, 13].map((n) => `c${n}-boss`));
   });
 
   it('follows the difficulty curve: rise 1–20, breather 21–25, rise again', () => {
@@ -70,8 +72,15 @@ describe('campaign', () => {
       expect(d[i]).toBeGreaterThanOrEqual(5);
     }
     // 44–60: rising to the top again.
-    for (let i = 43; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
+    for (let i = 43; i < Math.min(60, d.length); i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1] - 0.5);
     if (d.length >= 60) expect(d[59]).toBeGreaterThanOrEqual(9.5);
+    // 61+: each chapter brings one new idea, so it opens easier (≥ 6) and climbs to its boss (≥ 9).
+    for (let c = 60; c < d.length; c += 10) {
+      const ch = d.slice(c, c + 10);
+      expect(ch[0], `chapter opening at ${c + 1}`).toBeGreaterThanOrEqual(6);
+      for (let i = 1; i < ch.length; i++) expect(ch[i], `level ${c + i + 1}`).toBeGreaterThanOrEqual(ch[i - 1] - 0.5);
+      expect(ch[ch.length - 1], `boss at ${c + 10}`).toBeGreaterThanOrEqual(9);
+    }
   });
 
   it('round-log track: log material only, rising difficulty, 15°-compatible logs', () => {
@@ -90,7 +99,7 @@ describe('campaign', () => {
     expect(WORKSHOP_LEVELS.length).toBeGreaterThanOrEqual(12);
     const d = WORKSHOP_LEVELS.map((l) => l.difficulty);
     for (let i = 1; i < d.length; i++) expect(d[i]).toBeGreaterThanOrEqual(d[i - 1]);
-    const ranks = WORKSHOP_LEVELS.map(requiredRank);
+    const ranks = WORKSHOP_INFO.map((l) => l.rank);
     for (let i = 1; i < ranks.length; i++) expect(ranks[i]).toBeGreaterThanOrEqual(ranks[i - 1]);
     expect(ranks[0]).toBe(WORKSHOP_TRACK.rank);
     const uses = (pred: (l: LevelDef) => boolean) => WORKSHOP_LEVELS.filter(pred).length;
@@ -107,7 +116,7 @@ describe('campaign', () => {
       // Solutions only use tools the level offers.
       for (const s of l.solution) if (s.type === 'jigsaw' || s.type === 'chisel' || s.type === 'glue') expect(l.tools).toContain(s.type);
     }
-    // Tools and wood rules stay out of chapters 1–4 and the log track (chapters 5–6 bring them in).
+    // Tools and wood rules stay out of chapters 1–4 and the log track (chapter 5 on brings them in).
     for (const l of [...LEVELS.slice(0, 40), ...LOG_LEVELS]) {
       expect(l.tools ?? [], l.id).toEqual([]);
       expect(l.extraPlanks ?? [], l.id).toEqual([]);
@@ -135,7 +144,7 @@ describe('campaign', () => {
     expect(LEVELS.slice(3, 40).every((l) => !l.coach)).toBe(true);
     // Chapter 5 opens with one coached level per tool.
     expect(LEVELS.slice(40, 43).map((l) => l.coach)).toEqual(['jigsaw', 'chisel', 'glue']);
-    expect(LEVELS.slice(43).every((l) => !l.coach)).toBe(true);
+    expect(LEVELS.slice(43, 60).every((l) => !l.coach)).toBe(true);
   });
 
   it('starts every level with unique plank geometry', () => {
@@ -170,9 +179,11 @@ describe.each(ALL_LEVELS.map((l) => [l.id, l] as const))('level %s', (_id, level
     expect(run.cuts).toBe(level.parCuts);
     expect(run.report.issues).toEqual([]);
     expect(run.report.solved).toBe(true);
-    // Material is conserved by every cut.
+    // Material is conserved by every cut. Lathe lines cross the round stock at irrational points, which the
+    // boolean engine rounds to its 1e-9 grid on every cut, so a few cuts may drift by ~1e-9 there.
     const total = run.pieces.reduce((s, p) => s + area(p.shape), 0);
-    expect(total).toBeCloseTo(plankArea(level), 9);
+    if (level.lathe) expect(Math.abs(total - plankArea(level))).toBeLessThan(2e-9);
+    else expect(total).toBeCloseTo(plankArea(level), 9);
     // The assembly matches essentially exactly, not just within tolerance.
     expect(run.report.missingArea).toBeLessThan(1e-6);
     expect(run.report.extraArea).toBeLessThan(1e-6);
