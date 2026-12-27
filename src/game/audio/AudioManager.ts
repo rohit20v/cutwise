@@ -9,6 +9,8 @@ export type SoundName =
   | 'star' // a star landing on the completion sheet; `step` = 0..2
   | 'coin' // wood chips counted
   | 'streak' | 'achievement' | 'rankup'
+  | 'slowmo' // the solving moment in slow motion: a falling, darkening whoosh
+  | 'ovation' // close call: a soft crowd "ooh" swell, then a wooden stamp thump
   | 'countdown' // timer warning tick
   | 'fail' // time ran out
   | 'jigsaw' | 'chisel' | 'glue';
@@ -377,6 +379,24 @@ export class AudioManager {
     src.stop(t + dur + 0.02);
   }
 
+  /** Noise that fades in for 60 % of `dur`, then out: a crowd-like swell. */
+  private noiseSwell(ctx: Ctx, out: AudioNode, t: number, dur: number, freq: number, q: number, vol: number) {
+    if (!this.noise) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+
   private tone(ctx: Ctx, out: AudioNode, t: number, freq: number, dur: number, vol: number, type: OscillatorType = 'sine', endFreq?: number) {
     const o = ctx.createOscillator();
     o.type = type;
@@ -494,6 +514,36 @@ export class AudioManager {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.12, f, 0.2));
         this.tone(ctx, out, t + 0.36, 2093, 0.5, 0.04);
         break;
+      case 'slowmo': {
+        // A filtered noise sweep that falls in pitch, like the saw winding down in slow motion.
+        if (!this.noise) break;
+        const src = ctx.createBufferSource();
+        src.buffer = this.noise;
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.Q.value = 1.4 * w.q;
+        f.frequency.setValueAtTime(1800 * w.bright, t);
+        f.frequency.exponentialRampToValueAtTime(220 * w.bright, t + 0.45);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.28, t + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+        src.connect(f).connect(g).connect(out);
+        src.start(t, Math.random());
+        src.stop(t + 0.52);
+        break;
+      }
+      case 'ovation': {
+        // Crowd: filtered noise swelling over ~0.4 s plus two soft vowel-ish glides; stamp lands at +0.42 s.
+        this.noiseSwell(ctx, out, t, 0.7, 700, 0.5, 0.1);
+        this.tone(ctx, out, t, 280, 0.6, 0.035, 'sine', 360);
+        this.tone(ctx, out, t, 420, 0.6, 0.02, 'sine', 520);
+        const s = t + 0.42;
+        this.tone(ctx, out, s, 110 * w.pitch, 0.16, 0.4 * Math.min(1.2, w.thud), 'triangle', 60);
+        this.noiseBurst(ctx, out, s, 0.05, 1200 * w.bright, 1, 0.2);
+        this.duck(true, 1);
+        break;
+      }
       case 'rankup':
         [392, 523.25, 659.25, 783.99].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.1, f, 0.22));
         [523.25, 659.25, 1046.5].forEach((f) => this.woodNote(ctx, out, t + 0.46, f, 0.18));

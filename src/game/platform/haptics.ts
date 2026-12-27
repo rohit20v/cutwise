@@ -25,6 +25,28 @@ const PATTERNS: Record<Exclude<HapticPattern, 'combo'>, { vibrate: number | numb
   tick: { vibrate: 5, native: { impact: 'light' } },
 };
 
+/**
+ * Per-wood signatures, mirroring the sound profiles in audio/woodSound.ts: oak a firm thunk, pine a soft
+ * buzz, walnut a deep double, log one heavy knock. Anything else gets the neutral default.
+ */
+export type WoodAction = 'cut' | 'place';
+interface WoodHaptic {
+  vibrate: number | number[];
+  impact: ImpactStyle;
+}
+const WOOD: Record<string, Record<WoodAction, WoodHaptic>> = {
+  oak: { cut: { vibrate: 18, impact: 'medium' }, place: { vibrate: 12, impact: 'light' } },
+  pine: { cut: { vibrate: [4, 10, 4, 10, 4], impact: 'light' }, place: { vibrate: [5, 8, 5], impact: 'light' } },
+  walnut: { cut: { vibrate: [16, 40, 22], impact: 'heavy' }, place: { vibrate: [10, 35, 14], impact: 'medium' } },
+  log: { cut: { vibrate: 34, impact: 'heavy' }, place: { vibrate: 26, impact: 'medium' } },
+};
+const WOOD_DEFAULT: Record<WoodAction, WoodHaptic> = { cut: { vibrate: 14, impact: 'medium' }, place: { vibrate: 8, impact: 'light' } };
+
+/** The signature for a material and action (exported for tests). */
+export function woodHaptic(action: WoodAction, material: string | null | undefined): WoodHaptic {
+  return (material && Object.prototype.hasOwnProperty.call(WOOD, material) ? WOOD[material] : WOOD_DEFAULT)[action];
+}
+
 function nativePlugin(): CapacitorHapticsPlugin | null {
   const cap = (globalThis as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { Haptics?: CapacitorHapticsPlugin } } })
     .Capacitor;
@@ -53,6 +75,19 @@ class Haptics {
         return;
       }
       vibrate(style === 'heavy' ? 24 : style === 'medium' ? 14 : 7);
+    } catch {
+      /* unavailable */
+    }
+  }
+
+  /** A cut or placement in the given wood. */
+  wood(action: WoodAction, material: string | null | undefined) {
+    if (!this.enabled) return;
+    try {
+      const h = woodHaptic(action, material);
+      const native = nativePlugin();
+      if (native) void native.impact({ style: h.impact.toUpperCase() as 'LIGHT' | 'MEDIUM' | 'HEAVY' }).catch(() => {});
+      else vibrate(h.vibrate);
     } catch {
       /* unavailable */
     }

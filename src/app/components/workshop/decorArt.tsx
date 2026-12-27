@@ -5,6 +5,7 @@
  * Scene units: 400 × 560. Wall above y 330, floor below.
  */
 import type { ReactNode } from 'react';
+import type { Season, SceneTime } from './season';
 
 export const SCENE_W = 400;
 export const SCENE_H = 560;
@@ -219,3 +220,138 @@ export const ART: Record<string, ReactNode> = {
     </>
   ),
 };
+
+/** Window frame: always present, drawn before the furniture. Outside shows the season. */
+export const WIN = { x: 92, y: 75, w: 88, h: 32 };
+
+export function WindowBase() {
+  const { x, y, w, h } = WIN;
+  return (
+    <g className="dc-win">
+      <defs>
+        <clipPath id="dc-win-clip">
+          <rect x={x} y={y} width={w} height={h} />
+        </clipPath>
+      </defs>
+      <rect className="a" x={x - 5} y={y - 5} width={w + 10} height={h + 10} />
+      <rect className="dc-sky" x={x} y={y} width={w} height={h} />
+      <g clipPath="url(#dc-win-clip)">
+        <path className="dc-hill" d={`M${x} ${y + h}V${y + 24}q16-7 32-2t30-4q14-4 26 2V${y + h}Z`} />
+      </g>
+    </g>
+  );
+}
+
+/** Seasonal pieces drawn inside the window (outside view) and over the frame (sill, panes). */
+export function WindowSeason({ season, evening }: { season: Season; evening: boolean }) {
+  const { x, y, w, h } = WIN;
+  const rainX = [8, 24, 40, 56, 72].map((d) => `M${x + d} ${y + 4}l-3 8M${x + d + 8} ${y + 20}l-3 8`).join('');
+  const out = (
+    <g clipPath="url(#dc-win-clip)">
+      {season === 'winter' && (
+        <g className="dc-snowfall">
+          {[0, 1].map((k) => (
+            <g key={k} transform={`translate(0 ${k * -h})`}>
+              {[10, 22, 35, 47, 60, 72, 82].map((d, i) => (
+                <circle key={d} className="dc-flake" cx={x + d} cy={y + ((i * 13) % h) + 3} r={i % 2 ? 1.3 : 1.8} />
+              ))}
+            </g>
+          ))}
+        </g>
+      )}
+      {season === 'spring' && <path className="dc-rain" d={rainX} />}
+      {season === 'autumn' && (
+        <>
+          <circle className="dc-leaf" cx={x + 18} cy={y + 12} r={2.6} />
+          <circle className="dc-leaf2" cx={x + 52} cy={y + 20} r={2.4} />
+          <circle className="dc-leaf" cx={x + 74} cy={y + 9} r={2.2} />
+          <path className="dc-trunk" d={`M${x + 64} ${y + h}v-14`} />
+        </>
+      )}
+      {season === 'summer' && !evening && <circle className="dc-sun" cx={x + 70} cy={y + 12} r={7} />}
+    </g>
+  );
+  const open = season === 'summer';
+  return (
+    <g className="dc-wins">
+      {out}
+      {/* frame bars: summer opens the left sash, so only the right half keeps its glass bar */}
+      <rect className="a" x={x + w / 2 - 1.5} y={y} width={3} height={h} />
+      <rect className="a" x={x} y={y + 13} width={w} height={3} />
+      {open && <path className="a" d={`M${x} ${y}l-14 4v${h - 8}l14 4Z`} />}
+      <rect className="b" x={x - 9} y={y + h + 5} width={w + 18} height={5} />
+      {season === 'winter' && (
+        <path className="dc-snow" d={`M${x - 8} ${y + h + 5}q4-6 10-5t9-3q7-2 12 2t12 0q8-4 14 1t12-1q7-3 11 2t8 4Z`} />
+      )}
+      {season === 'spring' && (
+        <>
+          <path className="dc-stem" d={`M${x + w - 18} ${y + h + 5}v-8m8 8v-6`} />
+          <circle className="k" cx={x + w - 18} cy={y + h - 5} r={3} />
+          <circle className="k" cx={x + w - 10} cy={y + h - 3} r={2.4} />
+        </>
+      )}
+    </g>
+  );
+}
+
+const GARLAND_X = [98, 112, 128, 144, 160, 176];
+const GARLAND_Y = [73, 77, 75, 77, 76, 74];
+
+export function WindowGarland() {
+  const { x, y, w } = WIN;
+  return (
+    <g className="dc-garland">
+      <path className="dc-vine" d={`M${x - 5} ${y - 4}q${w / 4 + 5} 16 ${w / 2 + 5} 4q${w / 4 + 5} 12 ${w / 2 + 5} -4`} />
+      {GARLAND_X.map((gx, i) => (
+        <circle key={gx} className={i % 2 ? 'k' : 'l'} cx={gx} cy={GARLAND_Y[i]} r={2.4} />
+      ))}
+    </g>
+  );
+}
+
+/** Season pieces on the floor and bench. */
+export function SeasonProps({ t }: { t: SceneTime }) {
+  return (
+    <g className="dc-props">
+      {t.season === 'winter' && (
+        <g>
+          <rect className="m" x={30} y={369} width={13} height={15} rx={2} />
+          <path className="x" d="M43 373q6 1 0 7" />
+          <rect className="dc-cocoa" x={31.500} y={370.500} width={10} height={3} />
+        </g>
+      )}
+      {t.season === 'spring' && (
+        <g>
+          <ellipse className="s" cx={230} cy={398} rx={16} ry={3} />
+          <path className="b" d="M219 380h22l-3 18h-16Z" />
+          <path className="dc-stem" d="M230 380v-24M230 372q-9-2-11-10M230 366q9-2 11-10" />
+          <circle className="dc-leaf2" cx={219} cy={361} r={4.500} />
+          <circle className="dc-leaf2" cx={241} cy={355} r={4.500} />
+          <circle className="dc-leaf2" cx={230} cy={353} r={4.500} />
+        </g>
+      )}
+      {t.season === 'summer' && !t.evening && (
+        <path className="dc-sunpatch" d="M214 336h58l36 70h-58Z M284 336h26l26 70h-26Z" />
+      )}
+      {t.season === 'autumn' && (
+        <g>
+          <path className="dc-leaf" d="M214 410q5-5 9 0q-4 5-9 0Z" />
+          <path className="dc-leaf2" d="M240 428q6-4 9 1q-5 4-9-1Z" />
+          <path className="dc-leaf" d="M262 396q5-5 9 0q-4 5-9 0Z" />
+          <path className="dc-leaf2" d="M196 380q5-4 8 1q-5 4-8-1Z" />
+        </g>
+      )}
+      {t.pumpkins && (
+        <g>
+          <ellipse className="s" cx={298} cy={432} rx={28} ry={3.500} />
+          <ellipse className="dc-pumpkin" cx={286} cy={420} rx={14} ry={11} />
+          <path className="x" d="M280 410q-3 10 0 20M286 409v22M292 410q3 10 0 20" />
+          <rect className="dc-trunk" x={284} y={405} width={4} height={6} />
+          <ellipse className="dc-pumpkin" cx={312} cy={426} rx={9} ry={7} />
+          <path className="x" d="M309 420q-2 6 0 12M315 420q2 6 0 12" />
+          <rect className="dc-trunk" x={310} y={417} width={3} height={5} />
+        </g>
+      )}
+    </g>
+  );
+}

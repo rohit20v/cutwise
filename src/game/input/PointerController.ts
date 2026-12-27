@@ -340,7 +340,7 @@ export class PointerController {
   private feedback(res: CutOutcome, sound: 'cut' | 'jigsaw' | 'chisel') {
     if (res.ok) {
       audio.play(sound);
-      haptics.impact('medium');
+      haptics.wood('cut', this.engine.level.plank.material);
     } else if (res.reason !== 'too-short') {
       audio.play('reject');
       haptics.notify('warning');

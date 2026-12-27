@@ -9,6 +9,7 @@ import { bossChapter, levelLabel, nextLevelInfo } from '../game/levels/levelInde
 import type { LevelDef } from '../game/levels/levelTypes';
 import type { LevelResult } from '../game/engine/scoring';
 import type { PlayMode, Rewards } from '../game/meta/meta';
+import { UNDOS_PER_ATTEMPT } from '../game/meta/undos';
 import { progress } from '../game/progression/ProgressManager';
 import type { CompletionInfo } from './components/CompletionSheet';
 
@@ -19,6 +20,8 @@ export interface SessionAction {
 
 export interface GameSession {
   mode: PlayMode;
+  /** Memory modes (Speed Cut): the target shows for `ms`, then fades to `alpha`. */
+  targetReveal?: { ms: number; alpha: number };
   /** Called once when the level is solved: persist and reward, return what the sheet shows. */
   complete: (engine: GameEngine) => CompletionInfo | Promise<CompletionInfo>;
   next: SessionAction | null;
@@ -34,7 +37,16 @@ export interface GameSession {
   hints?: boolean;
   /** Boosters (power-ups) in this session. Default true; Zen and other calm modes set false. */
   boosters?: boolean;
+  /**
+   * Undos per attempt (null = unlimited). Default: 2 in campaign, commissions and timed runs; unlimited for
+   * 'custom' sessions (Zen, editor playtests) and for coached tutorial levels. The weekly plank opts in with 2.
+   */
+  undos?: number | null;
 }
+
+/** The undo allowance a session gives a level (see `GameSession.undos`). */
+export const undoAllowanceFor = (session: GameSession, level: LevelDef): number | null =>
+  session.undos !== undefined ? session.undos : session.mode === 'custom' || level.coach ? null : UNDOS_PER_ATTEMPT;
 
 /** What a level start needs: the level, its display label and the session around it. */
 export interface GameStart {

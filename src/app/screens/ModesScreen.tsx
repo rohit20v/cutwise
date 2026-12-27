@@ -3,6 +3,7 @@ import { audio } from '../../game/audio/AudioManager';
 import { CONSTRAINT_TEXT, makeOrder, type Order } from '../../game/modes/commissions';
 import { modesStore, useModes } from '../../game/modes/store';
 import { CLEAR_CHIPS, daysLeft, THREE_STAR_CHIPS, weekLabel, weekOf } from '../../game/modes/weekly';
+import { SPEED_BEST_BONUS, SPEED_CHIP_CAP, SPEED_MS } from '../../game/modes/speedcut';
 import { ZEN_CHIPS } from '../../game/modes/zen';
 import type { Nav } from '../App';
 import { plural } from '../format';
@@ -69,6 +70,13 @@ export function ModesScreen({ nav }: { nav: Nav }) {
       title: 'Rush: one cut',
       text: `${RUSH_MS / 1000} seconds, +${RUSH_BONUS_MS / 1000} s per solve. One cut each.`,
       best: data.rushBest.solved ? `Best ${data.rushBest.solved} · streak ${data.rushBest.streak}` : 'No record yet',
+    },
+    {
+      kind: 'speedcut',
+      icon: 'bolt',
+      title: 'Speed cut',
+      text: `${SPEED_MS / 1000} seconds of small planks, each one instantly after the last. An at-par solve scores double. Up to ${SPEED_CHIP_CAP} chips a run, +${SPEED_BEST_BONUS} for a new best.`,
+      best: data.speedBest.score ? `Best ${data.speedBest.score} · ${data.speedBest.solved} planks` : 'No record yet',
     },
   ];
 
@@ -164,7 +172,7 @@ export function ModesScreen({ nav }: { nav: Nav }) {
           <div className="setting modes__relaxed">
             <div>
               <div className="setting__label">Relaxed timing</div>
-              <div className="setting__desc">No time limit in Time attack and Rush; the clock counts up. Relaxed runs don’t set records.</div>
+              <div className="setting__desc">No time limit in Time attack, Rush and Speed cut; the clock counts up. Relaxed runs don’t set records.</div>
             </div>
             <Switch label="Relaxed timing" checked={data.relaxed} onChange={(v) => modesStore.update((d) => ({ ...d, relaxed: v }))} />
           </div>

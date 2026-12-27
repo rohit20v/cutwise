@@ -34,6 +34,10 @@ export function Hud(run: TimedRun): ComponentType<EngineProps> {
             <>
               Streak <strong>{s.streak}</strong>
             </>
+          ) : s.kind === 'speedcut' ? (
+            <>
+              Score <strong>{s.score}</strong>
+            </>
           ) : (
             <>
               Solved <strong>{s.solved}</strong>
@@ -48,11 +52,12 @@ export function Hud(run: TimedRun): ComponentType<EngineProps> {
             run.skip();
           }}
         >
-          Skip{s.relaxed ? '' : s.kind === 'rush' ? ' −5s' : ' −10s'}
+          Skip{s.relaxed ? '' : s.kind === 'timeattack' ? ' −10s' : ' −5s'}
         </button>
         <span className="sr-only" role="status">
           {s.announcement}
         </span>
+        {s.kind === 'speedcut' && <span className="speed-wipe" aria-hidden="true" />}
       </>
     );
   };
@@ -71,19 +76,24 @@ export function Overlay(run: TimedRun): ComponentType<EngineProps> {
 function TimesUp({ run, s, panel }: { run: TimedRun; s: RunState; panel: React.RefObject<HTMLDivElement | null> }) {
   useDialog(panel, { initialFocus: '[data-autofocus]' });
   const rush = s.kind === 'rush';
+  const speed = s.kind === 'speedcut';
   return (
     <div className="modes-over">
       <div ref={panel} className="modes-over__panel" role="alertdialog" aria-modal="true" aria-labelledby="modes-over-title" tabIndex={-1}>
         <h2 id="modes-over-title">Time’s up</h2>
         <div className="modes-over__score tabular" data-testid="run-score">
-          {s.solved}
+          {speed ? s.score : s.solved}
         </div>
-        <p className="modes-over__label">{s.solved === 1 ? 'puzzle solved' : 'puzzles solved'}</p>
-        <p className="modes-over__best">
-          {s.newBest && s.solved > 0 ? 'New best' : `Best ${s.best}`}
+        <p className="modes-over__label">
+          {speed ? `${s.score === 1 ? 'point' : 'points'} · ${s.solved} ${s.solved === 1 ? 'plank' : 'planks'}, ${s.atPar} at par` : s.solved === 1 ? 'puzzle solved' : 'puzzles solved'}
+        </p>
+        <p className="modes-over__best" data-testid="run-best">
+          {s.newBest && s.score > 0 ? 'New best' : `Best ${s.best}`}
           {rush && s.bestStreak > 0 ? ` · longest streak ${s.bestStreak}` : ''}
         </p>
-        {!s.relaxed && !s.chanceUsed && (
+        {speed && !!s.paid && <p className="modes-over__best" data-testid="run-paid">+{s.paid} wood chips</p>}
+        {speed && s.relaxed && <p className="modes-over__best">Relaxed runs set no record and pay no chips.</p>}
+        {!speed && !s.relaxed && !s.chanceUsed && (
           <div className="modes-over__chance">
             <p className="ad-sheet__text">Need a few more seconds? Add {SECOND_CHANCE_MS / 1000} and finish this puzzle. Once per run.</p>
             <Offer
@@ -97,11 +107,11 @@ function TimesUp({ run, s, panel }: { run: TimedRun; s: RunState; panel: React.R
           </div>
         )}
         <div className="sheet__actions">
-          <button className={`btn btn-block ${s.chanceUsed || s.relaxed ? 'btn-primary' : 'btn-secondary'}`} data-autofocus onClick={() => run.again()}>
+          <button className={`btn btn-block ${speed || s.chanceUsed || s.relaxed ? 'btn-primary' : 'btn-secondary'}`} data-autofocus onClick={() => run.again()}>
             Play again
           </button>
           <button className="btn btn-secondary btn-block" onClick={() => run.exit()}>
-            Home
+            {speed ? 'Modes' : 'Home'}
           </button>
         </div>
       </div>

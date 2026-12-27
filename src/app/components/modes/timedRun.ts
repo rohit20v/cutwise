@@ -10,17 +10,20 @@ import { SECOND_CHANCE_MS } from '../../../game/boosters/ids';
 import type { GameEngine } from '../../../game/engine/GameEngine';
 import { generatePuzzle } from '../../../game/modes/generator';
 import { modesStore } from '../../../game/modes/store';
+import { SPEED_ADVANCE_MS, SPEED_MS, SPEED_SKIP_MS, speedChips, speedCutLevel, speedPoints } from '../../../game/modes/speedcut';
+import { prefersReducedMotion } from '../../../hooks/motion';
+import { awardChips } from './payout';
 import type { LevelDef } from '../../../game/levels/levelTypes';
 import type { Nav } from '../../App';
 import { after, rewardCompletion, type GameSession } from '../../session';
 import { formatClock, Hud, Overlay } from './TimedUi';
 
-export type TimedKind = 'timeattack' | 'rush';
+export type TimedKind = 'timeattack' | 'rush' | 'speedcut';
 
 export const TIME_ATTACK_MS = 180_000;
 export const RUSH_MS = 60_000;
 export const RUSH_BONUS_MS = 5_000;
-const SKIP_COST_MS: Record<TimedKind, number> = { timeattack: 10_000, rush: 5_000 };
+const SKIP_COST_MS: Record<TimedKind, number> = { timeattack: 10_000, rush: 5_000, speedcut: SPEED_SKIP_MS };
 
 export interface RunState {
   kind: TimedKind;
@@ -29,6 +32,12 @@ export interface RunState {
   ms: number;
   round: number;
   solved: number;
+  /** Speed Cut score (planks + at-par bonuses); equals `solved` in the other modes. */
+  score: number;
+  /** Speed Cut: planks solved in no more cuts than par. */
+  atPar: number;
+  /** Speed Cut: chips paid for this run (null until the time is up). */
+  paid: number | null;
   streak: number;
   bestStreak: number;
   over: boolean;
@@ -40,7 +49,7 @@ export interface RunState {
   announcement: string;
 }
 
-const MILESTONES = new Set([120, 60, 30, 10]);
+const MILESTONES: Record<TimedKind, Set<number>> = { timeattack: new Set([120, 60, 30, 10]), rush: new Set([30, 10]), speedcut: new Set([45, 30, 15, 10]) };
 
 export class TimedRun {
   private state: RunState;
@@ -52,6 +61,8 @@ export class TimedRun {
   private current: GameSession | null = null;
   private lastSecond = -1;
   private upcoming: { round: number; level: LevelDef } | null = null;
+  private advanceTimer = 0;
+  private readonly startBest: number;
   private counted = new Set<string>();
   private readonly baseSeed = (Math.random() * 0xffffffff) >>> 0;
   /** Stable per-run components for the game session. */
@@ -66,10 +77,11 @@ export class TimedRun {
     this.nav = nav;
     // Dev-only test hook: a short limit so e2e tests need not wait minutes.
     const override = import.meta.env.DEV ? (window as { __cutwiseLimitMs?: number }).__cutwiseLimitMs : undefined;
-    const limitMs = override ?? (kind === 'rush' ? RUSH_MS : TIME_ATTACK_MS);
+    const limitMs = override ?? (kind === 'rush' ? RUSH_MS : kind === 'speedcut' ? SPEED_MS : TIME_ATTACK_MS);
     const data = modesStore.get();
-    const best = kind === 'rush' ? data.rushBest.solved : data.timeAttackBest;
-    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, streak: 0, bestStreak: 0, over: false, chanceUsed: false, newBest: false, best, announcement: '' };
+    const best = kind === 'rush' ? data.rushBest.solved : kind === 'speedcut' ? data.speedBest.score : data.timeAttackBest;
+    this.startBest = best;
+    this.state = { kind, relaxed, ms: relaxed ? 0 : limitMs, round: 0, solved: 0, score: 0, atPar: 0, paid: null, streak: 0, bestStreak: 0, over: false, chanceUsed: false, newBest: false, best, announcement: '' };
   }
 
   subscribe = (fn: () => void) => {
@@ -84,6 +96,7 @@ export class TimedRun {
   }
 
   private levelFor(round: number): LevelDef {
+    if (this.kind === 'speedcut') return speedCutLevel(this.baseSeed, round);
     const d = this.kind === 'rush' ? Math.min(6, 1 + round * 0.35) : Math.min(7, 1.5 + round * 0.5);
     return generatePuzzle(this.baseSeed + round * 7919, d, { oneCut: this.kind === 'rush', name: this.kind === 'rush' ? 'One cut' : 'Round', id: `${this.kind}-${this.baseSeed}-${round}` }).level;
   }
@@ -97,14 +110,17 @@ export class TimedRun {
     this.paused = false;
     this.last = performance.now();
     if (!this.timer) this.timer = window.setInterval(this.tick, 200);
+    const speed = this.kind === 'speedcut';
     const session: GameSession = {
-      mode: this.kind,
+      // Speed Cut pays its own small chip amount at the end of the run, not per-puzzle rewards.
+      mode: speed ? 'custom' : this.kind,
       hints: false,
       boosters: false,
+      ...(speed && { targetReveal: { ms: 1000, alpha: 0.3 } }),
       complete: (engine) => this.onSolved(engine, lvl),
-      next: { label: this.kind === 'rush' ? 'Next cut' : 'Next puzzle', run: () => this.startRound() },
+      next: { label: this.kind === 'rush' ? 'Next cut' : speed ? 'Next plank' : 'Next puzzle', run: () => this.startRound() },
       replay: () => this.startRound(lvl),
-      exit: { label: 'Commissions', run: () => this.exit() },
+      exit: { label: speed ? 'Modes' : 'Commissions', run: () => this.exit() },
       // Rounds remount the game screen: only the latest session's end (leaving the mode) stops the run.
       onEnd: () => {
         if (this.current === session) this.dispose();
@@ -125,27 +141,45 @@ export class TimedRun {
     this.paused = true;
     const result = engine.result!;
     const s = this.state;
+    const speedRun = this.kind === 'speedcut';
+    // Clock left at the solve (before any Rush bonus): feeds the "close call" moment.
+    const secondsLeft = s.relaxed ? undefined : s.ms / 1000;
     if (!s.over && !this.counted.has(level.id)) {
       this.counted.add(level.id);
       const solved = s.solved + 1;
       const streak = this.kind === 'rush' ? (result.cuts <= 1 ? s.streak + 1 : 0) : s.streak + 1;
-      const patch: Partial<RunState> = { solved, streak, bestStreak: Math.max(s.bestStreak, streak) };
+      const patch: Partial<RunState> = { solved, score: s.score + 1, streak, bestStreak: Math.max(s.bestStreak, streak) };
+      if (this.kind === 'speedcut') {
+        const pts = speedPoints(result.cuts, level.parCuts);
+        patch.score = s.score + pts;
+        patch.atPar = s.atPar + (pts > 1 ? 1 : 0);
+        patch.announcement = `Solved. ${patch.score} ${patch.score === 1 ? 'point' : 'points'}`;
+      }
       if (this.kind === 'rush' && !s.relaxed) patch.ms = s.ms + RUSH_BONUS_MS;
-      if (!s.relaxed && solved > s.best) {
-        patch.best = solved;
+      const score = patch.score!;
+      if (!s.relaxed && score > s.best) {
+        patch.best = score;
         patch.newBest = true;
       }
       this.set(patch);
       this.saveBest();
+      if (speedRun) {
+        // No sheet between planks: the next one slides in as soon as the solve has registered.
+        window.clearTimeout(this.advanceTimer);
+        this.advanceTimer = window.setTimeout(() => !this.state.over && this.current && this.startRound(), prefersReducedMotion() ? 120 : SPEED_ADVANCE_MS);
+      }
     }
-    return after(rewardCompletion(engine, this.kind, level.id), (rewards) => ({ result, newBest: false, previousBest: 0, rewards }));
+    if (speedRun) return { result, newBest: false, previousBest: 0, rewards: null };
+    return after(rewardCompletion(engine, this.kind, level.id), (rewards) => ({ result, newBest: false, previousBest: 0, rewards, secondsLeft }));
   }
 
   private saveBest() {
     const s = this.state;
     if (s.relaxed) return;
     modesStore.update((d) =>
-      this.kind === 'rush'
+      this.kind === 'speedcut'
+        ? d.speedBest.score >= s.score ? d : { ...d, speedBest: { score: s.score, solved: s.solved } }
+        : this.kind === 'rush'
         ? { ...d, rushBest: { solved: Math.max(d.rushBest.solved, s.solved), streak: Math.max(d.rushBest.streak, s.bestStreak) } }
         : { ...d, timeAttackBest: Math.max(d.timeAttackBest, s.solved) },
     );
@@ -182,20 +216,25 @@ export class TimedRun {
     }
     this.lastSecond = sec;
     if (!s.relaxed && sec <= 10) audio.play('countdown');
-    this.set({ ms, announcement: !s.relaxed && MILESTONES.has(sec) ? `${formatClock(ms)} left` : s.announcement });
+    this.set({ ms, announcement: !s.relaxed && MILESTONES[this.kind].has(sec) ? `${formatClock(ms)} left` : s.announcement });
   };
 
   private finish() {
     this.dispose();
     this.saveBest();
     audio.play('fail');
-    this.set({ ms: 0, over: true, announcement: `Time's up. You solved ${this.state.solved}.` });
+    const s = this.state;
+    if (this.kind !== 'speedcut') return this.set({ ms: 0, over: true, announcement: `Time's up. You solved ${s.solved}.` });
+    // Chips are paid once, here; relaxed runs set no records and pay nothing.
+    const chips = s.relaxed ? 0 : speedChips(s.solved, s.newBest && this.startBest > 0);
+    const paid = awardChips(chips) ? chips : 0;
+    this.set({ ms: 0, over: true, paid, announcement: `Time's up. Score ${s.score}${paid ? `, ${paid} wood chips` : ''}.` });
   }
 
-  /** Second Chance: after time ran out, add 15 s and carry on with the same puzzle. Once per run, never in relaxed timing. */
+  /** Second Chance (not in Speed Cut: its 60 s is the whole point): after time ran out, add 15 s and carry on with the same puzzle. Once per run, never in relaxed timing. */
   secondChance() {
     const s = this.state;
-    if (!s.over || s.chanceUsed || s.relaxed) return;
+    if (!s.over || s.chanceUsed || s.relaxed || this.kind === 'speedcut') return;
     this.last = performance.now();
     this.lastSecond = -1;
     this.paused = false;
@@ -207,6 +246,7 @@ export class TimedRun {
   dispose() {
     window.clearInterval(this.timer);
     window.clearTimeout(this.prepTimer);
+    window.clearTimeout(this.advanceTimer);
     this.timer = 0;
   }
 

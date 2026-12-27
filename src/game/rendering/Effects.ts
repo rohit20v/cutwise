@@ -7,6 +7,7 @@ import { BOARD } from '../levels/levelTypes';
 import { DEFAULT_EQUIPPED, type Equipped } from '../meta/cosmetics';
 import { SAFE } from '../a11y/colorSafe';
 import { boardTheme } from '../themes/themes';
+import { lowPower } from '../platform/power';
 import { dashed } from './WoodRenderer';
 
 interface Particle {
@@ -36,6 +37,17 @@ const MAX_SWEEPS = 4;
 const SWEEP_TIME = 0.32;
 const BRASS = [0xc9a24a, 0xdcbb68, 0xb08a38];
 const BRASS_SWEEP = 0xe8cf86;
+/** Combo heat: the guide warms from the theme accent toward this at combos 2-4 and turns bright at 5+. */
+const HEAT_WARM = 0xffc247;
+const HEAT_EDGE = 0xfff0c8;
+const HEAT_COMBO_MAX = 5;
+const SPARK_EVERY = 0.07;
+const mix = (a: number, b: number, k: number): number => {
+  const r = ((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k;
+  const g = ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k;
+  const bl = (a & 255) + ((b & 255) - (a & 255)) * k;
+  return ((r | 0) << 16) | ((g | 0) << 8) | (bl | 0);
+};
 /** Live saw/jigsaw stroke (engine.cutPreview). `path` = freehand jigsaw line, world coords. */
 interface CutGuide {
   a: Point;
@@ -58,12 +70,18 @@ export class Effects {
   private accent = boardTheme().accent;
   private safe = false;
   private bladeSpin = 0;
+  /** Consecutive perfect cuts shown on the guide (0 = cold). */
+  private heat = 0;
+  private pips = new Graphics();
+  private pipsKey = -1;
+  private sparkT = 0;
   private lastCut: { a: Point; b: Point; locked: Point[] } | null = null;
   private dustDirty = false;
   reducedMotion = false;
 
   constructor() {
-    this.layer.addChild(this.guide, this.sweeps, this.dust, this.blade);
+    this.layer.addChild(this.guide, this.sweeps, this.dust, this.pips, this.blade);
+    this.pips.visible = false;
     this.blade.addChild(this.bladeG);
     this.drawBlade();
     this.blade.visible = false;
@@ -75,6 +93,22 @@ export class Effects {
     this.accent = this.safe ? SAFE.accent : boardTheme().accent;
     this.bladeG.clear();
     this.drawBlade();
+  }
+
+  /** Combo heat of the saw guide (consecutive perfect cuts); 0 cools it. Redraws the live guide once on change. */
+  setHeat(combo: number) {
+    const h = combo >= 2 ? combo : 0;
+    if (h === this.heat) return;
+    this.heat = h;
+    this.lastCut = null;
+  }
+
+  get dustColors(): readonly number[] {
+    return this.palette.dust;
+  }
+
+  get heated(): boolean {
+    return this.heat > 0;
   }
 
   /** Colour-safe: orange (Okabe-Ito) guide; the live guide is redrawn on its next change. */
@@ -118,6 +152,7 @@ export class Effects {
         this.lastCut = null;
       }
       this.blade.visible = false;
+      this.pips.visible = false;
       return;
     }
     const [a, b] = [cut.a, cut.b];
@@ -132,6 +167,39 @@ export class Effects {
     this.blade.position.set(at[0], at[1]);
     this.bladeSpin += dt * (this.reducedMotion ? 4 : 18);
     this.blade.rotation = this.bladeSpin;
+    this.updateHeat(a, b, at, dt, cut.path === undefined);
+  }
+
+  /** Heat pips (colour-safe: a count, not a hue) and kerf sparks while the guide is live. */
+  private updateHeat(a: Point, b: Point, at: Point, dt: number, straight: boolean) {
+    const pips = this.pips;
+    const show = this.safe && this.heat >= 2;
+    pips.visible = show;
+    if (show) {
+      const n = Math.min(HEAT_COMBO_MAX, this.heat);
+      if (this.pipsKey !== n) {
+        this.pipsKey = n;
+        pips.clear();
+        for (let i = 0; i < HEAT_COMBO_MAX; i++) {
+          const x = (i - (HEAT_COMBO_MAX - 1) / 2) * 0.2;
+          if (i < n) pips.rect(x - 0.07, -0.07, 0.14, 0.14).fill({ color: 0xffffff }).stroke({ width: 0.025, color: 0x101010 });
+          else pips.rect(x - 0.07, -0.07, 0.14, 0.14).stroke({ width: 0.025, color: 0xffffff, alpha: 0.8 });
+        }
+      }
+      pips.position.set(at[0], at[1] - 0.8);
+    } else this.pipsKey = -1;
+    if (this.heat < HEAT_COMBO_MAX || !straight || this.reducedMotion || lowPower()) return;
+    this.sparkT += dt;
+    if (this.sparkT < SPARK_EVERY) return;
+    this.sparkT = 0;
+    const t = Math.random();
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = -(b[1] - a[1]) / len;
+    const ny = (b[0] - a[0]) / len;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const sp = 0.6 + Math.random() * 1.2;
+    const size = 0.022 + Math.random() * 0.025;
+    this.spawn(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, nx * side * sp, ny * side * sp - 0.5, 0.25 + Math.random() * 0.25, size, size * 0.5, BRASS[(Math.random() * 3) | 0]);
   }
 
   /** True while anything here needs a render (particles, live saw). */
@@ -163,9 +231,14 @@ export class Effects {
       // Faint full-length guide.
       dashed(g, [a[0] - ux * far, a[1] - uy * far], [b[0] + ux * far, b[1] + uy * far], 0.2, 0.16);
       g.stroke({ width: 0.025, color: 0xf3efe6, alpha: 0.22 });
-      // Glow + main line.
-      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.2, color: this.accent, alpha: 0.18, cap: 'round' });
-      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.05, color: this.accent, alpha: 1, cap: 'round' });
+      // Glow + main line; combo heat warms the colour (2-4), then adds a bright core edge (5+).
+      const k = this.heat >= 2 ? Math.min(1, (this.heat - 1) / (HEAT_COMBO_MAX - 1)) : 0;
+      const col = mix(this.accent, HEAT_WARM, k * 0.85);
+      // Colour-safe: heat is also thicker, so it never depends on hue alone.
+      const w = 0.05 + (this.safe ? 0.04 : 0.02) * k;
+      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.2 + 0.05 * k, color: col, alpha: 0.18 + 0.08 * k, cap: 'round' });
+      g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: w, color: col, alpha: 1, cap: 'round' });
+      if (this.heat >= HEAT_COMBO_MAX) g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ width: 0.02, color: HEAT_EDGE, alpha: 0.95, cap: 'round' });
     }
     g.circle(a[0], a[1], 0.07).fill({ color: this.accent });
     for (const p of cut.locked) {

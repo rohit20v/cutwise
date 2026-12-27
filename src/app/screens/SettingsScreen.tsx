@@ -3,6 +3,7 @@ import { getColorSafe, setColorSafe, subscribeColorSafe } from '../../game/a11y/
 import { getProvider, subscribeAds } from '../../game/ads/ads';
 import { setAdsConsent } from '../../game/meta/account';
 import { audio } from '../../game/audio/AudioManager';
+import { lowPower, subscribePower, type BatterySaver } from '../../game/platform/power';
 import { progress } from '../../game/progression/ProgressManager';
 import { useDialog } from '../../hooks/useDialog';
 import { useProgress } from '../../hooks/useStores';
@@ -16,6 +17,12 @@ const TRACK_OPTIONS = [
   { id: 'sawdust', name: 'Sawdust', desc: 'Lo-fi electric piano' },
   { id: 'dusk', name: 'Dusk', desc: 'Ambient kalimba and pad' },
 ] as const;
+
+const SAVER_OPTIONS: readonly { id: BatterySaver; name: string; desc: string }[] = [
+  { id: 'auto', name: 'Auto', desc: 'Low battery or data saver' },
+  { id: 'on', name: 'On', desc: 'Always save' },
+  { id: 'off', name: 'Off', desc: 'Full effects' },
+];
 
 /** Reset confirmation: non-modal inline alert dialog; focus moves to the safe action and returns to "Reset progress". */
 function ConfirmReset({ onCancel, onConfirm, play }: { onCancel: () => void; onConfirm: () => void; play: (fn: () => void) => () => void }) {
@@ -53,6 +60,14 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
     const t = TRACK_OPTIONS[(i + TRACK_OPTIONS.length) % TRACK_OPTIONS.length];
     progress.updateSettings({ musicTrack: t.id, musicMuted: false });
     trackRefs.current[TRACK_OPTIONS.indexOf(t)]?.focus();
+  };
+
+  const saving = useSyncExternalStore(subscribePower, lowPower);
+  const saverRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const chooseSaver = (i: number) => {
+    const k = (i + SAVER_OPTIONS.length) % SAVER_OPTIONS.length;
+    progress.updateSettings({ batterySaver: SAVER_OPTIONS[k].id });
+    saverRefs.current[k]?.focus();
   };
 
   const btn = (fn: () => void) => () => {
@@ -126,6 +141,48 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             </div>
             <Switch label="Cut snapping" checked={settings.cutSnapping} onChange={(v) => progress.updateSettings({ cutSnapping: v })} />
           </div>
+        </section>
+
+        <section className="settings-section" aria-labelledby="set-perf">
+          <h2 className="settings-section__title" id="set-perf">
+            Performance
+          </h2>
+          <div className="setting">
+            <div>
+              <div className="setting__label" id="saver-label">
+                Battery saver
+              </div>
+              <div className="setting__desc">Fewer effects, no celebration burst and no music. Sound effects stay.</div>
+            </div>
+          </div>
+          <div className="tracks tracks--3" role="radiogroup" aria-labelledby="saver-label" aria-describedby="saver-status">
+            {SAVER_OPTIONS.map((o, i) => (
+              <button
+                key={o.id}
+                ref={(el) => {
+                  saverRefs.current[i] = el;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={settings.batterySaver === o.id}
+                tabIndex={settings.batterySaver === o.id ? 0 : -1}
+                className="track"
+                onClick={btn(() => progress.updateSettings({ batterySaver: o.id }))}
+                onKeyDown={(e) => {
+                  const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                  if (!d) return;
+                  e.preventDefault();
+                  chooseSaver(i + d);
+                }}
+              >
+                <span className="track__name">{o.name}</span>
+                <span className="track__desc">{o.desc}</span>
+              </button>
+            ))}
+          </div>
+          <p className="setting__desc" id="saver-status" role="status">
+            {saving ? 'Battery saver is active. Music paused to save battery.' : ''}
+          </p>
         </section>
 
         <section className="settings-section" aria-labelledby="set-access">

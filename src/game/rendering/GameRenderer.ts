@@ -14,21 +14,34 @@ import type { Point, Polygon } from '../geometry/types';
 import { BOARD } from '../levels/levelTypes';
 import { DEFAULT_EQUIPPED, equipped, type Equipped } from '../meta/cosmetics';
 import { boardTheme, type BoardTheme } from '../themes/themes';
+import { lowPower } from '../platform/power';
 import { pickResolution } from '../platform/support';
 import { Effects } from './Effects';
 import { MechanicsView, type Pose } from './MechanicsView';
 import { BoosterOverlays } from './Overlays';
+import { SawdustPile } from './SawdustPile';
 import { dashed, PieceView, textureOriginFor } from './WoodRenderer';
 
 const BOARD_PAD_PX = 10;
 /** Time scale and real-time length of the slow-motion beat when a level is solved. */
 const SLOWMO_SCALE = 0.35;
-const SLOWMO_SECONDS = 0.3;
+const SLOWMO_SECONDS = 0.4;
+/** Combo heat cools after this long without a cut. */
+const HEAT_IDLE_SECONDS = 6;
+/** A 3-star solve sweeps the sawdust away this long after the solve. */
+const SWEEP_DELAY_SECONDS = 0.45;
+const SWIPE_PX = 70;
 /** Perfect-solve flourish: total length, slow-motion length (real seconds) and peak extra board zoom. */
 const FLOURISH_SECONDS = 0.6;
 const FLOURISH_ZOOM = 0.035;
 /** DOM event fired on the canvas for every perfect cut (client coordinates of the kerf midpoint). */
 export const PERFECT_EVENT = 'cutwise:perfect';
+/** DOM event fired on the canvas when the solving moment slows down (audio can pitch the saw down for `ms`). */
+export const SLOWMO_EVENT = 'cutwise:slowmo';
+export interface SlowmoDetail {
+  scale: number;
+  ms: number;
+}
 export interface PerfectDetail {
   x: number;
   y: number;
@@ -53,6 +66,8 @@ export class GameRenderer {
   private root = new Container();
   private bg = new Graphics();
   private targetG = new Graphics();
+  /** Resting target opacity (1; lower in memory modes). */
+  private targetAlpha = 1;
   private shadowLayer = new Container();
   private pieceLayer = new Container();
   private overlay = new Graphics();
@@ -60,6 +75,11 @@ export class GameRenderer {
   private effectsMask = new Graphics();
   private mech = new MechanicsView();
   private boost = new BoosterOverlays();
+  private pile = new SawdustPile();
+  /** Seconds until the 3-star sawdust sweep starts (0 = none pending). */
+  private sweepIn = 0;
+  private heatIdle = 0;
+  private swipe: { x: number; y: number } | null = null;
   private flourishT = 0;
   /** Reused per piece per frame by `mech.pose`. */
   private pose: Pose = { tx: 0, ty: 0, rot: 0 };
@@ -112,7 +132,7 @@ export class GameRenderer {
     host.appendChild(this.app.canvas);
     this.app.canvas.style.touchAction = 'none';
     this.app.canvas.style.display = 'block';
-    this.root.addChild(this.bg, this.mech.under, this.targetG, this.shadowLayer, this.pieceLayer, this.mech.over, this.boost.layer, this.overlay, this.effects.layer, this.effectsMask);
+    this.root.addChild(this.bg, this.pile.layer, this.mech.under, this.targetG, this.shadowLayer, this.pieceLayer, this.mech.over, this.boost.layer, this.overlay, this.effects.layer, this.effectsMask);
     // Keep the saw guide inside the workbench.
     this.effectsMask.rect(0, 0, BOARD.width, BOARD.height).fill({ color: 0xffffff });
     this.effects.layer.mask = this.effectsMask;
@@ -125,6 +145,37 @@ export class GameRenderer {
     this.app.canvas.addEventListener('webglcontextrestored', () => this.invalidate());
     this.app.ticker.add((t) => this.tick(t.deltaMS / 1000), undefined, UPDATE_PRIORITY.LOW);
     this.unsubSafe = subscribeColorSafe((on) => this.setColorSafe(on));
+    // Swiping across a solved board sweeps the sawdust away. Passive listeners: they never touch gameplay input.
+    const c = this.app.canvas;
+    c.addEventListener('pointerdown', this.onSwipeDown, { passive: true });
+    c.addEventListener('pointermove', this.onSwipeMove, { passive: true });
+    c.addEventListener('pointerup', this.onSwipeEnd, { passive: true });
+    c.addEventListener('pointercancel', this.onSwipeEnd, { passive: true });
+  }
+
+  private onSwipeDown = (ev: PointerEvent) => {
+    this.swipe = this.engine?.solved && this.pile.size ? { x: ev.clientX, y: ev.clientY } : null;
+  };
+  private onSwipeMove = (ev: PointerEvent) => {
+    const s = this.swipe;
+    if (!s || !this.engine?.solved) return;
+    if (Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < SWIPE_PX) return;
+    this.swipe = null;
+    this.startSweep();
+  };
+  private onSwipeEnd = () => {
+    this.swipe = null;
+  };
+
+  private startSweep() {
+    this.sweepIn = 0;
+    this.pile.sweep(this.reducedMotion);
+    this.needsRender = true;
+  }
+
+  /** Debug/test hook: number of sawdust mounds on the board. */
+  get pileSize(): number {
+    return this.pile.size;
   }
 
   /** Debug/test hook: is the colour-safe mode active in this renderer? */
@@ -155,6 +206,9 @@ export class GameRenderer {
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
     this.splitAnims.clear();
+    this.pile.clear();
+    this.sweepIn = 0;
+    this.effects.setHeat(0);
     this.syncedVersion = -1;
     this.hintVersion = -1;
     this.ovKey.on = false;
@@ -213,6 +267,13 @@ export class GameRenderer {
     }
   }
 
+  /** Memory modes: fade the target outline to `alpha` (1 = normal). The solve flash still shows it fully. */
+  setTargetAlpha(alpha: number): void {
+    this.targetAlpha = Math.min(1, Math.max(0, alpha));
+    if (this.solveFlash === 0) this.targetG.alpha = this.targetAlpha;
+    this.needsRender = true;
+  }
+
   /** Request a render on the next tick (for anything that changes the picture outside tick). */
   invalidate() {
     this.needsRender = true;
@@ -245,6 +306,19 @@ export class GameRenderer {
         const side = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny >= 0 ? 1 : -1;
         this.splitAnims.set(id, { nx: nx * side, ny: ny * side, t: 0 });
       }
+      if (!this.engine?.ghost) {
+        this.effects.setHeat(e.perfect ? e.combo : 0);
+        this.heatIdle = 0;
+        if (!lowPower()) {
+          let mx = 0;
+          let total = 0;
+          for (const [ca, cb] of e.chords) {
+            mx += (ca[0] + cb[0]) / 2 / e.chords.length;
+            total += Math.hypot(cb[0] - ca[0], cb[1] - ca[1]);
+          }
+          this.pile.add(mx, total, this.dustColors());
+        }
+      }
       for (const [ca, cb] of e.chords) {
         this.effects.burstAlong(ca, cb);
         if (e.perfect) this.effects.perfectAlong(ca, cb);
@@ -256,7 +330,11 @@ export class GameRenderer {
     } else if (e.type === 'solved') {
       this.solveFlash = 0.0001;
       this.drawTarget(this.engine!.level.target, true);
-      if (!this.reducedMotion) this.slowmo = SLOWMO_SECONDS;
+      if (!this.reducedMotion && !lowPower()) {
+        this.slowmo = Math.max(this.slowmo, SLOWMO_SECONDS);
+        if (!this.engine!.ghost) this.canvas.dispatchEvent(new CustomEvent<SlowmoDetail>(SLOWMO_EVENT, { bubbles: true, detail: { scale: SLOWMO_SCALE, ms: SLOWMO_SECONDS * 1000 } }));
+      }
+      if (this.engine!.result?.stars === 3 && !this.engine!.ghost && this.pile.size) this.sweepIn = SWEEP_DELAY_SECONDS;
       for (const t of this.engine!.level.target) {
         for (let i = 0; i < t.length; i++) this.effects.burstAlong(t[i], t[(i + 1) % t.length]);
         let cx = 0;
@@ -269,6 +347,9 @@ export class GameRenderer {
       }
     } else if (e.type === 'reset') {
       this.drawTarget(this.engine!.level.target, false);
+      this.pile.clear();
+      this.sweepIn = 0;
+      this.effects.setHeat(0);
     }
   }
 
@@ -480,7 +561,7 @@ export class GameRenderer {
       this.targetG.alpha = 0.6 + 0.4 * Math.abs(Math.cos(this.solveFlash * 6));
       if (this.solveFlash > 1) {
         this.solveFlash = 0;
-        this.targetG.alpha = 1;
+        this.targetG.alpha = this.targetAlpha;
       }
       dirty = true;
     }
@@ -496,6 +577,19 @@ export class GameRenderer {
       dirty = true;
     }
 
+    if (this.sweepIn > 0) {
+      this.sweepIn -= realDt;
+      if (this.sweepIn <= 0) this.startSweep();
+      dirty = true;
+    }
+    if (this.pile.update(realDt)) dirty = true;
+    if (this.effects.heated && !e.ghost) {
+      this.heatIdle += realDt;
+      if (this.heatIdle > HEAT_IDLE_SECONDS) {
+        this.effects.setHeat(0);
+        dirty = true;
+      }
+    }
     this.effects.reducedMotion = this.reducedMotion;
     this.effects.setCut(e.cutPreview, e.ghost ? e.ghostPointer : this.pointer, dt);
     // A replay animates continuously: re-render every frame while it is attached.
@@ -527,6 +621,10 @@ export class GameRenderer {
     }
   }
 
+  private dustColors(): readonly number[] {
+    return this.effects.dustColors;
+  }
+
   emitDust(p: Point, n: number) {
     this.effects.emitDust(p[0], p[1], n, 0.6);
   }
@@ -540,6 +638,13 @@ export class GameRenderer {
     this.destroyed = true;
     this.unsub?.();
     this.unsubSafe?.();
+    if (this.initialized) {
+      const c = this.app.canvas;
+      c.removeEventListener('pointerdown', this.onSwipeDown);
+      c.removeEventListener('pointermove', this.onSwipeMove);
+      c.removeEventListener('pointerup', this.onSwipeEnd);
+      c.removeEventListener('pointercancel', this.onSwipeEnd);
+    }
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
     if (this.initialized) this.app.destroy(true, { children: true });

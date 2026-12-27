@@ -149,6 +149,17 @@
   border-style: dashed;
 }
 
+/* Close call: an ink-stamp look (double rule, slight tilt). The words carry the meaning; the style only decorates. */
+.moment--close {
+  border: 3px double var(--accent);
+  rotate: -1deg;
+}
+
+.moment--close .moment__text strong {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
 .moment__badge {
   flex: none;
   display: grid;

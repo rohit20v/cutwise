@@ -5,6 +5,7 @@ import { useProgress } from '../../hooks/useStores';
 import { audio } from '../../game/audio/AudioManager';
 import { IconButton, Wordmark } from '../components/Common';
 import { Icon } from '../components/Icon';
+import { HeroPlank } from '../components/HeroPlank';
 import { MetaBadge } from '../components/MetaBadge';
 
 interface HomeProps {
@@ -30,17 +31,6 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
   // A side track with content the player has not opened yet.
   const fresh = useMemo(() => progress.newTracks()[0], [data]);
   const started = progress.completedCount() > 0;
-  // The oak texture lives in a lazy chunk; the plain oak colour shows until it is ready.
-  const [wood, setWood] = useState('');
-  useEffect(() => {
-    let live = true;
-    import('../../game/rendering/woodTextures')
-      .then((m) => live && setWood(m.generateWoodCanvas('oak', 512, 48).toDataURL('image/jpeg', 0.85)))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
   // The equipped title's name lives in the lazy titles module (it also checks the title is still unlocked).
   const titleId = data.meta.title;
   const [nameplate, setNameplate] = useState('');
@@ -54,7 +44,6 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
       live = false;
     };
   }, [titleId]);
-  const plankStyle = { backgroundColor: 'var(--oak)', ...(wood && { backgroundImage: `url(${wood})` }) };
 
   return (
     <main className="screen home">
@@ -69,10 +58,7 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
         </h1>
         {titleId && nameplate && <div className="home__nameplate">{nameplate}</div>}
         <div className="home__tagline">Cut smart. Waste less.</div>
-        <div className="home__plank" aria-hidden="true">
-          <div className="home__plank-piece home__plank-piece--a" style={plankStyle} />
-          <div className="home__plank-piece home__plank-piece--b" style={plankStyle} />
-        </div>
+        <HeroPlank />
       </div>
 
       <div className="home__actions">

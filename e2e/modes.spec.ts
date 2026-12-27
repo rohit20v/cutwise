@@ -233,3 +233,60 @@ test('weekly boss plank: clear pays once, best and hall of fame show on the hub'
   await expect(page.getByRole('dialog', { name: 'Level complete' })).toBeVisible();
   expect(await progressChips(page)).toBe(first);
 });
+
+test('speed cut: planks follow each other without a sheet, score counts, time-up saves the best and pays', async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => ((window as unknown as { __cutwiseLimitMs: number }).__cutwiseLimitMs = 20_000));
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Commissions' }).click();
+  const card = page.getByRole('button', { name: /Speed cut/ });
+  await expect(card).toContainText('No record yet');
+  await snap(page, 'speed-hub.png');
+  await card.click();
+  await engineReady(page);
+  await expect(page.getByTestId('run-count')).toContainText('Score 0');
+  await expect(page.getByRole('button', { name: 'Hint' })).toBeHidden();
+  const first = await page.evaluate(() => (window as W).__cutwise!.engine.level.id);
+  await solve(page);
+  await page.clock.runFor(700);
+  await engineReady(page);
+  // No completion sheet; a new plank is on the bench and the score moved.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as W).__cutwise!.engine.level.id)).not.toBe(first);
+  await expect(page.getByTestId('run-count')).toContainText(/Score [12]/);
+  await snap(page, 'speed-run.png');
+  await solve(page);
+  await page.clock.runFor(700);
+  await engineReady(page);
+  await page.clock.runFor(25_000);
+  const over = page.getByRole('alertdialog', { name: 'Time’s up' });
+  await expect(over).toBeVisible();
+  const score = Number(await over.getByTestId('run-score').innerText());
+  expect(score).toBeGreaterThanOrEqual(2);
+  await expect(over.getByTestId('run-best')).toHaveText('New best');
+  await expect(over.getByTestId('run-paid')).toHaveText('+2 wood chips');
+  await expect(over.getByText(/Second Chance|seconds · /)).toHaveCount(0);
+  const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
+  expect(saved.speedBest).toEqual({ score, solved: 2 });
+  expect(await progressChips(page)).toBe(2);
+  await snap(page, 'speed-timesup.png');
+  await over.getByRole('button', { name: 'Modes' }).click();
+  await expect(page.getByRole('button', { name: /Speed cut/ })).toContainText(`Best ${score}`);
+});
+
+test('speed cut: relaxed timing counts up and sets no record', async ({ page, errors }) => {
+  void errors;
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Commissions' }).click();
+  await page.getByRole('switch', { name: 'Relaxed timing' }).click();
+  await page.getByRole('button', { name: /Speed cut/ }).click();
+  await engineReady(page);
+  await expect(page.getByRole('timer', { name: 'Time played' })).toBeVisible();
+  await solve(page);
+  await page.clock.runFor(70_000);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  const saved = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), MODES_KEY))!);
+  expect(saved.speedBest.score).toBe(0);
+});

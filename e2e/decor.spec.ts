@@ -85,3 +85,42 @@ for (const theme of ['workshop', 'kyoto'] as const) {
     });
   }
 }
+
+const CH_SEEN = { v: 1, ids: ['workbench'] };
+const SEASONS: [string, string, RegExp, string][] = [
+  ['winter', '2027-01-05T14:00:00', /in winter\./, '.dc-snow'],
+  ['spring', '2027-04-10T14:00:00', /in spring\./, '.dc-rain'],
+  ['summer', '2027-07-10T14:00:00', /in summer\./, '.dc-sunpatch'],
+  ['autumn', '2027-10-28T14:00:00', /in autumn\./, '.dc-pumpkin'],
+];
+
+for (const [name, iso, label, marker] of SEASONS) {
+  for (const theme of ['workshop', 'nordic']) {
+    test(`season ${name} (${theme})`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(iso));
+      await open(page, save(CH, 12000, { 'first-cut': '2026-01-02' }, theme), CH_SEEN);
+      await expect(page.getByRole('img', { name: label })).toBeVisible();
+      await expect(page.locator(`.dc-scene ${marker}`).first()).toBeAttached();
+      await expect(page.getByText(/of 22 pieces/).first()).toBeVisible();
+      await page.waitForTimeout(1200);
+      await snap(page.locator('.ws-scroll'), `${name}-${theme}-390.png`);
+    });
+  }
+}
+
+test('winter garland and evening sky', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-27T20:00:00'));
+  await open(page, MID, { v: 1, ids: [] });
+  await expect(page.locator('.dc-garland')).toBeAttached();
+  await expect(page.locator('.dc-scene.dc-night')).toBeAttached();
+  await expect(page.getByRole('img', { name: /in winter evening/ })).toBeVisible();
+});
+
+test('snowfall is a single paused-able CSS animation and stops under reduced motion', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date('2027-01-05T12:00:00'));
+  await open(page, MID, { v: 1, ids: [] });
+  expect(await page.locator('.dc-snowfall').evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+  await ctx.close();
+});

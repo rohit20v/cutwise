@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
+import { lowPower, setBatterySaver, startPowerDetection, subscribePower } from '../game/platform/power';
 import { trackOf } from '../game/levels/levelIndex';
 import { loadedLevels, loadLevels, preloadLevels, type LevelData } from '../game/levels/loadLevels';
 import { progress } from '../game/progression/ProgressManager';
@@ -107,6 +108,9 @@ export function App() {
     else focusHeading();
   }, [route.name]);
   const data = useProgress();
+  const saving = useSyncExternalStore(subscribePower, lowPower);
+  useEffect(startPowerDetection, []);
+  useEffect(() => setBatterySaver(data.settings.batterySaver), [data.settings.batterySaver]);
 
   // Apply settings to platform services.
   useEffect(() => {
@@ -120,9 +124,10 @@ export function App() {
       sfx: data.settings.sfxVolume,
       saw: data.settings.sawVolume,
       ui: data.settings.uiVolume,
-      music: data.settings.musicMuted ? 0 : data.settings.musicVolume,
+      // Battery saver pauses the music loop (effects stay).
+      music: data.settings.musicMuted || saving ? 0 : data.settings.musicVolume,
     });
-  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume, data.settings.musicMuted]);
+  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume, data.settings.musicMuted, saving]);
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
 

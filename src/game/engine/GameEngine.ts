@@ -179,6 +179,7 @@ export class GameEngine {
       selectedId: this.selectedId,
       tool: this.tool,
       canUndo: this.past.length > 0 && !this.solved,
+      undosLeft: this.undosLeft,
       canRedo: this.future.length > 0 && !this.solved,
       solved: this.solved,
       result: this.result,
@@ -331,14 +332,40 @@ export class GameEngine {
     this.refreshFitted();
   }
 
-  undo() {
-    if (this.solved) return;
-    const s = this.past.pop();
-    if (!s) return;
+  /** Undos this attempt may use (null = unlimited). Bonus undos (`grantUndo`) add to it; Restart resets both. */
+  private undoAllowance: number | null = null;
+  private bonusUndos = 0;
+
+  /** Undos left this attempt, or null when unlimited. */
+  get undosLeft(): number | null {
+    return this.undoAllowance === null ? null : Math.max(0, this.undoAllowance + this.bonusUndos - this.stats.undos);
+  }
+
+  /** Limit undos per attempt (null = unlimited). Set once when a game starts. */
+  setUndoAllowance(n: number | null) {
+    this.undoAllowance = n;
+    this.emit({ type: 'history' });
+  }
+
+  /** One more undo for this attempt (after a rewarded ad or a chip payment). */
+  grantUndo() {
+    this.bonusUndos++;
+    this.emit({ type: 'history' });
+  }
+
+  /**
+   * Take the last action back. Undoing nothing is a no-op that costs nothing; a refusal is never logged or counted.
+   * Returns 'limit' when the allowance is used up so the UI can offer more.
+   */
+  undo(): 'undone' | 'nothing' | 'limit' {
+    if (this.solved || this.past.length === 0) return 'nothing';
+    if (this.undosLeft === 0) return 'limit';
+    const s = this.past.pop()!;
     this.stats.undos++;
     this.future.push(this.snapshot());
     this.restore(s);
     this.emit({ type: 'history' });
+    return 'undone';
   }
 
   redo() {
@@ -368,6 +395,7 @@ export class GameEngine {
     this.fitted.clear();
     this.fitProgress = 0;
     this.stats = freshStats();
+    this.bonusUndos = 0;
     this.hasMoved = false;
     this.message = null;
     this.emit({ type: 'reset' });
