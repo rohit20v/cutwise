@@ -45,3 +45,38 @@ describe('seen store sanitiser', () => {
     expect(sanitizeSeen({ ids: Array(10000).fill('stool') })).toEqual(['stool']);
   });
 });
+
+import { sceneTime, seasonFor } from '../../src/app/components/workshop/season';
+
+describe('seasonFor (northern hemisphere, local date)', () => {
+  const d = (y: number, m: number, day: number, h = 12) => new Date(y, m - 1, day, h);
+  it('meteorological boundaries', () => {
+    expect(seasonFor(d(2026, 11, 30))).toBe('autumn');
+    expect(seasonFor(d(2026, 12, 1))).toBe('winter');
+    expect(seasonFor(d(2027, 2, 28))).toBe('winter');
+    expect(seasonFor(d(2027, 3, 1))).toBe('spring');
+    expect(seasonFor(d(2027, 5, 31))).toBe('spring');
+    expect(seasonFor(d(2027, 6, 1))).toBe('summer');
+    expect(seasonFor(d(2027, 8, 31))).toBe('summer');
+    expect(seasonFor(d(2027, 9, 1))).toBe('autumn');
+    expect(seasonFor(d(2027, 1, 1))).toBe('winter');
+  });
+  it('garland Dec 20 to Jan 2', () => {
+    expect(sceneTime(d(2026, 12, 19)).garland).toBe(false);
+    expect(sceneTime(d(2026, 12, 20)).garland).toBe(true);
+    expect(sceneTime(d(2027, 1, 2)).garland).toBe(true);
+    expect(sceneTime(d(2027, 1, 3)).garland).toBe(false);
+  });
+  it('pumpkins Oct 25 to 31 only', () => {
+    expect(sceneTime(d(2026, 10, 24)).pumpkins).toBe(false);
+    expect(sceneTime(d(2026, 10, 25)).pumpkins).toBe(true);
+    expect(sceneTime(d(2026, 10, 31)).pumpkins).toBe(true);
+    expect(sceneTime(d(2026, 11, 1)).pumpkins).toBe(false);
+  });
+  it('evening from 19:00 until 05:59', () => {
+    expect(sceneTime(d(2026, 6, 1, 18)).evening).toBe(false);
+    expect(sceneTime(d(2026, 6, 1, 19)).evening).toBe(true);
+    expect(sceneTime(d(2026, 6, 1, 5)).evening).toBe(true);
+    expect(sceneTime(d(2026, 6, 1, 6)).evening).toBe(false);
+  });
+});

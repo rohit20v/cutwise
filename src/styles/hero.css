@@ -1,0 +1,57 @@
+/* Home hero plank, static part (HeroPlank.tsx, in the main bundle: first paint). The loop, seam, dust and
+   drag styles live in hero-live.css, loaded with the interactive chunk. Transform, opacity and clip-path only. */
+.hp {
+  --pa: polygon(0 0, 58% 0, 44% 100%, 0 100%);
+  --pb: polygon(58% 0, 100% 0, 100% 100%, 44% 100%);
+  --nx: 10px;
+  --ny: 0px;
+  --rot: 1.6deg;
+  --kx: 58%;
+  --ky: 0px;
+  --kl: 94px;
+  --ka: 1.7rad;
+  --qx: 44%;
+  --qy: 92px;
+  position: relative;
+  width: min(78vw, 360px);
+  height: 92px;
+  margin: 6vh auto 0;
+  touch-action: none; /* only the plank: the rest of the page still scrolls */
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The slab under the halves: the plank's edge, its shadow, and the dark kerf that shows between them. */
+.hp__base {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--plank-edge);
+  transform: translateY(2px);
+  box-shadow: 0 14px 24px var(--shadow);
+}
+
+.hp__stage {
+  --dur: 9s;
+  --delay: 1.2s;
+  --iter: infinite;
+  position: absolute;
+  inset: 0;
+}
+
+.hp__piece {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background-size: 360px auto;
+}
+.hp__a {
+  --s: -1;
+  clip-path: var(--pa);
+}
+.hp__b {
+  --s: 1;
+  clip-path: var(--pb);
+}

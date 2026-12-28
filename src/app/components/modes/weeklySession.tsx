@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { UNDOS_PER_ATTEMPT } from '../../../game/meta/undos';
 import type { GameEngine } from '../../../game/engine/GameEngine';
 import { modesStore, useModes } from '../../../game/modes/store';
 import { makeWeekly, weekLabel, weekOf, type WeekId } from '../../../game/modes/weekly';
@@ -32,6 +33,7 @@ export function startWeekly(nav: Nav) {
   const again = () => startWeekly(nav);
   const session: GameSession = {
     mode: 'custom',
+    undos: UNDOS_PER_ATTEMPT,
     complete: (engine) => {
       const result = engine.result!;
       const { chips, newBest, previous } = modesStore.weeklyCleared(week, { stars: result.stars, cuts: result.cuts, score: result.score });

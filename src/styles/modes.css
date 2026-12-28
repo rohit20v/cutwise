@@ -188,6 +188,11 @@
   background: var(--bg-3);
 }
 
+.modes-skip:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
 /* Time's up: a fixed scrim like the sheets, scrollable when zoomed in */
 .modes-over {
   position: fixed;
@@ -236,7 +241,33 @@
   color: var(--text-2);
 }
 
+/* Speed Cut: a wood-coloured wipe slides off the board each time a new plank arrives */
+.speed-wipe {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  background: var(--bg-3);
+  transform: translateX(100%);
+  animation: speed-wipe 320ms var(--ease-out) both;
+}
+
+@keyframes speed-wipe {
+  from {
+    transform: translateX(0);
+    opacity: 0.95;
+  }
+  to {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .speed-wipe {
+    display: none;
+  }
+
   .order,
   .modes-over {
     transition: none;

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lowPower, subscribePower } from '../../game/platform/power';
 import { levelInfo, levelLabel } from '../../game/levels/levelIndex';
 import { progress } from '../../game/progression/ProgressManager';
 import { useProgress } from '../../hooks/useStores';
 import { audio } from '../../game/audio/AudioManager';
 import { IconButton, Wordmark } from '../components/Common';
 import { Icon } from '../components/Icon';
+import { HeroPlank } from '../components/HeroPlank';
 import { MetaBadge } from '../components/MetaBadge';
 
 interface HomeProps {
@@ -15,6 +17,36 @@ interface HomeProps {
   onModes: () => void;
   onBonus: () => void;
   onEditor: () => void;
+}
+
+/** Told once per session, and only when Auto battery saver (not the player's own choice) silenced the music. */
+let saverNoted = false;
+
+function SaverNote() {
+  const { settings } = useProgress();
+  const saving = useSyncExternalStore(subscribePower, lowPower);
+  const [open, setOpen] = useState(false);
+  const muted = saving && settings.batterySaver === 'auto' && settings.sound && !settings.musicMuted && settings.musicVolume > 0;
+  useEffect(() => {
+    if (!muted || saverNoted) return;
+    saverNoted = true;
+    setOpen(true);
+    const t = window.setTimeout(() => setOpen(false), 10_000);
+    return () => window.clearTimeout(t);
+  }, [muted]);
+  // The live region is always present so the text is announced when it appears.
+  return (
+    <div role="status" aria-live="polite" className="saver-note">
+      {open && muted && (
+        <>
+          <span>Battery saver is on: music paused</span>
+          <button type="button" aria-label="Dismiss battery saver note" onClick={() => setOpen(false)}>
+            Dismiss
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 const tap = (fn: () => void) => () => {
@@ -30,17 +62,6 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
   // A side track with content the player has not opened yet.
   const fresh = useMemo(() => progress.newTracks()[0], [data]);
   const started = progress.completedCount() > 0;
-  // The oak texture lives in a lazy chunk; the plain oak colour shows until it is ready.
-  const [wood, setWood] = useState('');
-  useEffect(() => {
-    let live = true;
-    import('../../game/rendering/woodTextures')
-      .then((m) => live && setWood(m.generateWoodCanvas('oak', 512, 48).toDataURL('image/jpeg', 0.85)))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
   // The equipped title's name lives in the lazy titles module (it also checks the title is still unlocked).
   const titleId = data.meta.title;
   const [nameplate, setNameplate] = useState('');
@@ -54,7 +75,6 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
       live = false;
     };
   }, [titleId]);
-  const plankStyle = { backgroundColor: 'var(--oak)', ...(wood && { backgroundImage: `url(${wood})` }) };
 
   return (
     <main className="screen home">
@@ -69,10 +89,8 @@ export function HomeScreen({ onPlay, onLevels, onSettings, onWorkshop, onModes, 
         </h1>
         {titleId && nameplate && <div className="home__nameplate">{nameplate}</div>}
         <div className="home__tagline">Cut smart. Waste less.</div>
-        <div className="home__plank" aria-hidden="true">
-          <div className="home__plank-piece home__plank-piece--a" style={plankStyle} />
-          <div className="home__plank-piece home__plank-piece--b" style={plankStyle} />
-        </div>
+        <HeroPlank />
+        <SaverNote />
       </div>
 
       <div className="home__actions">

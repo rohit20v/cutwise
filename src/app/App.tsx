@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { audio } from '../game/audio/AudioManager';
 import { haptics } from '../game/platform/haptics';
+import { lowPower, setBatterySaver, startPowerDetection, subscribePower } from '../game/platform/power';
 import { trackOf } from '../game/levels/levelIndex';
 import { loadedLevels, loadLevels, preloadLevels, type LevelData } from '../game/levels/loadLevels';
 import { progress } from '../game/progression/ProgressManager';
@@ -9,7 +10,7 @@ import { useProgress } from '../hooks/useStores';
 import { prefersReducedMotion } from '../hooks/motion';
 import { HomeScreen } from './screens/HomeScreen';
 import { LevelSelectScreen } from './screens/LevelSelectScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
+import { LoadBoundary } from './components/LoadBoundary';
 import { MusicToggle } from './components/MusicToggle';
 import type { TrackId } from '../game/meta/rank';
 import { campaignStart, type GameStart } from './session';
@@ -35,6 +36,8 @@ const WorkshopScreen = lazy(() => import('./screens/WorkshopScreen').then((m) =>
 const ModesScreen = lazy(() => import('./screens/ModesScreen').then((m) => ({ default: m.ModesScreen })));
 const BonusScreen = lazy(() => import('./screens/BonusScreen').then((m) => ({ default: m.BonusScreen })));
 const EditorScreen = lazy(() => import('./screens/EditorScreen').then((m) => ({ default: m.EditorScreen })));
+// Settings is only reached by a tap; keep it out of the first load.
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
 export type Route =
   | { name: 'home' }
@@ -107,6 +110,15 @@ export function App() {
     else focusHeading();
   }, [route.name]);
   const data = useProgress();
+  const saving = useSyncExternalStore(subscribePower, lowPower);
+  useEffect(startPowerDetection, []);
+  // Settings → Motion: CSS matches :root[data-motion='reduce'] like the system media query.
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    if (data.settings.motion === 'reduce') html.dataset.motion = 'reduce';
+    else delete html.dataset.motion;
+  }, [data.settings.motion]);
+  useEffect(() => setBatterySaver(data.settings.batterySaver), [data.settings.batterySaver]);
 
   // Apply settings to platform services.
   useEffect(() => {
@@ -120,11 +132,21 @@ export function App() {
       sfx: data.settings.sfxVolume,
       saw: data.settings.sawVolume,
       ui: data.settings.uiVolume,
-      music: data.settings.musicMuted ? 0 : data.settings.musicVolume,
+      // Battery saver pauses the music loop (effects stay).
+      music: data.settings.musicMuted || saving ? 0 : data.settings.musicVolume,
     });
-  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume, data.settings.musicMuted]);
+  }, [data.settings.masterVolume, data.settings.sfxVolume, data.settings.sawVolume, data.settings.uiVolume, data.settings.musicVolume, data.settings.musicMuted, saving]);
 
   useEffect(() => audio.setMusicTrack(data.settings.musicTrack), [data.settings.musicTrack]);
+
+  // Build the music loop in a worker right after first paint, so it plays the instant the first tap
+  // unlocks audio (browsers forbid sound before a gesture). Skipped when music is off or saving power.
+  const musicOn = data.settings.sound && !data.settings.musicMuted && data.settings.musicVolume > 0 && !saving;
+  useEffect(() => {
+    if (!musicOn) return;
+    const id = window.setTimeout(() => audio.prewarmMusic(), 0);
+    return () => window.clearTimeout(id);
+  }, [musicOn, data.settings.musicTrack]);
 
   // Ads: pick the provider once; expire finished theme rentals on start.
   useEffect(() => {
@@ -228,14 +250,16 @@ export function App() {
         />
       )}
       {route.name === 'levels' && <LevelSelectScreen initialTrack={route.track} onBack={() => navigate({ name: 'home' })} onPlay={play} />}
-      {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
-      <Suspense fallback={fallback}>
-        {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
-        {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
-        {route.name === 'modes' && <ModesScreen nav={nav} />}
-        {route.name === 'bonus' && <BonusScreen nav={nav} />}
-        {route.name === 'editor' && <EditorScreen nav={nav} />}
-      </Suspense>
+      <LoadBoundary key={route.name} onHome={nav.home}>
+        <Suspense fallback={fallback}>
+          {route.name === 'settings' && <SettingsScreen onBack={() => navigate(route.from)} />}
+          {route.name === 'game' && <GameScreen key={`${route.start.level.id}:${route.run}`} start={route.start} onTrack={(track) => navigate({ name: 'levels', track })} />}
+          {route.name === 'workshop' && <WorkshopScreen nav={nav} />}
+          {route.name === 'modes' && <ModesScreen nav={nav} />}
+          {route.name === 'bonus' && <BonusScreen nav={nav} />}
+          {route.name === 'editor' && <EditorScreen nav={nav} />}
+        </Suspense>
+      </LoadBoundary>
     </div>
   );
 }

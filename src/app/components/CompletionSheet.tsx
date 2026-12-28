@@ -6,6 +6,8 @@ import type { Rewards } from '../../game/meta/meta';
 import type { SessionAction } from '../session';
 import type { LevelResult } from '../../game/engine/scoring';
 import type { LevelDef } from '../../game/levels/levelTypes';
+import { closeCalls, type CloseCall } from './closeCall';
+import { bossChapter } from '../../game/levels/levelIndex';
 import { opensWorkshop, RANK_TITLES, unlocksBetween, type TrackId } from '../../game/meta/rank';
 import { haptics } from '../../game/platform/haptics';
 import { useDialog } from '../../hooks/useDialog';
@@ -26,6 +28,8 @@ export interface CompletionInfo {
   rewards: Rewards | null;
   /** Boosters that shaped this payout (Golden Saw, Par Shield). */
   boost?: BoostSummary;
+  /** Timed modes: seconds left on the clock when the puzzle was solved (omit when untimed or relaxed). */
+  secondsLeft?: number;
 }
 
 /** Choreography (ms after the sheet opens). */
@@ -40,7 +44,7 @@ const ACHIEVEMENT_GAP = 700;
 
 /** A milestone folded into the sheet: chapter complete, rank up, streak record, Master Craftsman stamp. */
 interface Moment {
-  kind: 'chapter' | 'rank' | 'streak' | 'stamp';
+  kind: 'chapter' | 'rank' | 'streak' | 'stamp' | 'close';
   title: string;
   detail: string;
   /** What the badge shows: an icon, or the new rank number. */
@@ -49,9 +53,10 @@ interface Moment {
   tryWorkshop?: boolean;
 }
 
-function momentsOf(rw: Rewards | null): Moment[] {
-  if (!rw) return [];
+function momentsOf(rw: Rewards | null, close: CloseCall[]): Moment[] {
   const out: Moment[] = [];
+  if (close.length) out.push({ kind: 'close', title: `Close call · ${close[0].label}`, detail: close.length > 1 ? close.slice(1).map((c) => c.label).join(' · ') : close[0].detail, badge: 'stamp' });
+  if (!rw) return out;
   if (rw.chapter) out.push({ kind: 'chapter', title: `Chapter ${rw.chapter.number} complete`, detail: `${rw.chapter.title} · +${rw.chapter.bonus} bonus chips`, badge: 'trophy' });
   if (rw.rankUp) {
     const unlocks = unlocksBetween(rw.rankUp.from, rw.rankUp.to);
@@ -132,7 +137,8 @@ export function CompletionSheet({
   const [reduced] = useState(prefersReducedMotion);
   const score = useCountUp(r.score, SCORE_AT, SCORE_MS, reduced);
   const chips = useCountUp(rw?.chips ?? 0, REWARDS_AT, REWARDS_MS, reduced);
-  const moments = useMemo(() => momentsOf(rw), [rw]);
+  const boss = !!bossChapter(level.id);
+  const moments = useMemo(() => momentsOf(rw, closeCalls(r, boss, info.secondsLeft)), [rw, r, boss, info.secondsLeft]);
   // The chapter moment already says it; skip the matching "chapter complete" achievement row.
   const achievements = useMemo(() => (rw?.achievements ?? []).filter((a) => a.id !== `chapter-${rw?.chapter?.id}`), [rw]);
   const [shownAchievements, setShownAchievements] = useState(reduced ? achievements.length : 0);
@@ -152,19 +158,20 @@ export function CompletionSheet({
         haptics.pattern('star');
       });
     }
+    const t = REWARDS_AT + REWARDS_MS;
+    moments.forEach((m, i) => {
+      at(t + i * MOMENT_GAP, () => {
+        if (m.kind === 'close') audio.play('ovation');
+        else if (m.kind === 'rank') audio.play('rankup');
+        else audio.play(m.kind === 'streak' ? 'streak' : 'achievement');
+        haptics.pattern(m.kind === 'rank' ? 'rankup' : m.kind === 'chapter' ? 'solve' : 'achievement');
+      });
+      // Screen readers hear each moment as it lands (all at once under reduced motion).
+      at(reduced ? 0 : t + i * MOMENT_GAP, () => setHeard((n) => Math.max(n, i + 1)));
+    });
     if (rw) {
-      const t = REWARDS_AT + REWARDS_MS;
       if (rw.chips > 0) at(REWARDS_AT, () => audio.play('coin'));
       if (rw.streak >= 2 && r.stars === 3 && !rw.streakMilestone) at(REWARDS_AT, () => audio.play('streak'));
-      moments.forEach((m, i) => {
-        at(t + i * MOMENT_GAP, () => {
-          if (m.kind === 'rank') audio.play('rankup');
-          else audio.play(m.kind === 'streak' ? 'streak' : 'achievement');
-          haptics.pattern(m.kind === 'rank' ? 'rankup' : m.kind === 'chapter' ? 'solve' : 'achievement');
-        });
-        // Screen readers hear each moment as it lands (all at once under reduced motion).
-        at(reduced ? 0 : t + i * MOMENT_GAP, () => setHeard((n) => Math.max(n, i + 1)));
-      });
       achievements.forEach((_, i) =>
         at(t + moments.length * MOMENT_GAP + i * ACHIEVEMENT_GAP, () => {
           setShownAchievements((n) => Math.max(n, i + 1));

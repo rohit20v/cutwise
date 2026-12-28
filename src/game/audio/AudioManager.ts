@@ -9,6 +9,8 @@ export type SoundName =
   | 'star' // a star landing on the completion sheet; `step` = 0..2
   | 'coin' // wood chips counted
   | 'streak' | 'achievement' | 'rankup'
+  | 'slowmo' // the solving moment in slow motion: a falling, darkening whoosh
+  | 'ovation' // close call: a soft crowd "ooh" swell, then a wooden stamp thump
   | 'countdown' // timer warning tick
   | 'fail' // time ran out
   | 'jigsaw' | 'chisel' | 'glue';
@@ -76,12 +78,27 @@ function renderInWorker(sampleRate: number, track: MusicTrack): Promise<Float32A
 /** The tracks are lowpassed below ~5.5 kHz, so 22.05 kHz loses nothing audible and halves memory and synthesis time. */
 const MUSIC_RATE = 22050;
 
+/**
+ * Worker renders at MUSIC_RATE, started early (`prewarmMusic`, before the first tap) and shared with the
+ * first play. Rendering needs no AudioContext, so the loop can be ready the moment the browser allows sound.
+ */
+const prerendered = new Map<MusicTrack, Promise<Float32Array[]>>();
+function prerender(track: MusicTrack): Promise<Float32Array[]> {
+  let p = prerendered.get(track);
+  if (!p) {
+    p = renderInWorker(MUSIC_RATE, track);
+    prerendered.set(track, p);
+    p.catch(() => prerendered.delete(track)); // a failed render may be retried on demand
+  }
+  return p;
+}
+
 async function renderTrack(ctx: BaseAudioContext, sampleRate: number, track: MusicTrack): Promise<Stems> {
   const music = await import('./music');
   let chans: Float32Array[] | null = null;
   if (hasWorker()) {
     try {
-      chans = await renderInWorker(sampleRate, track);
+      chans = await (sampleRate === MUSIC_RATE ? prerender(track) : renderInWorker(sampleRate, track));
     } catch (e) {
       if (e instanceof WorkerTimeout) throw e; // slow device: skip music rather than freeze the page
     }
@@ -260,6 +277,16 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Render the current track in the background before any gesture, so music can start the instant the
+   * first tap unlocks audio. Only when music is wanted (sound on, music volume up); worker-only, so it
+   * never blocks the page.
+   */
+  prewarmMusic() {
+    if (!this.enabled || this.vol.music <= 0.001 || !hasWorker()) return;
+    prerender(this.track).catch(() => {});
+  }
+
   /** Switch the generated track; restarts the loop (each track renders once, then is cached). */
   setMusicTrack(track: MusicTrack) {
     if (track === this.track) return;
@@ -312,7 +339,7 @@ export class AudioManager {
     });
     bus.gain.cancelScheduledValues(t);
     bus.gain.setValueAtTime(0, t);
-    bus.gain.setTargetAtTime(Math.min(1, this.vol.music), t, 0.8); // gentle fade-in
+    bus.gain.setTargetAtTime(Math.min(1, this.vol.music), t, 0.15); // short fade-in (~0.5 s)
   }
 
   private stopMusic() {
@@ -374,6 +401,24 @@ export class AudioManager {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f).connect(g).connect(out);
     src.start(t, Math.random() * 1);
+    src.stop(t + dur + 0.02);
+  }
+
+  /** Noise that fades in for 60 % of `dur`, then out: a crowd-like swell. */
+  private noiseSwell(ctx: Ctx, out: AudioNode, t: number, dur: number, freq: number, q: number, vol: number) {
+    if (!this.noise) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.02);
   }
 
@@ -494,6 +539,36 @@ export class AudioManager {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.12, f, 0.2));
         this.tone(ctx, out, t + 0.36, 2093, 0.5, 0.04);
         break;
+      case 'slowmo': {
+        // A filtered noise sweep that falls in pitch, like the saw winding down in slow motion.
+        if (!this.noise) break;
+        const src = ctx.createBufferSource();
+        src.buffer = this.noise;
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.Q.value = 1.4 * w.q;
+        f.frequency.setValueAtTime(1800 * w.bright, t);
+        f.frequency.exponentialRampToValueAtTime(220 * w.bright, t + 0.45);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.28, t + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+        src.connect(f).connect(g).connect(out);
+        src.start(t, Math.random());
+        src.stop(t + 0.52);
+        break;
+      }
+      case 'ovation': {
+        // Crowd: filtered noise swelling over ~0.4 s plus two soft vowel-ish glides; stamp lands at +0.42 s.
+        this.noiseSwell(ctx, out, t, 0.7, 700, 0.5, 0.1);
+        this.tone(ctx, out, t, 280, 0.6, 0.035, 'sine', 360);
+        this.tone(ctx, out, t, 420, 0.6, 0.02, 'sine', 520);
+        const s = t + 0.42;
+        this.tone(ctx, out, s, 110 * w.pitch, 0.16, 0.4 * Math.min(1.2, w.thud), 'triangle', 60);
+        this.noiseBurst(ctx, out, s, 0.05, 1200 * w.bright, 1, 0.2);
+        this.duck(true, 1);
+        break;
+      }
       case 'rankup':
         [392, 523.25, 659.25, 783.99].forEach((f, i) => this.woodNote(ctx, out, t + i * 0.1, f, 0.22));
         [523.25, 659.25, 1046.5].forEach((f) => this.woodNote(ctx, out, t + 0.46, f, 0.18));

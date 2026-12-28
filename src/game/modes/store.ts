@@ -20,6 +20,8 @@ export interface ModesData {
   commissions: { done: number; nextSeed: number; board: OrderSeed[] };
   timeAttackBest: number;
   rushBest: { solved: number; streak: number };
+  /** Speed Cut: best score (planks + at-par bonuses) and the planks solved in that run. */
+  speedBest: { score: number; solved: number };
   /** Zen: planks finished in total and the current (adaptive) difficulty. */
   zen: { made: number; level: number };
   /** Weekly Boss Plank records, newest week first (at most WEEKS_KEPT). */
@@ -44,7 +46,7 @@ function fillBoard(board: OrderSeed[], done: number, nextSeed: number): { board:
 
 export function defaultModes(): ModesData {
   const { board, nextSeed } = fillBoard([], 0, 1);
-  return { relaxed: false, commissions: { done: 0, nextSeed, board }, timeAttackBest: 0, rushBest: { solved: 0, streak: 0 }, zen: { made: 0, level: ZEN_START }, weekly: [] };
+  return { relaxed: false, commissions: { done: 0, nextSeed, board }, timeAttackBest: 0, rushBest: { solved: 0, streak: 0 }, speedBest: { score: 0, solved: 0 }, zen: { made: 0, level: ZEN_START }, weekly: [] };
 }
 
 export function sanitizeModes(raw: unknown): ModesData {
@@ -64,6 +66,7 @@ export function sanitizeModes(raw: unknown): ModesData {
       board.push({ seed: floorInt(e.seed, 0, 0xffffffff, 0), difficulty: diff });
     }
   }
+  const sb = isRecord(r.speedBest) ? r.speedBest : {};
   const z = isRecord(r.zen) ? r.zen : {};
   const weekly: WeekRecord[] = [];
   if (Array.isArray(r.weekly)) {
@@ -89,6 +92,7 @@ export function sanitizeModes(raw: unknown): ModesData {
     commissions: { done, ...filled },
     timeAttackBest: floorInt(r.timeAttackBest, 0, 9999, 0),
     rushBest: { solved: floorInt(rb.solved, 0, 9999, 0), streak: floorInt(rb.streak, 0, 9999, 0) },
+    speedBest: { score: floorInt(sb.score, 0, 9999, 0), solved: floorInt(sb.solved, 0, 9999, 0) },
     zen: { made: floorInt(z.made, 0, 1e6, 0), level: Math.round(clampNum(z.level, ZEN_MIN, ZEN_MAX, ZEN_START) * 2) / 2 },
     weekly: weekly.slice(0, WEEKS_KEPT),
   };

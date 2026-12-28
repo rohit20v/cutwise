@@ -3,6 +3,7 @@
  * so it can later move to IndexedDB, Capacitor Preferences or a server without touching
  * game code.
  */
+import { DEV_UNLOCK_ALL } from '../../dev';
 import type { LevelResult } from '../engine/scoring';
 import { ALL_INFO, CAMPAIGN_INFO, LOG_INFO, workshopUnlocked } from '../levels/levelIndex';
 import { rankForXp, workshopTiers } from '../meta/rank';
@@ -81,6 +82,10 @@ export interface Settings {
   musicMuted: boolean;
   /** Which generated track plays. */
   musicTrack: 'sawdust' | 'dusk';
+  /** Battery saver: Auto follows the device (low battery / data saver). */
+  batterySaver: 'auto' | 'on' | 'off';
+  /** Motion: follow the system "reduce motion" setting, or always reduce. */
+  motion: 'system' | 'reduce';
 }
 
 export interface ProgressData {
@@ -102,6 +107,8 @@ export const DEFAULT_SETTINGS: Settings = {
   musicVolume: 0.4,
   musicMuted: false,
   musicTrack: 'sawdust',
+  batterySaver: 'auto',
+  motion: 'system',
 };
 
 const KEY = 'cutwise.progress.v1';
@@ -115,6 +122,8 @@ export function emptyLevelProgress(): LevelProgress {
 }
 
 const MAX_PAYLOAD = 256 * 1024;
+const BATTERY_SAVER: readonly Settings['batterySaver'][] = ['auto', 'on', 'off'];
+const MOTION: readonly Settings['motion'][] = ['system', 'reduce'];
 const MUSIC_TRACKS: readonly Settings['musicTrack'][] = ['sawdust', 'dusk'];
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -155,6 +164,10 @@ function sanitizeSettings(v: unknown): Settings {
   s.musicVolume = clampNum(own(v, 'musicVolume'), 0, 1, d.musicVolume);
   const t = own(v, 'musicTrack');
   s.musicTrack = MUSIC_TRACKS.find((x) => x === t) ?? d.musicTrack;
+  const bs = own(v, 'batterySaver');
+  s.batterySaver = BATTERY_SAVER.find((x) => x === bs) ?? d.batterySaver;
+  const mo = own(v, 'motion');
+  s.motion = MOTION.find((x) => x === mo) ?? d.motion;
   return s;
 }
 
@@ -268,7 +281,7 @@ export class ProgressManager {
   }
 
   isUnlocked(id: string): boolean {
-    if (this.level(id).completed) return true;
+    if (DEV_UNLOCK_ALL || this.level(id).completed) return true;
     const workshop = workshopUnlocked(id, rankForXp(this.meta.xp), (l) => this.level(l).completed);
     if (workshop !== undefined) return workshop;
     const i = CAMPAIGN_INFO.findIndex((l) => l.id === id);

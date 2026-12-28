@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { lowPower } from '../../game/platform/power';
 import { RhythmStreak } from '../../game/rhythm';
 import { audio } from '../../game/audio/AudioManager';
 import { GameEngine } from '../../game/engine/GameEngine';
@@ -14,7 +15,7 @@ import { GameCanvas } from '../components/GameCanvas';
 import { LiveRegion, useAnnouncer, useAssistedCutting } from '../components/LiveRegion';
 import { Icon, type IconName } from '../components/Icon';
 import { SettingsSheet } from '../components/SettingsSheet';
-import { PERFECT_EVENT, type GameRenderer, type PerfectDetail } from '../../game/rendering/GameRenderer';
+import { PERFECT_EVENT, SLOWMO_EVENT, type GameRenderer, type PerfectDetail } from '../../game/rendering/GameRenderer';
 import '../../styles/juice.css';
 import '../../styles/replay.css';
 import { plural } from '../format';
@@ -26,6 +27,9 @@ import { toolCoach } from '../components/toolCoach';
 import { ShareButton } from '../components/ShareButton';
 import { StoryIntro } from '../components/StoryCard';
 import { HintSheet } from '../components/ads/HintSheet';
+import { undoAllowanceFor } from '../session';
+// Static, not lazy: it is tiny, and a chunk that fails to load (offline, after a deploy) must not blank the game.
+import { UndoSheet } from '../components/UndoSheet';
 import { useSuppressAds } from '../components/ads/suppress';
 import type { TrackId } from '../../game/meta/rank';
 import { attemptOf } from '../../game/boosters/attempt';
@@ -62,7 +66,11 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const hintsAllowed = session.hints !== false;
   const tools = useMemo(() => availableTools(level), [level]);
   const usedTools = useSyncExternalStore(progress.subscribe, () => progress.meta.tools);
-  const [engine] = useState(() => new GameEngine(level));
+  const [engine] = useState(() => {
+    const e = new GameEngine(level);
+    e.setUndoAllowance(undoAllowanceFor(session, level));
+    return e;
+  });
   // Master Craftsman stamp: its goal stays hidden until the level has been cleared once.
   const stampOn = session.mode === 'campaign';
   const stamped = useSyncExternalStore(progress.subscribe, () => progress.meta.stamps).includes(level.id);
@@ -77,6 +85,9 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   // One hint unlock covers every hint step of this attempt (also across Restart).
   const [hintUnlocked, setHintUnlocked] = useState(false);
   const [hintSheet, setHintSheet] = useState(false);
+  /** Out-of-undos sheet: open, and for which attempt (an extra undo is only ever granted to that attempt). */
+  const [undoSheet, setUndoSheet] = useState<number | null>(null);
+  const attemptNo = useRef(0);
   const freeHints = useSyncExternalStore(progress.subscribe, hintsRemaining);
   const [objective, setObjective] = useState(true);
   const [toast, setToast] = useState<typeof s.message>(null);
@@ -87,6 +98,23 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   const [beat, setBeat] = useState<{ id: number; n: number } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<GameRenderer | null>(null);
+  // Memory modes: the target shows in full for a moment once it can actually be seen, then fades. The
+  // clock starts when the board's first frame is on screen and the entry wipe (`delayMs` after mount) is over.
+  const [mountedAt] = useState(() => performance.now());
+  const revealUntil = useRef(0);
+  const revealTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(revealTimer.current), []);
+  const applyReveal = (r: GameRenderer) => {
+    const rv = session.targetReveal;
+    if (!rv) return;
+    const now = performance.now();
+    revealUntil.current ||= Math.max(now, mountedAt + (rv.delayMs ?? 0)) + rv.ms;
+    const left = revealUntil.current - now;
+    window.clearTimeout(revealTimer.current);
+    if (left <= 0) return r.setTargetAlpha(rv.alpha);
+    r.setTargetAlpha(1);
+    revealTimer.current = window.setTimeout(() => rendererRef.current?.setTargetAlpha(rv.alpha), left);
+  };
   const { message: liveMessage, announce } = useAnnouncer();
   const assisted = useAssistedCutting();
   // Boosters: one per attempt (Boost button), plus the Happy Hour badge while it runs.
@@ -120,7 +148,10 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     let cancelled = false;
     const rhythm = new RhythmStreak();
     const off = engine.onEvent((e) => {
-      if (e.type === 'reset') rhythm.reset();
+      if (e.type === 'reset') {
+        rhythm.reset();
+        attemptNo.current++;
+      }
       if (e.type === 'cut') {
         const hit = audio.onBeat();
         if (hit !== null) {
@@ -150,10 +181,9 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
               : 'Piece placed',
           'placed',
         );
-        if (e.fitted) {
-          audio.play('fit');
-          haptics.impact('light');
-        } else audio.play(e.snapped ? 'snap' : 'place');
+        if (e.fitted) audio.play('fit');
+        else audio.play(e.snapped ? 'snap' : 'place');
+        haptics.wood('place', level.plank.material);
       } else if (e.type === 'glued') {
         progress.markToolUsed('glue');
         announce('Pieces glued', 'placed');
@@ -161,10 +191,11 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         setRotatedOnce(true);
         announce('Piece rotated', 'rotated');
       } else if (e.type === 'solved') {
-        announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
+        // Sessions that announce their own solves (Speed Cut's running score) keep this one quiet: one message per solve.
+        if (session.announceSolve !== false) announce(`Level solved. Score ${e.result.score}, ${plural(e.result.stars, 'star')}${e.result.underPar ? ', under par' : ''}`, 'solved');
         audio.play('solve');
         haptics.pattern('solve');
-        if (e.result.stars === 3 && engine.cuts > 0 && engine.stats.perfectCuts === engine.cuts && !prefersReducedMotion()) rendererRef.current?.flourish();
+        if (e.result.stars === 3 && engine.cuts > 0 && engine.stats.perfectCuts === engine.cuts && !prefersReducedMotion() && !lowPower()) rendererRef.current?.flourish();
         const showSheet = (info: CompletionInfo) => {
           if (cancelled) return;
           const earned = rewardsAnnouncement(info.rewards);
@@ -198,9 +229,12 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
       window.clearTimeout(hide);
       hide = window.setTimeout(() => setPerfect(null), PERFECT_LABEL_MS);
     };
+    const onSlowmo = () => audio.play('slowmo');
     board.addEventListener(PERFECT_EVENT, onPerfect);
+    board.addEventListener(SLOWMO_EVENT, onSlowmo);
     return () => {
       board.removeEventListener(PERFECT_EVENT, onPerfect);
+      board.removeEventListener(SLOWMO_EVENT, onSlowmo);
       window.clearTimeout(hide);
     };
   }, []);
@@ -217,7 +251,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
   // Ghost replay: a fresh engine is driven from rAF; the player's own engine is never touched.
   const startReplay = (kind: 'mine' | 'solution') => {
     const steps = kind === 'mine' ? [...engine.actionLog] : stepsFromSolution(level);
-    const reducedMotion = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = prefersReducedMotion();
     setHintOpen(false);
     setReplay(new ReplayPlayer(level, steps, { reducedMotion }));
     announce(kind === 'mine' ? 'Replaying your cuts. Press Escape to skip.' : 'Replaying the solution. Press Escape to skip.', 'replay');
@@ -280,13 +314,21 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     engine.rotatePiece(s.selectedId, deg, ROTATE_SNAP);
   };
 
+  // Undo from any control: the engine enforces the per-attempt allowance, the UI explains a refusal.
+  const doUndo = useCallback(() => {
+    const r = engine.undo();
+    // The sheet announces itself (dialog name and description on focus): no separate message.
+    if (r === 'limit') setUndoSheet(attemptNo.current);
+    else if (r === 'undone' && engine.undosLeft !== null) announce(`Undone. ${engine.undosLeft} ${engine.undosLeft === 1 ? 'undo' : 'undos'} left.`, 'undo');
+  }, [engine, announce]);
+
   // Keyboard play. Shortcuts are global to the game screen but never fire while a dialog is open
   // or while focus is in a form field; Enter only counts as "Check" when no button has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.matches?.('input, select, textarea') || e.altKey) return;
-      if (menuOpen || completion || boost.open || storyOpen || hintSheet) return;
+      if (menuOpen || completion || boost.open || storyOpen || hintSheet || undoSheet !== null) return;
       const k = e.key.toLowerCase();
       if (replay) {
         if (k === 'escape') {
@@ -301,7 +343,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
       if ((e.metaKey || e.ctrlKey) && k === 'z') {
         e.preventDefault();
         if (e.shiftKey) engine.redo();
-        else engine.undo();
+        else doUndo();
       } else if (k === 'y' && (e.metaKey || e.ctrlKey)) engine.redo();
       else if (e.metaKey || e.ctrlKey) return;
       else if (k === 's') engine.setTool('saw');
@@ -330,7 +372,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, menuOpen, completion, boost.open, storyOpen, hintSheet, replay, announce, tools]);
+  }, [engine, menuOpen, completion, boost.open, storyOpen, hintSheet, undoSheet, replay, announce, tools, doUndo]);
 
   // Assisted cutting: saw along the most recently revealed hint line (no pointer needed).
   const sawAlongHint = () => engine.sawAlongHint();
@@ -465,6 +507,9 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
           onRenderer={(r) => {
             rendererRef.current = r;
             boost.onRenderer(r);
+            // After the first frame has actually been painted (its first render can block for a while on
+            // shader setup), so the memory beat is never spent on a blank board.
+            if (r && session.targetReveal) requestAnimationFrame(() => requestAnimationFrame(() => rendererRef.current === r && applyReveal(r)));
           }}
         />
         {session.Overlay && !replay && <session.Overlay engine={engine} />}
@@ -528,7 +573,7 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
         )}
       </div>
 
-      <MechanicControls engine={engine} paused={menuOpen || !!completion || boost.open || hintSheet || hintOpen || storyOpen} replaying={!!replay} announce={announce} />
+      <MechanicControls engine={engine} paused={menuOpen || !!completion || boost.open || hintSheet || undoSheet !== null || hintOpen || storyOpen} replaying={!!replay} announce={announce} />
       <div
         className={`tool-switch ${tools.length >= 4 ? 'tool-switch--many' : ''}`}
         role="group"
@@ -545,9 +590,11 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
       </div>
 
       <nav className={`toolbar ${boostersOn ? 'toolbar--boost' : ''}`} aria-label="Actions">
-        <button className="toolbar__btn" onClick={tb(() => engine.undo())} disabled={!s.canUndo || !!replay}>
+        {/* The accessible name starts with the visible text ("Undo · 2"), WCAG 2.5.3. */}
+        <button className={`toolbar__btn ${s.undosLeft === null ? '' : 'toolbar__btn--count'}`} onClick={tb(doUndo)} disabled={!s.canUndo || !!replay}>
           <Icon name="undo" />
-          Undo
+          {s.undosLeft === null ? 'Undo' : `Undo · ${s.undosLeft}`}
+          {s.undosLeft !== null && <span className="sr-only">{s.undosLeft === 0 ? ' left, opens options' : ' left'}</span>}
         </button>
         <button className="toolbar__btn" onClick={tb(() => engine.redo())} disabled={!s.canRedo || !!replay}>
           <Icon name="redo" />
@@ -605,6 +652,23 @@ export function GameScreen({ start, onTrack }: { start: GameStart; /** Open Leve
             setHintUnlocked(true);
             announce('Hint unlocked.', 'hint');
             runHint();
+          }}
+        />
+      )}
+      {undoSheet !== null && (
+        <UndoSheet
+          onClose={() => setUndoSheet(null)}
+          onGranted={() => {
+            setUndoSheet(null);
+            // A late grant (the attempt was restarted or solved meanwhile) adds nothing.
+            if (undoSheet !== attemptNo.current || engine.solved) return;
+            engine.grantUndo();
+            announce('Extra undo added.', 'undo');
+          }}
+          onRestart={() => {
+            setUndoSheet(null);
+            restart();
+            announce(`Restarted. ${engine.undosLeft ?? 'Unlimited'} undos available.`, 'undo');
           }}
         />
       )}

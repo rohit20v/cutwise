@@ -3,12 +3,14 @@ import { getColorSafe, setColorSafe, subscribeColorSafe } from '../../game/a11y/
 import { getProvider, subscribeAds } from '../../game/ads/ads';
 import { setAdsConsent } from '../../game/meta/account';
 import { audio } from '../../game/audio/AudioManager';
+import { lowPower, subscribePower, type BatterySaver } from '../../game/platform/power';
 import { progress } from '../../game/progression/ProgressManager';
 import { useDialog } from '../../hooks/useDialog';
 import { useProgress } from '../../hooks/useStores';
 import '../../styles/settings.css';
 import { IconButton, Switch, TopBar } from '../components/Common';
 import { setAssistedCutting, useAssistedCutting } from '../components/LiveRegion';
+import { RadioCards } from '../components/RadioCards';
 import { VolumeSlider } from '../components/SettingsSheet';
 
 /** Labels only — the music code itself is loaded lazily by the audio engine. */
@@ -16,6 +18,17 @@ const TRACK_OPTIONS = [
   { id: 'sawdust', name: 'Sawdust', desc: 'Lo-fi electric piano' },
   { id: 'dusk', name: 'Dusk', desc: 'Ambient kalimba and pad' },
 ] as const;
+
+const MOTION_OPTIONS = [
+  { id: 'system', name: 'Match system', desc: 'Follow the device setting' },
+  { id: 'reduce', name: 'Reduce', desc: 'No looping or moving effects' },
+] as const;
+
+const SAVER_OPTIONS: readonly { id: BatterySaver; name: string; desc: string }[] = [
+  { id: 'auto', name: 'Auto', desc: 'Low battery or data saver' },
+  { id: 'on', name: 'On', desc: 'Always save' },
+  { id: 'off', name: 'Off', desc: 'Full effects' },
+];
 
 /** Reset confirmation: non-modal inline alert dialog; focus moves to the safe action and returns to "Reset progress". */
 function ConfirmReset({ onCancel, onConfirm, play }: { onCancel: () => void; onConfirm: () => void; play: (fn: () => void) => () => void }) {
@@ -48,18 +61,14 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const muted = !settings.sound;
   const assisted = useAssistedCutting();
   const colorSafe = useSyncExternalStore(subscribeColorSafe, getColorSafe, () => false);
-  const trackRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const chooseTrack = (i: number) => {
-    const t = TRACK_OPTIONS[(i + TRACK_OPTIONS.length) % TRACK_OPTIONS.length];
-    progress.updateSettings({ musicTrack: t.id, musicMuted: false });
-    trackRefs.current[TRACK_OPTIONS.indexOf(t)]?.focus();
-  };
-
-  const btn = (fn: () => void) => () => {
-    audio.unlock();
-    audio.play('button');
-    fn();
-  };
+  const saving = useSyncExternalStore(subscribePower, lowPower);
+  const btn =
+    <A extends unknown[]>(fn: (...a: A) => void) =>
+    (...a: A) => {
+      audio.unlock();
+      audio.play('button');
+      fn(...a);
+    };
 
   return (
     <main className="screen settings-page">
@@ -78,31 +87,12 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </div>
           <VolumeSlider label="Master" bus="master" value={settings.masterVolume} disabled={muted} onChange={(v) => progress.updateSettings({ masterVolume: v })} />
           <VolumeSlider label="Music" bus="music" value={settings.musicVolume} disabled={muted} onChange={(v) => progress.updateSettings({ musicVolume: v })} />
-          <div className="tracks" role="radiogroup" aria-label="Music track">
-            {TRACK_OPTIONS.map((t, i) => (
-              <button
-                key={t.id}
-                ref={(el) => {
-                  trackRefs.current[i] = el;
-                }}
-                type="button"
-                role="radio"
-                aria-checked={settings.musicTrack === t.id}
-                tabIndex={settings.musicTrack === t.id ? 0 : -1}
-                className="track"
-                onClick={btn(() => progress.updateSettings({ musicTrack: t.id, musicMuted: false }))}
-                onKeyDown={(e) => {
-                  const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-                  if (!d) return;
-                  e.preventDefault();
-                  chooseTrack(i + d);
-                }}
-              >
-                <span className="track__name">{t.name}</span>
-                <span className="track__desc">{t.desc}</span>
-              </button>
-            ))}
-          </div>
+          <RadioCards
+            label="Music track"
+            options={TRACK_OPTIONS}
+            value={settings.musicTrack}
+            onChange={btn((id) => progress.updateSettings({ musicTrack: id, musicMuted: false }))}
+          />
           <VolumeSlider label="Effects" bus="sfx" value={settings.sfxVolume} disabled={muted} onChange={(v) => progress.updateSettings({ sfxVolume: v })} />
           <VolumeSlider label="Saw" bus="saw" value={settings.sawVolume} disabled={muted} onChange={(v) => progress.updateSettings({ sawVolume: v })} />
           <VolumeSlider label="Interface" bus="ui" value={settings.uiVolume} disabled={muted} onChange={(v) => progress.updateSettings({ uiVolume: v })} />
@@ -128,6 +118,31 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </div>
         </section>
 
+        <section className="settings-section" aria-labelledby="set-perf">
+          <h2 className="settings-section__title" id="set-perf">
+            Performance
+          </h2>
+          <div className="setting">
+            <div>
+              <div className="setting__label" id="saver-label">
+                Battery saver
+              </div>
+              <div className="setting__desc">Fewer effects, no celebration burst and no music. Sound effects stay.</div>
+            </div>
+          </div>
+          <RadioCards
+            three
+            labelledBy="saver-label"
+            describedBy="saver-status"
+            options={SAVER_OPTIONS}
+            value={settings.batterySaver}
+            onChange={btn((id) => progress.updateSettings({ batterySaver: id }))}
+          />
+          <p className="setting__desc" id="saver-status" role="status">
+            {saving ? 'Battery saver is active. Music paused to save battery.' : ''}
+          </p>
+        </section>
+
         <section className="settings-section" aria-labelledby="set-access">
           <h2 className="settings-section__title" id="set-access">
             Accessibility
@@ -146,8 +161,17 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             </div>
             <Switch label="Colour-safe board" checked={colorSafe} onChange={setColorSafe} />
           </div>
+          <div className="setting">
+            <div>
+              <div className="setting__label" id="motion-label">
+                Motion
+              </div>
+              <div className="setting__desc">Reduce stops the looping plank, falling snow and slide transitions. Match system follows your device.</div>
+            </div>
+          </div>
+          <RadioCards labelledBy="motion-label" options={MOTION_OPTIONS} value={settings.motion} onChange={btn((id) => progress.updateSettings({ motion: id }))} />
           <p className="setting__desc" style={{ marginTop: 'var(--sp-3)' }}>
-            Each level has keyboard instructions on its board. Motion follows your system “reduce motion” setting.
+            Each level has keyboard instructions on its board.
           </p>
         </section>
 

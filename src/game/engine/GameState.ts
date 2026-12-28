@@ -45,6 +45,8 @@ export interface EngineSummary {
   selectedId: string | null;
   tool: Tool;
   canUndo: boolean;
+  /** Undos left this attempt; null = unlimited. */
+  undosLeft: number | null;
   canRedo: boolean;
   solved: boolean;
   result: LevelResult | null;
